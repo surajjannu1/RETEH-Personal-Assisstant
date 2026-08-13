@@ -1,0 +1,229 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap } from 'lucide-react';
+
+export default function FooterStatus() {
+  const canvasRef = useRef(null);
+  const footerRef = useRef(null);
+  const [activePill, setActivePill] = useState(null); // 'ollama' | 'plugins' | 'memory' | null
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (footerRef.current && !footerRef.current.contains(e.target)) {
+        setActivePill(null);
+      }
+    };
+    if (activePill) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [activePill]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    let animationFrameId;
+    let step = 0;
+
+    const render = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      step += 0.04;
+
+      ctx.beginPath();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#6366f1';
+
+      const height = canvas.height;
+      const width = canvas.width;
+
+      for (let x = 0; x < width; x++) {
+        const y = height / 2 + 
+          Math.sin(x * 0.03 + step) * 4 + 
+          Math.sin(x * 0.08 - step * 1.5) * 3;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      animationFrameId = requestAnimationFrame(render);
+    };
+
+    render();
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+    };
+  }, []);
+
+  return (
+    <footer 
+      ref={footerRef}
+      style={{
+        height: '36px',
+        padding: '0 16px',
+        backgroundColor: 'var(--bg-sidebar)',
+        borderTop: '1px solid var(--border-color)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        fontSize: '0.75rem',
+        color: 'var(--text-secondary)',
+        position: 'relative',
+        zIndex: 10
+      }}
+    >
+      {/* Left status */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} />
+
+      {/* Audio Wave Visualizer Center */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <canvas ref={canvasRef} width={180} height={20} style={{ opacity: 0.8 }} />
+      </div>
+
+      {/* Right Stats Pills */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative' }}>
+        {/* Ollama Pill */}
+        <div style={{ position: 'relative' }}>
+          <div 
+            onClick={() => setActivePill(prev => prev === 'ollama' ? null : 'ollama')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 8px',
+              borderRadius: 'var(--radius-full)',
+              background: 'rgba(16, 185, 129, 0.1)',
+              border: '1px solid rgba(16, 185, 129, 0.2)',
+              color: '#34d399',
+              cursor: 'pointer'
+            }}
+          >
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#34d399' }} />
+            <span>Ollama Connected</span>
+            <ChevronDown size={12} style={{ transform: activePill === 'ollama' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+          </div>
+
+          {activePill === 'ollama' && (
+            <div className="glass-card" style={{
+              position: 'absolute',
+              bottom: 'calc(100% + 8px)',
+              right: 0,
+              width: '260px',
+              padding: '14px',
+              zIndex: 50,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              boxShadow: 'var(--shadow-glow)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--accent-emerald)' }}>
+                <Server size={16} />
+                <span>Ollama Engine Active</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Endpoint: http://localhost:11434<br/>
+                Version: v0.1.32<br/>
+                Active Model: Llama 3.1 8B Instruct
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Plugins Pill */}
+        <div style={{ position: 'relative' }}>
+          <div 
+            onClick={() => setActivePill(prev => prev === 'plugins' ? null : 'plugins')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 8px',
+              borderRadius: 'var(--radius-full)',
+              background: 'rgba(139, 92, 246, 0.1)',
+              border: '1px solid rgba(139, 92, 246, 0.2)',
+              color: '#c084fc',
+              cursor: 'pointer'
+            }}
+          >
+            <Layers size={12} />
+            <span>3 Plugins Active</span>
+            <ChevronDown size={12} style={{ transform: activePill === 'plugins' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+          </div>
+
+          {activePill === 'plugins' && (
+            <div className="glass-card" style={{
+              position: 'absolute',
+              bottom: 'calc(100% + 8px)',
+              right: 0,
+              width: '240px',
+              padding: '14px',
+              zIndex: 50,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              boxShadow: 'var(--shadow-glow)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#c084fc' }}>
+                <Zap size={16} />
+                <span>Active Plugins</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div>• Web Search (v2.3.1)</div>
+                <div>• Code Interpreter (v1.8.0)</div>
+                <div>• PDF Reader (v1.4.2)</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Memory Pill */}
+        <div style={{ position: 'relative' }}>
+          <div 
+            onClick={() => setActivePill(prev => prev === 'memory' ? null : 'memory')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 8px',
+              borderRadius: 'var(--radius-full)',
+              background: 'rgba(59, 130, 246, 0.1)',
+              border: '1px solid rgba(59, 130, 246, 0.2)',
+              color: '#60a5fa',
+              cursor: 'pointer'
+            }}
+          >
+            <HardDrive size={12} />
+            <span>Memory 68%</span>
+            <ChevronDown size={12} style={{ transform: activePill === 'memory' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+          </div>
+
+          {activePill === 'memory' && (
+            <div className="glass-card" style={{
+              position: 'absolute',
+              bottom: 'calc(100% + 8px)',
+              right: 0,
+              width: '240px',
+              padding: '14px',
+              zIndex: 50,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              boxShadow: 'var(--shadow-glow)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#60a5fa' }}>
+                <HardDrive size={16} />
+                <span>System Memory Status</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                RAM Allocation: 10.8 GB / 16 GB<br/>
+                Vector Index: 4.2K items synced
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+}
