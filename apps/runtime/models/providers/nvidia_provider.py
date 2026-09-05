@@ -1,0 +1,120 @@
+import os
+import time
+import httpx
+from typing import List, Dict, Any, AsyncGenerator
+from apps.runtime.models.providers.base import BaseModelProvider
+from apps.runtime.models.usage import ModelResponse, UsageMetrics
+
+class NvidiaProvider(BaseModelProvider):
+    """NVIDIA NIM Provider (nvidia/nemotron-3.5-lightning-30b-a3b, meta/llama-3.3-70b-instruct, etc.)"""
+
+    VALID_MODELS = {
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "meta/llama-3.3-70b-instruct",
+        "nvidia/llama-3.1-nemotron-70b-instruct"
+    }
+
+    def __init__(self, default_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"):
+        self.default_model = default_model
+
+    @property
+    def provider_name(self) -> str:
+        return "nvidia"
+
+    def get_api_key(self, key_override: str | None = None) -> str | None:
+        key = key_override or os.getenv("NVIDIA_API_KEY")
+        return key.strip() if key else None
+
+    async def is_available(self) -> bool:
+        key = self.get_api_key()
+        return bool(key and len(key) > 5)
+
+    def _resolve_model(self, model: str | None) -> str:
+        if not model or model == "string":
+            return self.default_model
+        # Auto-map deprecated llama-3.1 model to working nemotron-3.5 model
+        if "llama-3.1-nemotron" in model.lower():
+            return "nvidia/nemotron-3.5-lightning-30b-a3b"
+        return model
+
+    async def generate(
+        self,
+        messages: List[Dict[str, str]],
+        model: str | None = None,
+        temperature: float = 0.7,
+        max_tokens: int = 2048,
+        api_key: str | None = None,
+        **kwargs
+    ) -> ModelResponse:
+        start_time = time.time()
+        target_model = self._resolve_model(model)
+        active_key = self.get_api_key(api_key)
+
+        if not active_key:
+            last_user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "Hello")
+            elapsed = (time.time() - start_time) * 1000
+            return ModelResponse(
+                content=f"MJ NVIDIA NIM Provider [Mock Mode]: Accelerated inference for '{last_user_msg}' via '{target_model}'. (No API key provided)",
+                provider=self.provider_name,
+                model=f"{target_model}-mock",
+                metrics=UsageMetrics(prompt_tokens=10, completion_tokens=15, total_tokens=25, latency_ms=elapsed)
+            )
+
+        try:
+            headers = {
+                "Authorization": f"Bearer {active_key}",
+                "Content-Type": "application/json"
+            }
+            payload = {
+                "model": target_model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens
+            }
+
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                res = await client.post("https://integrate.api.nvidia.com/v1/chat/completions", headers=headers, json=payload)
+                res.raise_for_status()
+                data = res.json()
+                elapsed = (time.time() - start_time) * 1000
+                
+                choice = data.get("choices", [{}])[0].get("message", {})
+                content = choice.get("content", "")
+                if not content and "reasoning_content" in choice:
+                    content = choice.get("reasoning_content", "")
+
+                return ModelResponse(
+                    content=content,
+                    provider=self.provider_name,
+                    model=target_model,
+                    metrics=UsageMetrics(
+                        prompt_tokens=data.get("usage", {}).get("prompt_tokens", 0),
+                        completion_tokens=data.get("usage", {}).get("completion_tokens", 0),
+                        total_tokens=data.get("usage", {}).get("total_tokens", 0),
+                        latency_ms=elapsed
+                    ),
+                    raw_response=data
+                )
+        except Exception as e:
+            elapsed = (time.time() - start_time) * 1000
+            return ModelResponse(
+                content=f"NVIDIA Provider API Error: {str(e)}",
+                provider=self.provider_name,
+                model=target_model,
+                metrics=UsageMetrics(latency_ms=elapsed),
+                finish_reason="error"
+            )
+
+    async def stream(
+        self,
+        messages: List[Dict[str, str]],
+        model: str | None = None,
+        temperature: float = 0.7,
+        max_tokens: int = 2048,
+        api_key: str | None = None,
+        **kwargs
+    ) -> AsyncGenerator[str, None]:
+        res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, api_key=api_key, **kwargs)
+        words = res.content.split(" ")
+        for i, word in enumerate(words):
+            yield word if i == len(words) - 1 else word + " "

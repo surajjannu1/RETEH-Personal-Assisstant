@@ -1,0 +1,1 @@
+Generated via MJ plan for request: can you do a small test create a file named code.txt and write a simple hello world program using java.

@@ -1,0 +1,23 @@
+// File: hello.txt
+// Description: C program to calculate and display the Fibonacci sequence.
+
+#include <stdio.h>
+
+int main() {
+    int n = 10;
+    long long t1 = 0, t2 = 1;
+    long long nextTerm = t1 + t2;
+
+    printf("Fibonacci Series (%d terms):\n", n);
+    printf("%lld, %lld", t1, t2);
+
+    for (int i = 3; i <= n; ++i) {
+        printf(", %lld", nextTerm);
+        t1 = t2;
+        t2 = nextTerm;
+        nextTerm = t1 + t2;
+    }
+    printf("\n");
+
+    return 0;
+}

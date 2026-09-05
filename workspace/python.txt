@@ -1,0 +1,18 @@
+python
+roadmap = """Python Learning Roadmap
+========================
+1. Basics: Syntax, variables, data types, operators
+2. Control Flow: if-else, loops (for, while)
+3. Functions: def, parameters, return, scope
+4. Data Structures: lists, tuples, dictionaries, sets
+5. Object-Oriented Programming: classes, inheritance, polymorphism
+6. Libraries: NumPy, pandas, matplotlib
+7. Projects: build a calculator, a to-do list, a web scraper
+8. Advanced: decorators, generators, context managers
+"""
+
+with open("python.txt", "w") as f:
+    f.write(roadmap)
+
+print("Roadmap saved to python.txt")
+```

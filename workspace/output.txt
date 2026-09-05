@@ -1,0 +1,7 @@
+import struct
+from PIL import Image
+
+def analyze_png(path):
+    try:
+        img = Image.open(path)
+        # Extract text chunks (e.g., tEXt, zTX
