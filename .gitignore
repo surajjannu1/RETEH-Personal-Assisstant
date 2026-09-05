@@ -26,6 +26,9 @@ xignore/
 Thumbs.db
 *.zip
 .pytest_cache/
+.agents/
+GEMINI.md
+gemini.md
 
 # Node / Frontend (when added)
 node_modules/
