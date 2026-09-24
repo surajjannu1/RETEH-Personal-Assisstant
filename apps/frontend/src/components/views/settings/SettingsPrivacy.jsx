@@ -1,59 +1,19 @@
 import React, { useState } from 'react';
-import { 
-  ShieldCheck, 
-  Lock, 
-  Trash2, 
-  Eye, 
-  FileText, 
-  CheckCircle2, 
-  Clock, 
-  Key, 
-  ArrowRight,
-  Globe,
-  HardDrive,
-  Cpu
+import {
+  Shield, Folder, Monitor, Mail, CalendarDays, Mic, MapPin, Clipboard,
+  RotateCcw, Eye, FileText, CheckCircle2, Key, ArrowRight, Activity, PanelLeft,
+  Sun, ExternalLink, MessageCircle, Database, Brain, AlertTriangle, Clock3,
+  Link2, Download, ChevronDown, Trash2, ShieldCheck
 } from 'lucide-react';
 
 export default function SettingsPrivacy() {
-  // Security & Data Isolation
-  const [offlineOnly, setOfflineOnly] = useState(true);
   const [telemetry, setTelemetry] = useState(false);
   const [encryptDatabase, setEncryptDatabase] = useState(true);
   const [privacyMode, setPrivacyMode] = useState(false);
   const [cleared, setCleared] = useState(false);
-
-  // Permission Matrices
-  const [systemPermissions, setSystemPermissions] = useState({
-    fileSystem: true,
-    desktop: true,
-    camera: false,
-    microphone: false,
-    clipboard: true
-  });
-
-  const [workspacePermissions, setWorkspacePermissions] = useState({
-    gmail: true,
-    github: true,
-    linkedin: true,
-    gcalendar: true,
-    notion: true
-  });
-
-  const [pluginPermissions, setPluginPermissions] = useState({
-    webSearch: true,
-    codeInterpreter: true,
-    githubPlugin: true,
-    figma: false,
-    slack: false
-  });
-
-  const requests = [
-    { app: 'Google Chrome', req: 'Requested access to current tab', sub: 'To summarize the webpage content', time: '2m ago', status: 'Approved', scope: 'While using RETEH' },
-    { app: 'Gmail', req: 'Requested access to read emails', sub: 'To find recruiter emails', time: '15m ago', status: 'Approved', scope: 'Until session ends' },
-    { app: 'Camera', req: 'Requested access to take a photo', sub: 'To take a photo', time: '1h ago', status: 'Denied', scope: 'Always denied' },
-    { app: 'Downloads folder', req: 'Requested access', sub: 'To open the file you selected', time: '3h ago', status: 'Limited', scope: 'This time only' },
-    { app: 'GitHub', req: 'Requested access to repositories', sub: 'To create issues and read code', time: 'Yesterday', status: 'Approved', scope: 'Until session ends' },
-  ];
+  const [activePrivacyTab, setActivePrivacyTab] = useState('permissions');
+  const [systemPermissions, setSystemPermissions] = useState({ fileSystem: true, desktop: true, camera: false, microphone: true, clipboard: true, location: false });
+  const [workspacePermissions, setWorkspacePermissions] = useState({ gmail: true, github: true, gcalendar: false });
 
   const handleClearHistory = () => {
     setCleared(true);
@@ -61,301 +21,101 @@ export default function SettingsPrivacy() {
   };
 
   const togglePermission = (category, key) => {
-    if (category === 'system') {
-      setSystemPermissions(prev => ({ ...prev, [key]: !prev[key] }));
-    } else if (category === 'workspace') {
-      setWorkspacePermissions(prev => ({ ...prev, [key]: !prev[key] }));
-    } else if (category === 'plugin') {
-      setPluginPermissions(prev => ({ ...prev, [key]: !prev[key] }));
-    }
+    const setter = category === 'system' ? setSystemPermissions : setWorkspacePermissions;
+    setter(previous => ({ ...previous, [key]: !previous[key] }));
   };
 
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'Approved':
-        return <span className="badge" style={{ background: 'var(--badge-bg)', color: 'var(--badge-text)' }}>• Approved</span>;
-      case 'Limited':
-        return <span className="badge" style={{ background: 'var(--badge-bg)', color: 'var(--badge-text)', border: '1px solid var(--border-glow)' }}>• Limited</span>;
-      case 'Denied':
-      default:
-        return <span className="badge" style={{ background: 'rgba(255, 255, 255, 0.04)', color: 'var(--text-muted)' }}>• Denied</span>;
-    }
-  };
+  const Toggle = ({ checked, onChange }) => (
+    <button type="button" className={`privacy-toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)} aria-pressed={checked}>
+      <span />
+    </button>
+  );
+
+  const permissionRows = [
+    { key: 'fileSystem', label: 'File System Access', detail: 'Allow MJ to read and manage files on your device.', icon: Folder, category: 'system', status: 'Granted' },
+    { key: 'desktop', label: 'Screen Capture', detail: 'Allow MJ to capture your screen when needed.', icon: Monitor, category: 'system', status: 'Granted' },
+    { key: 'gmail', label: 'Gmail Access', detail: 'Allow MJ to read and send emails.', icon: Mail, category: 'workspace', status: 'Granted' },
+    { key: 'github', label: 'GitHub Access', detail: 'Allow MJ to read your repositories and manage code.', icon: Shield, category: 'workspace', status: 'Granted' },
+    { key: 'gcalendar', label: 'Calendar Access', detail: 'Allow MJ to read and manage your events.', icon: CalendarDays, category: 'workspace', status: 'Prompt' },
+    { key: 'microphone', label: 'Microphone Access', detail: 'Allow MJ to use voice input and commands.', icon: Mic, category: 'system', status: 'Granted' },
+    { key: 'location', label: 'Location Access', detail: 'Allow MJ to access your location for contextual help.', icon: MapPin, category: 'system', status: 'Denied' },
+    { key: 'clipboard', label: 'Clipboard Access', detail: 'Allow MJ to access clipboard content.', icon: Clipboard, category: 'system', status: 'Granted' }
+  ];
+
+  const isPermissionOn = row => row.category === 'system' ? systemPermissions[row.key] : workspacePermissions[row.key];
+
+  const dataControls = [
+    { key: 'localFirst', label: 'Local First', detail: 'Keep as much data as possible on your device.', icon: Monitor, enabled: true, color: 'blue' },
+    { key: 'telemetry', label: 'Telemetry', detail: 'Help improve MJ by sharing anonymous usage data.', icon: Activity, enabled: !telemetry, color: 'amber' },
+    { key: 'improveModels', label: 'Improve Models', detail: 'Allow anonymized data to help improve MJ models.', icon: Brain, enabled: false, color: 'purple' },
+    { key: 'crashReports', label: 'Crash Reports', detail: 'Send crash reports to help fix issues faster.', icon: AlertTriangle, enabled: true, color: 'red' },
+    { key: 'retention', label: 'Data Retention', detail: 'Automatically delete old data you no longer need.', icon: Clock3, enabled: true, color: 'green' }
+  ];
+
+  const dataSummary = [
+    { label: 'Conversations', value: '2,842', icon: MessageCircle, color: 'purple' },
+    { label: 'Memories', value: '1,256', icon: Database, color: 'green' },
+    { label: 'Files Accessed', value: '482', icon: FileText, color: 'blue' },
+    { label: 'Plugins Used', value: '24', icon: ShieldCheck, color: 'purple' },
+    { label: 'Integrations', value: '6', icon: Link2, color: 'amber' }
+  ];
+
+  const dataTools = [
+    { label: 'Clear Conversation History', detail: 'Delete all or specific conversations.', icon: MessageCircle },
+    { label: 'Clear Memories', detail: 'Remove all saved memories and context.', icon: Shield },
+    { label: 'Clear Cache', detail: 'Delete temporary files and cached data.', icon: Database },
+    { label: 'Manage Access Logs', detail: 'View and manage access to your data.', icon: FileText }
+  ];
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Header Banner */}
-      <div className="glass-card" style={{
-        padding: '20px 24px',
-        background: 'var(--badge-bg)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderColor: 'var(--border-glow)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div style={{ padding: '12px', borderRadius: '12px', background: 'var(--accent-gradient)', color: '#ffffff' }}>
-            <ShieldCheck size={24} />
+    <div className="privacy-page">
+      <div className="privacy-heading">
+        <div className="privacy-title"><div className="privacy-title-icon"><Shield size={19} /></div><div><h2>Privacy &amp; Access</h2><p>Control what MJ can access and how your data is used.</p></div></div>
+        <button className="privacy-reset"><RotateCcw size={14} /> Reset Permissions</button>
+      </div>
+      <div className="privacy-tabs"><button className={activePrivacyTab === 'permissions' ? 'active' : ''} onClick={() => setActivePrivacyTab('permissions')}>Permissions</button><button className={activePrivacyTab === 'data' ? 'active' : ''} onClick={() => setActivePrivacyTab('data')}>Data &amp; Privacy</button></div>
+
+      {activePrivacyTab === 'permissions' ? <>
+      <div className="privacy-main-grid">
+        <section className="privacy-permissions-panel">
+          <div className="privacy-section-heading"><h3>Grant Access</h3><p>Enable the tools and data sources MJ can use to assist you.</p></div>
+          <div className="privacy-permission-list">
+            {permissionRows.map(row => {
+              const Icon = row.icon;
+              return <div className="privacy-permission-row" key={row.key}>
+                <div className={`privacy-permission-icon privacy-icon-${row.key}`}><Icon size={20} /></div>
+                <div className="privacy-permission-copy"><strong>{row.label}</strong><span>{row.detail}</span></div>
+                <span className={`privacy-grant-label ${row.status.toLowerCase()}`}>{row.status}</span>
+                <Toggle checked={isPermissionOn(row)} onChange={() => togglePermission(row.category, row.key)} />
+                <ArrowRight size={15} className="privacy-row-arrow" />
+              </div>;
+            })}
           </div>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Privacy & Access Controls</h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Manage app permissions, workspace access, air-gapped security, and data encryption.
-            </p>
-          </div>
-        </div>
-        <button className="btn btn-primary">Security Audit →</button>
+          <div className="privacy-note"><Shield size={13} /> MJ respects your privacy. All data stays on your device unless you choose otherwise. <button>Learn more about privacy <ExternalLink size={11} /></button></div>
+        </section>
+
+        <aside className="privacy-summary-column">
+          <section className="privacy-summary-card"><h3>Access Summary</h3><div className="privacy-summary-content"><div className="privacy-donut"><strong>6</strong><span>Granted</span></div><div className="privacy-legend"><span><i className="green" /> 6 &nbsp;Granted</span><span><i className="amber" /> 1 &nbsp;Needs Action</span><span><i className="red" /> 1 &nbsp;Denied</span></div></div><div className="privacy-last-change"><strong>Last Permission Change</strong><span><CheckCircle2 size={12} /> Gmail Access was granted <em>◷ 2 hours ago</em></span></div></section>
+          <section className="privacy-security-card"><h3>Security Mode</h3><p>Choose how MJ handles sensitive data and access.</p>{[['standard', 'Standard (Recommended)', 'MJ asks for permission when needed.'], ['strict', 'Strict', 'MJ never accesses anything automatically.'], ['custom', 'Custom', 'Configure each permission manually.']].map(([id, title, detail]) => <label key={id}><input type="radio" name="security" defaultChecked={id === 'standard'} /><span><strong>{title}</strong><small>{detail}</small></span></label>)}</section>
+          <section className="privacy-audit-card"><h3>Audit Log</h3><p>View a log of all permission changes and access events.</p><button className="privacy-outline-button"><FileText size={14} /> View Audit Log</button></section>
+        </aside>
       </div>
 
-      {/* 1. Data Isolation & Encryption Settings */}
-      <div className="glass-card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Lock size={20} color="var(--accent-primary)" />
-          <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Data Isolation & Security</h3>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>Air-Gapped Offline Mode</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Disable all outgoing external web requests. Rely strictly on local LLMs.</div>
-            </div>
-            <input type="checkbox" checked={offlineOnly} onChange={e => setOfflineOnly(e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>Zero Telemetry Guarantee</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Never collect usage metrics, analytics, or diagnostic logs.</div>
-            </div>
-            <input type="checkbox" checked={!telemetry} onChange={e => setTelemetry(!e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>AES-256 Database Encryption</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Encrypt local SQLite and vector database embeddings at rest.</div>
-            </div>
-            <input type="checkbox" checked={encryptDatabase} onChange={e => setEncryptDatabase(e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
-          </div>
-        </div>
+      <div className="privacy-bottom-grid">
+        <section className="privacy-quick-panel"><h3>Privacy Controls</h3><div className="privacy-quick-row"><div><Eye size={15} /><span><strong>Privacy Mode</strong><small>Minimize data collection</small></span></div><Toggle checked={privacyMode} onChange={setPrivacyMode} /></div><div className="privacy-quick-row"><div><Activity size={15} /><span><strong>Zero Telemetry</strong><small>Never collect usage analytics</small></span></div><Toggle checked={!telemetry} onChange={value => setTelemetry(!value)} /></div><div className="privacy-quick-row"><div><Key size={15} /><span><strong>Database Encryption</strong><small>Encrypt local data at rest</small></span></div><Toggle checked={encryptDatabase} onChange={setEncryptDatabase} /></div></section>
+        <section className="privacy-about-panel"><h3>About MJ</h3><div className="privacy-about-brand"><div>MJ</div><span>MJ Desktop Assistant<small>Version 1.0.0<br />Build 2025.05.14</small></span></div><p>Your personal AI assistant.<br />Private. Local. Powerful.</p><button>View Changelog</button></section>
+        <section className="privacy-shortcuts-panel"><div className="privacy-panel-title"><h3>Quick Shortcuts</h3><button>View All</button></div>{[[Sun, 'Open MJ', '⌘ + Space'], [FileText, 'New Chat', '⌘ + N'], [Monitor, 'Quick Ask', '⌘ + ⇧ + Space'], [Mic, 'Voice Input', '⌘ + V'], [Monitor, 'Screenshot', '⌘ + ⇧ + S'], [PanelLeft, 'Toggle Sidebar', '⌘ + B']].map(([Icon, label, keys]) => <div className="privacy-shortcut" key={label}><Icon size={14} /><span>{label}</span><kbd>{keys}</kbd></div>)}</section>
+        <section className="privacy-status-panel"><h3>System Status</h3>{[['MJ Service', 'Running'], ['Local LLM (Ollama)', 'Running'], ['Internet Connection', 'Connected'], ['Updates', 'Up to date']].map(([label, status]) => <div key={label}><span>{label}</span><strong><i />{status}</strong></div>)}<div className="privacy-status-actions"><button><Activity size={13} /> Diagnostics</button><button><FileText size={13} /> Open Logs</button></div></section>
       </div>
 
-      {/* 2. Permission Matrices Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-        {/* System Access Card */}
-        <div className="glass-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>System Access</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
-            {Object.entries({
-              fileSystem: 'File System',
-              desktop: 'Desktop',
-              camera: 'Camera',
-              microphone: 'Microphone',
-              clipboard: 'Clipboard'
-            }).map(([key, label]) => (
-              <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>{label}</span>
-                <button 
-                  onClick={() => togglePermission('system', key)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: systemPermissions[key] ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 600 }}
-                >
-                  {systemPermissions[key] ? 'Allowed' : 'Blocked'}
-                </button>
-              </div>
-            ))}
-          </div>
+      <div className="privacy-footer-actions"><button onClick={handleClearHistory}>{cleared ? <CheckCircle2 size={15} /> : <RotateCcw size={15} />}{cleared ? 'Cleared!' : 'Reset to Defaults'}</button><div><button>Discard Changes</button><button className="privacy-save"><CheckCircle2 size={15} /> Save Changes</button></div></div>
+      </> : <div className="data-privacy-layout">
+        <div className="data-privacy-main">
+          <section className="data-controls-panel"><div className="privacy-section-heading"><h3>Privacy Controls</h3><p>Manage how your data is stored, used, and protected.</p></div><div className="data-control-list">{dataControls.map(control => { const Icon = control.icon; const checked = control.key === 'telemetry' ? !telemetry : control.enabled; return <div className="data-control-row" key={control.key}><div className={`data-control-icon ${control.color}`}><Icon size={17} /></div><div className="privacy-permission-copy"><strong>{control.label}</strong><span>{control.detail}</span></div><span className={`data-control-status ${checked ? 'enabled' : 'disabled'}`}>{checked ? 'Enabled' : 'Disabled'}</span><Toggle checked={checked} onChange={value => control.key === 'telemetry' ? setTelemetry(!value) : undefined} /></div>; })}</div></section>
+          <section className="data-handling-panel"><div className="privacy-section-heading"><h3>Data Handling</h3><p>Control how MJ manages your information.</p></div><div className="data-handling-list">{[['Chat History Storage', 'Where your conversations are stored.', MessageCircle], ['Memory & Context Storage', 'Where MJ stores learned context and memories.', Database], ['Temporary Files', 'Where temporary files and caches are stored.', FileText]].map(([label, detail, Icon]) => <div className="data-handling-row" key={label}><div className="data-handling-icon"><Icon size={15} /></div><div className="privacy-permission-copy"><strong>{label}</strong><span>{detail}</span></div><button className="data-select">Local Only <ChevronDown size={13} /></button></div>)}<div className="data-handling-row"><div className="data-handling-icon"><Download size={15} /></div><div className="privacy-permission-copy"><strong>Export Your Data</strong><span>Download a copy of your data anytime.</span></div><button className="data-export"><Download size={13} /> Export Data</button></div></div></section>
         </div>
-
-        {/* Workspaces Card */}
-        <div className="glass-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Workspaces</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
-            {Object.entries({
-              gmail: 'Gmail',
-              github: 'GitHub',
-              linkedin: 'LinkedIn',
-              gcalendar: 'Google Calendar',
-              notion: 'Notion'
-            }).map(([key, label]) => (
-              <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>{label}</span>
-                <button 
-                  onClick={() => togglePermission('workspace', key)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: workspacePermissions[key] ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 600 }}
-                >
-                  {workspacePermissions[key] ? 'Connected' : 'Revoked'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Session Permissions Card */}
-        <div className="glass-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Session Permissions</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
-            <div style={{ padding: '8px', borderRadius: '6px', background: 'var(--badge-bg)' }}>
-              <div style={{ fontWeight: 600, color: 'var(--badge-text)' }}>Screen Capture</div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Until RETEH is closed</div>
-            </div>
-            <div style={{ padding: '8px', borderRadius: '6px', background: 'var(--badge-bg)' }}>
-              <div style={{ fontWeight: 600, color: 'var(--badge-text)' }}>VS Code Window</div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Until RETEH is closed</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Plugin Permissions Card */}
-        <div className="glass-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Plugin Permissions</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
-            {Object.entries({
-              webSearch: 'Web Search',
-              codeInterpreter: 'Code Interpreter',
-              githubPlugin: 'GitHub Plugin',
-              figma: 'Figma',
-              slack: 'Slack'
-            }).map(([key, label]) => (
-              <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>{label}</span>
-                <button 
-                  onClick={() => togglePermission('plugin', key)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: pluginPermissions[key] ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 600 }}
-                >
-                  {pluginPermissions[key] ? 'Allowed' : 'Denied'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Requests Table & Summary Controls */}
-      <div style={{ display: 'flex', gap: '24px' }}>
-        {/* Recent Requests Table */}
-        <div className="glass-card" style={{ flex: 1, padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Recent Permission Requests</h3>
-            <button style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: '0.8rem', cursor: 'pointer' }}>View All History →</button>
-          </div>
-
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 500 }}>Application / Feature</th>
-                <th style={{ padding: '12px 16px', fontWeight: 500 }}>Requested Time</th>
-                <th style={{ padding: '12px 16px', fontWeight: 500 }}>Decision</th>
-                <th style={{ padding: '12px 16px', fontWeight: 500 }}>Duration / Scope</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((r, idx) => (
-                <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                  <td style={{ padding: '14px 16px' }}>
-                    <div style={{ fontWeight: 600 }}>{r.app} {r.req}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{r.sub}</div>
-                  </td>
-                  <td style={{ padding: '14px 16px', color: 'var(--text-muted)' }}>{r.time}</td>
-                  <td style={{ padding: '14px 16px' }}>
-                    {getStatusBadge(r.status)}
-                  </td>
-                  <td style={{ padding: '14px 16px', color: 'var(--text-secondary)' }}>{r.scope}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Right Summary & Quick Controls Column */}
-        <div style={{ width: '320px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div className="glass-card" style={{ padding: '20px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Access Summary</h4>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <div style={{ width: '80px', height: '80px', borderRadius: '50%', border: '6px solid var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-                <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>23</span>
-                <span style={{ fontSize: '0.6rem', color: 'var(--text-muted)' }}>Total</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem' }}>
-                <div style={{ color: 'var(--accent-primary)' }}>• Allowed: 15</div>
-                <div style={{ color: 'var(--text-secondary)' }}>• Limited: 4</div>
-                <div style={{ color: 'var(--text-muted)' }}>• Blocked: 4</div>
-              </div>
-            </div>
-            <button className="btn" style={{ width: '100%', marginTop: '16px', color: 'var(--text-primary)', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.05)' }}>
-              Revoke All Active Access
-            </button>
-          </div>
-
-          <div className="glass-card" style={{ padding: '20px', flex: 1 }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Controls</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Eye size={16} color="var(--accent-primary)" />
-                  <div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>Privacy Mode</div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Minimize data collection</div>
-                  </div>
-                </div>
-                <input type="checkbox" checked={privacyMode} onChange={(e) => setPrivacyMode(e.target.checked)} style={{ cursor: 'pointer' }} />
-              </div>
-
-              {[
-                { title: 'Grant One-Time Access', sub: 'Allow access for a single action', icon: Clock },
-                { title: 'Manage API Keys', sub: 'View and manage model API keys', icon: Key },
-                { title: 'Clear Permission Cache', sub: 'Reset all temporary permissions', icon: Lock },
-              ].map((ctrl, idx) => {
-                const Icon = ctrl.icon;
-                return (
-                  <div key={idx} style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'rgba(255,255,255,0.02)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '0.8rem',
-                    cursor: 'pointer'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <Icon size={16} color="var(--accent-primary)" />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{ctrl.title}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{ctrl.sub}</div>
-                      </div>
-                    </div>
-                    <ArrowRight size={14} color="var(--text-muted)" />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Danger Zone: Cache & Memory Purge */}
-      <div className="glass-card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px', border: '1px solid var(--border-color)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Trash2 size={20} color="var(--accent-primary)" />
-          <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Data Purge & Audit Trail</h3>
-        </div>
-
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          Wipe conversational memory, vector index caches, and temporary permission files permanently.
-        </p>
-
-        <div style={{ display: 'flex', gap: '14px' }}>
-          <button className="btn" onClick={handleClearHistory} style={{ color: 'var(--text-primary)', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)' }}>
-            {cleared ? <CheckCircle2 size={16} /> : <Trash2 size={16} />}
-            {cleared ? 'Cleared!' : 'Purge All Chat Memory'}
-          </button>
-          <button className="btn">
-            <FileText size={16} /> Export Audit Log
-          </button>
-        </div>
-      </div>
+        <div className="data-privacy-side"><section className="data-summary-panel"><div className="privacy-section-heading"><h3>Data Summary</h3><p>Overview of your data stored on this device.</p></div><div className="data-summary-list">{dataSummary.map(item => { const Icon = item.icon; return <div key={item.label}><div className={`data-summary-icon ${item.color}`}><Icon size={14} /></div><span>{item.label}</span><strong>{item.value}</strong></div>; })}</div><div className="storage-used"><div className="storage-donut"><span>1.8 GB</span></div><div><strong>Storage Used</strong><span>of 10 GB</span></div><div className="storage-percent">18% Used<br /><button>View Details</button></div></div></section><section className="privacy-tools-panel"><div className="privacy-section-heading"><h3>Privacy Tools</h3></div>{dataTools.map(tool => { const Icon = tool.icon; return <button className="privacy-tool-row" key={tool.label}><div className="privacy-tool-icon"><Icon size={14} /></div><span><strong>{tool.label}</strong><small>{tool.detail}</small></span><ArrowRight size={14} /></button>; })}</section></div>
+      </div>}
     </div>
   );
 }
