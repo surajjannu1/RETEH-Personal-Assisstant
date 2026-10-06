@@ -166,13 +166,15 @@ class ResearchAgent(BaseAgent):
 
     def perform_deep_search(self, user_query: str) -> Dict[str, Any]:
         """Perform multi-query deep search research returning query groups and deduplicated sources"""
-        queries = self.generate_search_queries(user_query)
+        raw_queries = self.generate_search_queries(user_query)
+        queries = [user_query] + [q for q in raw_queries[1:] if q != user_query][:1]
+        
         query_groups: List[Dict[str, Any]] = []
         all_sources: List[Dict[str, str]] = []
         seen_urls = set()
 
         for q in queries:
-            sources = self.fetch_web_sources_for_query(q, max_results=8)
+            sources = self.fetch_web_sources_for_query(q, max_results=6)
             query_groups.append({
                 "query": q,
                 "type": "search",

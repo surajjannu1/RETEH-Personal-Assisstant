@@ -1,10 +1,13 @@
 import sqlite3
 import asyncio
+import logging
 from pathlib import Path
 from apps.runtime.config import settings
 
+logger = logging.getLogger("Database")
+
 class Database:
-    """SQLite Database connection and migration manager using standard library sqlite3"""
+    """SQLite Database connection, WAL mode configuration, and FTS5 trigram search index manager"""
 
     def __init__(self, db_path: Path | str | None = None):
         if db_path is None:
@@ -14,6 +17,13 @@ class Database:
 
     def _init_db_sync(self):
         with sqlite3.connect(self.db_path) as db:
+            # Enable WAL mode for high concurrency
+            try:
+                db.execute("PRAGMA journal_mode=WAL;")
+                db.execute("PRAGMA synchronous=NORMAL;")
+            except Exception as e:
+                logger.debug(f"Could not set WAL pragma: {e}")
+
             db.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
                 session_id TEXT PRIMARY KEY,
@@ -45,6 +55,52 @@ class Database:
                 updated_at REAL NOT NULL
             );
             """)
+
+            # Initialize FTS5 Trigram Virtual Table
+            try:
+                db.execute("""
+                CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                    session_id UNINDEXED,
+                    role UNINDEXED,
+                    content,
+                    tokenize='trigram'
+                );
+                """)
+
+                # Triggers to keep messages_fts automatically synchronized
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+                    INSERT INTO messages_fts(rowid, session_id, role, content)
+                    VALUES (new.id, new.session_id, new.role, new.content);
+                END;
+                """)
+
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+                    INSERT INTO messages_fts(messages_fts, rowid, session_id, role, content)
+                    VALUES ('delete', old.id, old.session_id, old.role, old.content);
+                END;
+                """)
+
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+                    INSERT INTO messages_fts(messages_fts, rowid, session_id, role, content)
+                    VALUES ('delete', old.id, old.session_id, old.role, old.content);
+                    INSERT INTO messages_fts(rowid, session_id, role, content)
+                    VALUES (new.id, new.session_id, new.role, new.content);
+                END;
+                """)
+
+                # Backfill messages into FTS5 if empty
+                db.execute("""
+                INSERT INTO messages_fts(rowid, session_id, role, content)
+                SELECT id, session_id, role, content FROM messages
+                WHERE id NOT IN (SELECT rowid FROM messages_fts);
+                """)
+
+            except Exception as e:
+                logger.warning(f"FTS5 initialization warning: {e}")
+
             db.commit()
 
     async def init_db(self):

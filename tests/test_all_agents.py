@@ -37,7 +37,10 @@ async def run_agent_verification():
                 context={"test_run": True, "key": "test_key", "value": "test_val"}
             )
             if res and res.get("status") == "success":
-                print(f"[PASSED] {name} (agent_name: '{agent_instance.agent_name}') | Output: {res}")
+                safe_out = str(res).encode('ascii', errors='replace').decode('ascii')
+                if len(safe_out) > 200:
+                    safe_out = safe_out[:200] + "...}"
+                print(f"[PASSED] {name} (agent_name: '{agent_instance.agent_name}') | Output: {safe_out}")
                 passed_count += 1
             else:
                 print(f"[FAILED] {name} | Result: {res}")

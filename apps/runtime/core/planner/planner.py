@@ -6,54 +6,94 @@ from apps.runtime.core.planner.plan import ExecutionPlan
 class Planner:
     """Planner analyzing request intent and constructing multi-step execution plans"""
 
-    STOP_WORDS = {"and", "in", "with", "that", "the", "a", "an", "file", "named", "called", "to", "for", "me", "using", "code"}
+    STOP_WORDS = {"and", "in", "with", "that", "the", "a", "an", "file", "named", "called", "to", "for", "me", "using", "code", "workspace"}
 
     def _extract_filename(self, message: str) -> str:
-        # 1. Look for explicit filename with extension (e.g. hello.txt, fib.c, script.py)
-        ext_match = re.search(r"([a-zA-Z0-9_\-]+\.[a-zA-Z0-9]+)", message)
-        if ext_match:
-            candidate = ext_match.group(1).lower()
-            if candidate not in self.STOP_WORDS:
-                return ext_match.group(1)
+        # 0. Strip all URLs and domain names first so they are never parsed as filenames
+        clean_msg = re.sub(r'https?://[^\s]+', '', message)
+        clean_msg = re.sub(r'\b(?:www\.)[^\s/]+(?:\.[^\s/]+)*\b', '', clean_msg)
 
-        # 2. Look for "create X file" or "make X file" (e.g. "create a hello file", "create hello.txt file")
-        match_before = re.search(r"(?:create|make|write)\s+(?:a|the)?\s*['\"]?([a-zA-Z0-9_\-\./]+)['\"]?\s+file", message, re.IGNORECASE)
-        if match_before:
-            candidate = match_before.group(1).strip().strip("'\"").lower()
-            if candidate not in self.STOP_WORDS:
-                return match_before.group(1).strip().strip("'\"")
-
-        # 3. Look for "file named X" or "file called X" or "file X"
-        match = re.search(r"file\s+(?:named|called)\s+['\"]?([a-zA-Z0-9_\-\./]+)['\"]?", message, re.IGNORECASE)
-        if not match:
-            match = re.search(r"file\s+['\"]?([a-zA-Z0-9_\-\./]+)['\"]?", message, re.IGNORECASE)
-
+        # 1. Look for "file named X" or "file called X" or "in workspace named X"
+        match = re.search(r"(?:file|workspace)\s+(?:named|called)\s+['\"]?([a-zA-Z0-9_\-\./\\]+)['\"]?", clean_msg, re.IGNORECASE)
         if match:
-            candidate = match.group(1).strip().strip("'\"").lower()
-            if candidate not in self.STOP_WORDS:
-                return match.group(1).strip().strip("'\"")
+            candidate = match.group(1).strip().strip("'\"")
+            if candidate.lower() not in self.STOP_WORDS:
+                return candidate
+
+        # 2. Look for "create X file" or "make X file" or "save to X"
+        match_before = re.search(r"(?:create|make|write|save\s+(?:to|in))\s+(?:a|the)?\s*['\"]?([a-zA-Z0-9_\-\./\\]+)['\"]?\s+file", clean_msg, re.IGNORECASE)
+        if match_before:
+            candidate = match_before.group(1).strip().strip("'\"")
+            if candidate.lower() not in self.STOP_WORDS:
+                return candidate
+
+        # 3. Look for explicit filename with standard code/data file extensions
+        ext_match = re.search(r"\b([a-zA-Z0-9_\-]+\.(?:txt|py|md|json|js|ts|html|css|csv|sh|c|cpp|yaml|yml|sql))\b", clean_msg, re.IGNORECASE)
+        if ext_match:
+            candidate = ext_match.group(1)
+            if candidate.lower() not in self.STOP_WORDS:
+                return candidate
+
+        # 4. Look for "file X"
+        match_fallback = re.search(r"file\s+['\"]?([a-zA-Z0-9_\-\./\\]+)['\"]?", clean_msg, re.IGNORECASE)
+        if match_fallback:
+            candidate = match_fallback.group(1).strip().strip("'\"")
+            if candidate.lower() not in self.STOP_WORDS:
+                return candidate
 
         return "output.txt"
 
-    def classify_intent(self, message: str) -> RequestIntent:
+    def classify_intent(self, message: str, image_data: str | None = None) -> RequestIntent:
         msg_lower = message.lower().strip()
 
         # Attached files or document analysis are informational chat queries
         if "[attached file:" in msg_lower or "attached document" in msg_lower:
             return RequestIntent.INFORMATIONAL
 
-        # 1. Explicit Action Requests (Sandboxed File Tools, System Diagnostic Actions)
+        # 1. Vision Actions with attached images or vision instructions
+        if image_data or "[attached image" in msg_lower or "analyze this image" in msg_lower or "inspect this image" in msg_lower or "image in detail" in msg_lower or "what do you see in this image" in msg_lower:
+            return RequestIntent.ACTION_REQUIRED
+
+        # 2. Compound Multi-Step Goals (e.g. browse + extract + create file)
+        if (
+            (any(k in msg_lower for k in ["browse", "navigate", "visit", "open url", "scrape", "search"]) and 
+             any(k in msg_lower for k in ["create", "write", "save", "make a file", "put it in", "notes", "findings", "file"]))
+            or "and then" in msg_lower
+            or ("extract" in msg_lower and "file" in msg_lower)
+        ):
+            return RequestIntent.ACTION_REQUIRED
+
+        # 3. File Actions
         if ("create" in msg_lower or "write" in msg_lower or "make" in msg_lower) and "file" in msg_lower:
             return RequestIntent.ACTION_REQUIRED
 
+        # 4. System Diagnostic Actions
         if "system" in msg_lower and ("info" in msg_lower or "diagnostic" in msg_lower or "cpu" in msg_lower or "ram" in msg_lower):
             return RequestIntent.ACTION_REQUIRED
 
-        # 2. History & General Conversational Queries (Use LLM with persistent SQLite context)
+        # 5. Browser & Navigation Actions
+        if any(k in msg_lower for k in ["browse ", "navigate to ", "open url ", "visit website", "read webpage", "scrape ", "screenshot "]):
+            return RequestIntent.ACTION_REQUIRED
+        if re.search(r'https?://[^\s]+', message) and any(w in msg_lower for w in ["open", "go to", "check", "read", "browse", "visit", "extract"]):
+            return RequestIntent.ACTION_REQUIRED
+
+        # 6. Shell Execution Actions
+        if any(msg_lower.startswith(p) for p in ["run command", "execute command", "run shell", "exec "]):
+            return RequestIntent.ACTION_REQUIRED
+
+        # 7. Skill & MCP Actions (authoring skills, managing skills, MCP servers)
+        if any(k in msg_lower for k in [
+            "create a skill", "create skill", "new skill", "author skill", "update skill",
+            "make a skill", "save skill", "list skills", "view skill", "connect mcp", "mcp server",
+            "connect to mcp", "mcp connect", "add skill"
+        ]):
+            return RequestIntent.ACTION_REQUIRED
+
+        # General Conversational Queries
         return RequestIntent.INFORMATIONAL
 
-    def create_plan(self, request_id: str, message: str) -> ExecutionPlan:
-        intent = self.classify_intent(message)
+    def create_plan(self, request_id: str, message: str, image_data: str | None = None) -> ExecutionPlan:
+        intent = self.classify_intent(message, image_data=image_data)
         steps: List[TaskStep] = []
         requires_permissions = False
 
@@ -66,9 +106,52 @@ class Planner:
             ))
         else:
             msg_lower = message.lower()
-            if ("create" in msg_lower or "write" in msg_lower) and "file" in msg_lower:
-                file_name = self._extract_filename(message)
 
+            # A. Skill & Protocol Actions -> Direct to AgentLoop
+            if any(k in msg_lower for k in [
+                "create a skill", "create skill", "new skill", "author skill", "update skill",
+                "make a skill", "save skill", "list skills", "view skill", "connect mcp", "mcp server",
+                "connect to mcp", "mcp connect", "add skill"
+            ]):
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Autonomous skill or protocol action for: {message}",
+                    target_agent="agent_loop",
+                    permission_required=False
+                ))
+
+            # B. Compound Multi-Step Actions (e.g. browse + extract + save file) -> Multi-turn AgentLoop
+            elif (
+                (any(k in msg_lower for k in ["browse", "navigate", "visit", "open url", "scrape", "search"]) and 
+                 any(k in msg_lower for k in ["create", "write", "save", "make a file", "put it in", "notes", "findings", "file"]))
+                or "and then" in msg_lower
+                or ("extract" in msg_lower and "file" in msg_lower)
+            ):
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Autonomous multi-turn execution loop for goal: {message}",
+                    target_agent="agent_loop",
+                    permission_required=False
+                ))
+
+            # B. Vision Analysis Actions
+            elif image_data or any(k in msg_lower for k in [
+                "analyze this image", "inspect this image", "describe this image", 
+                "[attached image", "what is in this image", "describe what you see", 
+                "what's in this image", "tell me about this image", "image in detail"
+            ]):
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=message,
+                    target_agent="vision",
+                    tool_name="vision.analyze",
+                    tool_args={"image_data": image_data, "prompt": message},
+                    permission_required=False
+                ))
+
+            # C. Single File Creation / Writing Action
+            elif ("create" in msg_lower or "write" in msg_lower) and "file" in msg_lower:
+                file_name = self._extract_filename(message)
                 steps.append(TaskStep(
                     step_id=1,
                     description=f"Generate and write code to '{file_name}' for request: {message}",
@@ -79,7 +162,8 @@ class Planner:
                 ))
                 requires_permissions = True
 
-            elif "system" in msg_lower:
+            # D. System Diagnostic Actions
+            elif "system" in msg_lower and ("info" in msg_lower or "diagnostic" in msg_lower or "cpu" in msg_lower):
                 steps.append(TaskStep(
                     step_id=1,
                     description="Retrieve system diagnostic information",
@@ -88,11 +172,26 @@ class Planner:
                     permission_required=False
                 ))
 
+            # E. Browser Navigation Actions
+            elif any(k in msg_lower for k in ["browse", "navigate", "open url", "visit", "scrape", "screenshot"]):
+                url_match = re.search(r'https?://[^\s<>"]+|www\.[^\s<>"]+', message)
+                target_url = url_match.group(0) if url_match else "https://example.com"
+                action_name = "browser.screenshot" if "screenshot" in msg_lower else "browser.navigate"
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Browse web page '{target_url}'",
+                    target_agent="browser",
+                    tool_name=action_name,
+                    tool_args={"url": target_url},
+                    permission_required=False
+                ))
+
+            # F. Fallback Multi-turn Action
             else:
                 steps.append(TaskStep(
                     step_id=1,
-                    description="Execute action request",
-                    target_agent="coordinator",
+                    description=message,
+                    target_agent="agent_loop",
                     permission_required=False
                 ))
 

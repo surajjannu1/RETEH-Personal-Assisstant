@@ -42,7 +42,22 @@ class ModelRouter:
         provider = await self.select_provider(preferred_provider=provider_name, model_name=model)
         if not provider:
             raise RuntimeError("No suitable model provider available in runtime")
-        return await provider.generate(messages, model=model, temperature=temperature, **kwargs)
+        
+        res = await provider.generate(messages, model=model, temperature=temperature, **kwargs)
+        
+        # If primary provider returned an API error or timeout, attempt fallback to other active providers
+        if res.finish_reason == "error" or "API Error" in res.content:
+            for p_name in self.registry.list_providers():
+                if p_name != provider.provider_name:
+                    alt_prov = self.registry.get_provider(p_name)
+                    if alt_prov and await alt_prov.is_available():
+                        try:
+                            alt_res = await alt_prov.generate(messages, temperature=temperature, **kwargs)
+                            if alt_res.finish_reason != "error" and "API Error" not in alt_res.content:
+                                return alt_res
+                        except Exception:
+                            continue
+        return res
 
     async def route_and_stream(
         self,

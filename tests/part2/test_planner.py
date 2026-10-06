@@ -14,3 +14,9 @@ def test_planner_plan_creation():
     assert plan.intent == RequestIntent.ACTION_REQUIRED
     assert len(plan.steps) > 0
     assert plan.steps[0].tool_name == "file.write"
+
+    # Test skill creation routing
+    skill_plan = planner.create_plan("req-456", "Create a new skill for FastAPI route debugging")
+    assert skill_plan.intent == RequestIntent.ACTION_REQUIRED
+    assert skill_plan.steps[0].target_agent == "agent_loop"
+
