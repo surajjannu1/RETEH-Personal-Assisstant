@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
+import io
+import re
 from apps.runtime.core.orchestrator.orchestrator import orchestrator
 
 router = APIRouter(prefix="/api", tags=["Chat"])
@@ -159,3 +161,106 @@ async def analyze_document(request: DocumentAnalyzeRequest):
             "atsStatus": "Passed 19 of 21 automated parser checks"
         }
     }
+
+@router.post("/chat/parse-document")
+async def parse_document_endpoint(file: UploadFile = File(...)):
+    """Extract content, metadata, page counts, and structured text from uploaded documents (PDF, DOCX, XLSX, CSV, TXT, Images)."""
+    try:
+        content_bytes = await file.read()
+        filename = file.filename or "uploaded_document"
+        ext = filename.split(".")[-1].lower() if "." in filename else ""
+        size_bytes = len(content_bytes)
+
+        if size_bytes >= 1024 * 1024:
+            size_str = f"{size_bytes / (1024 * 1024):.1f} MB"
+        else:
+            size_str = f"{size_bytes / 1024:.1f} KB"
+
+        file_type = ext.upper() if ext else "FILE"
+        page_count = None
+        extracted_text = ""
+        preview = ""
+
+        if ext == "pdf":
+            try:
+                import pypdf
+                reader = pypdf.PdfReader(io.BytesIO(content_bytes))
+                page_count = len(reader.pages)
+                pages_text = []
+                for p_idx, page in enumerate(reader.pages[:40]):
+                    t = page.extract_text() or ""
+                    if t.strip():
+                        pages_text.append(f"--- Page {p_idx+1} ---\n{t.strip()}")
+                extracted_text = "\n\n".join(pages_text)
+                preview = extracted_text[:300].strip()
+            except Exception as pe:
+                extracted_text = f"[PDF parsing note: {str(pe)}]"
+                preview = "PDF file uploaded and indexed."
+
+        elif ext in ["docx", "doc"]:
+            try:
+                import docx
+                doc = docx.Document(io.BytesIO(content_bytes))
+                paras = [p.text for p in doc.paragraphs if p.text.strip()]
+                for table in doc.tables[:5]:
+                    for row in table.rows:
+                        paras.append(" | ".join([cell.text.strip() for cell in row.cells]))
+                extracted_text = "\n".join(paras)
+                page_count = max(1, len(doc.paragraphs) // 15)
+                preview = extracted_text[:300].strip()
+            except Exception as de:
+                extracted_text = f"[DOCX parsing note: {str(de)}]"
+                preview = "Word document uploaded and indexed."
+
+        elif ext in ["xlsx", "xls", "csv"]:
+            try:
+                import pandas as pd
+                if ext == "csv":
+                    df = pd.read_csv(io.BytesIO(content_bytes))
+                else:
+                    df = pd.read_excel(io.BytesIO(content_bytes))
+                row_count, col_count = df.shape
+                cols = list(df.columns)
+                head_str = df.head(10).to_string(index=False)
+                extracted_text = f"Dataset: {filename}\nRows: {row_count}, Columns: {col_count}\nColumns: {', '.join(map(str, cols))}\n\nTop 10 Rows:\n{head_str}"
+                preview = f"{row_count} rows, {col_count} columns. Columns: {', '.join(map(str, cols[:5]))}"
+            except Exception as se:
+                extracted_text = content_bytes.decode("utf-8", errors="ignore")[:10000]
+                preview = extracted_text[:200]
+
+        elif ext in ["txt", "md", "markdown", "json", "py", "js", "jsx", "ts", "tsx", "html", "css", "yaml", "yml", "sql", "sh", "c", "cpp"]:
+            extracted_text = content_bytes.decode("utf-8", errors="ignore")
+            preview = extracted_text[:300].strip()
+
+        elif ext in ["png", "jpg", "jpeg", "webp", "gif", "bmp"]:
+            try:
+                from PIL import Image
+                img = Image.open(io.BytesIO(content_bytes))
+                w, h = img.size
+                extracted_text = f"[Image Metadata: {img.format} format, {w}x{h} px, mode: {img.mode}]"
+                preview = f"{w}x{h} px {img.format} image ready for vision analysis"
+                file_type = "Image"
+            except Exception:
+                extracted_text = f"[Image File: {filename}]"
+                preview = "Image file ready for vision analysis"
+        else:
+            extracted_text = content_bytes.decode("utf-8", errors="ignore")[:10000]
+            preview = extracted_text[:200].strip()
+
+        word_count = len(re.findall(r'\b\w+\b', extracted_text)) if extracted_text else 0
+
+        return {
+            "status": "success",
+            "file_name": filename,
+            "file_type": file_type,
+            "size_str": size_str,
+            "size_bytes": size_bytes,
+            "page_count": page_count,
+            "word_count": word_count,
+            "extracted_text": extracted_text[:20000],
+            "preview": preview,
+            "ready": True
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
