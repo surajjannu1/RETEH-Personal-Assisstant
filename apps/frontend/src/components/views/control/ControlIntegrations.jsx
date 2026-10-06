@@ -11,9 +11,14 @@ import {
   Webhook, 
   Key, 
   ChevronLeft, 
-  ChevronRight
+  ChevronRight,
+  Send,
+  Radio,
+  CheckCircle,
+  XCircle,
+  AlertCircle
 } from 'lucide-react';
-import { fetchIntegrations, toggleIntegration } from '../../../services/api';
+import { fetchIntegrations, toggleIntegration, sendBroadcastAlert } from '../../../services/api';
 
 // Brand SVG Logos
 const DriveIcon = () => (
@@ -91,6 +96,20 @@ const FigmaIcon = () => (
   </svg>
 );
 
+const TelegramIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="12" fill="#24A1DE"/>
+    <path d="M5.4 11.9l11.7-4.8c.5-.2 1 .1.9.7l-2 9.4c-.1.6-.7.8-1.2.5l-3.3-2.4-1.6 1.5c-.2.2-.4.3-.7.3l.2-3.4 6.2-5.6c.3-.2-.1-.4-.4-.2l-7.7 4.9-3.3-1c-.7-.2-.7-.7.1-1z" fill="#ffffff"/>
+  </svg>
+);
+
+const DiscordIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <rect width="24" height="24" rx="5" fill="#5865F2"/>
+    <path d="M17.5 7.5A13.4 13.4 0 0 0 14.2 6.5a.1.1 0 0 0-.1.1c-.2.4-.4.8-.5 1.1a12.4 12.4 0 0 0-3.6 0 .1.1 0 0 0-.5-1.1.1.1 0 0 0-.1-.1A13.4 13.4 0 0 0 6.5 7.5a.1.1 0 0 0 0 .1c-2.1 3.2-2.7 6.3-2.4 9.4 0 .1.1.1.2.2a13.5 13.5 0 0 0 4.1 2.1.1.1 0 0 0 .2 0c.3-.4.6-.9.8-1.4 0-.1 0-.1-.1-.2a8.9 8.9 0 0 1-1.3-.6.1.1 0 0 1 0-.2c.1-.1.2-.1.3-.2a9.6 9.6 0 0 0 8.4 0c.1.1.2.1.3.2a.1.1 0 0 1 0 .2c-.4.2-.9.4-1.3.6 0 .1-.1.1-.1.2.3.5.5 1 .8 1.4 0 .1.1.1.2 0a13.5 13.5 0 0 0 4.1-2.1.1.1 0 0 0 .2-.2c.4-3.5-.6-6.6-2.4-9.4a.1.1 0 0 0 0-.1zM9.5 14.5c-.8 0-1.5-.7-1.5-1.6s.7-1.6 1.5-1.6 1.5.7 1.5 1.6-.7 1.6-1.5 1.6zm5 0c-.8 0-1.5-.7-1.5-1.6s.7-1.6 1.5-1.6 1.5.7 1.5 1.6-.7 1.6-1.5 1.6z" fill="#ffffff"/>
+  </svg>
+);
+
 const XIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" color="var(--text-primary)">
     <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
@@ -100,16 +119,22 @@ const XIcon = () => (
 export default function ControlIntegrations() {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const [broadcastMsg, setBroadcastMsg] = useState('🚀 RETEH System Test: Omni-Channel Gateway is operational.');
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const [broadcastResult, setBroadcastResult] = useState(null);
 
   const stats = [
-    { label: 'Connected Integrations', val: '14', sub: '2 new this week' },
-    { label: 'Active Connections', val: '28', sub: 'All systems normal' },
+    { label: 'Connected Integrations', val: '12', sub: 'Omni-channel active' },
+    { label: 'Active Connections', val: '28', sub: 'All channels operational' },
     { label: 'Data Syncs (24h)', val: '1.2K', sub: '+15% vs yesterday' },
     { label: 'Success Rate', val: '99.6%', sub: '+0.8% vs yesterday' },
     { label: 'Avg Response Time', val: '210ms', sub: '-10% vs yesterday' },
   ];
 
   const integrations = [
+    { id: 'tg', name: 'Telegram Bot Gateway', desc: 'Real-time inbound command listener & broadcasts.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Polling Active', usage: '64', sparkColor: 'var(--accent-primary)', icon: TelegramIcon },
+    { id: 'dc', name: 'Discord Webhook Alert', desc: 'Broadcast operational notifications & alert webhooks.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Webhook Ready', usage: '48', sparkColor: 'var(--accent-indigo)', icon: DiscordIcon },
     { id: 1, name: 'Google Drive', desc: 'Store and access files seamlessly.', cat: 'Storage', status: 'Connected', lastSynced: '2m ago', usage: '342', sparkColor: 'var(--accent-emerald)', icon: DriveIcon },
     { id: 2, name: 'Slack', desc: 'Communicate and get updates.', cat: 'Communication', status: 'Connected', lastSynced: '5m ago', usage: '198', sparkColor: 'var(--accent-indigo)', icon: SlackIcon },
     { id: 3, name: 'GitHub', desc: 'Sync repositories and code.', cat: 'Developer Tools', status: 'Connected', lastSynced: '12m ago', usage: '256', sparkColor: 'var(--accent-emerald)', icon: GithubIcon },
@@ -121,6 +146,20 @@ export default function ControlIntegrations() {
     { id: 9, name: 'Figma', desc: 'Access design files and assets.', cat: 'Design', status: 'Disconnected', lastSynced: '—', usage: '0', sparkColor: 'var(--text-muted)', icon: FigmaIcon },
     { id: 10, name: 'Twitter / X', desc: 'Monitor mentions and trends.', cat: 'Social Media', status: 'Disconnected', lastSynced: '—', usage: '0', sparkColor: 'var(--text-muted)', icon: XIcon },
   ];
+
+  const handleBroadcast = async () => {
+    if (!broadcastMsg.trim()) return;
+    setIsBroadcasting(true);
+    setBroadcastResult(null);
+    try {
+      const res = await sendBroadcastAlert(broadcastMsg);
+      setBroadcastResult(res);
+    } catch (err) {
+      setBroadcastResult({ status: 'error', error: err.message });
+    } finally {
+      setIsBroadcasting(false);
+    }
+  };
 
   const filteredIntegrations = integrations.filter(item => {
     const matchesTab = 
@@ -147,11 +186,11 @@ export default function ControlIntegrations() {
   };
 
   const recentActivity = [
+    { id: 'act-tg', title: 'Telegram Gateway', sub: 'Inbound poll heartbeat normal', icon: TelegramIcon },
+    { id: 'act-dc', title: 'Discord Webhook', sub: 'Ready for omni-channel dispatch', icon: DiscordIcon },
     { id: 1, title: 'Google Drive', sub: 'File "Project_Proposal.pdf" uploaded', icon: DriveIcon },
     { id: 2, title: 'Slack', sub: 'New message from #general', icon: SlackIcon },
     { id: 3, title: 'GitHub', sub: 'Pushed 3 commits to main', icon: GithubIcon },
-    { id: 4, title: 'Zapier', sub: 'Workflow "Daily Report" executed', icon: ZapierIcon },
-    { id: 5, title: 'OpenAI API', sub: 'Generated 120 completions', icon: OpenAIIcon },
   ];
 
   return (
@@ -159,9 +198,30 @@ export default function ControlIntegrations() {
       {/* Subheader */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Integrations</h2>
+          <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Integrations & Channels</h2>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Manage third-party tools and Omni-Channel gateways</span>
         </div>
-        <button className="btn btn-primary"><Plus size={16} /> Add Integration</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <button 
+            className="btn" 
+            style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '8px', 
+              background: 'rgba(124, 58, 237, 0.12)', 
+              borderColor: 'var(--accent-purple)', 
+              color: 'var(--accent-purple)',
+              fontWeight: 600
+            }}
+            onClick={() => {
+              setBroadcastResult(null);
+              setIsBroadcastModalOpen(true);
+            }}
+          >
+            <Radio size={16} /> Broadcast Alert
+          </button>
+          <button className="btn btn-primary"><Plus size={16} /> Add Integration</button>
+        </div>
       </div>
 
       {/* 5 Stat Cards */}
@@ -481,6 +541,209 @@ export default function ControlIntegrations() {
           </div>
         </div>
       </div>
+
+      {/* Broadcast Alert Modal */}
+      {isBroadcastModalOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(6px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '560px',
+            padding: '28px',
+            borderRadius: '16px',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '20px',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)'
+          }}>
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  background: 'rgba(124, 58, 237, 0.15)',
+                  color: 'var(--accent-purple)'
+                }}>
+                  <Radio size={22} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>Omni-Channel Broadcast</h3>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+                    Push live alerts directly to Telegram and Discord channels
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsBroadcastModalOpen(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  fontSize: '1.3rem',
+                  cursor: 'pointer',
+                  padding: '4px'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Target Channels Status */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '12px',
+              padding: '12px',
+              background: 'rgba(255, 255, 255, 0.02)',
+              borderRadius: '10px',
+              border: '1px solid var(--border-color)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <TelegramIcon />
+                <div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Telegram Bot</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--accent-emerald)' }}></span>
+                    Polling Gateway
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <DiscordIcon />
+                <div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Discord Webhook</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--accent-emerald)' }}></span>
+                    Webhook Channel
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Message Input */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Broadcast Message
+              </label>
+              <textarea
+                value={broadcastMsg}
+                onChange={(e) => setBroadcastMsg(e.target.value)}
+                placeholder="Enter alert message to send across all channels..."
+                rows={3}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  background: 'rgba(0, 0, 0, 0.25)',
+                  border: '1px solid var(--border-color)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.9rem',
+                  resize: 'none',
+                  outline: 'none',
+                  fontFamily: 'inherit'
+                }}
+              />
+              {/* Quick Preset Buttons */}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                {[
+                  '🚀 System Test: All services online',
+                  '✅ Workflow Execution Completed',
+                  '⚠️ Warning: High CPU resource usage',
+                ].map((txt, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setBroadcastMsg(txt)}
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '6px',
+                      padding: '4px 8px',
+                      fontSize: '0.72rem',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {txt.slice(0, 24)}...
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Result Display */}
+            {broadcastResult && (
+              <div style={{
+                padding: '12px',
+                borderRadius: '10px',
+                background: broadcastResult.status === 'error' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+                border: `1px solid ${broadcastResult.status === 'error' ? '#ef4444' : 'var(--accent-emerald)'}`,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                fontSize: '0.82rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                  {broadcastResult.status === 'error' ? (
+                    <XCircle size={16} color="#ef4444" />
+                  ) : (
+                    <CheckCircle size={16} color="var(--accent-emerald)" />
+                  )}
+                  <span>
+                    {broadcastResult.status === 'error' ? 'Broadcast Failed' : 'Broadcast Dispatched Successfully!'}
+                  </span>
+                </div>
+                {broadcastResult.results && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    <div>• Telegram: {broadcastResult.results.telegram?.status || 'dispatched'}</div>
+                    <div>• Discord: {broadcastResult.results.discord?.status || 'dispatched'}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Modal Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              <button 
+                type="button"
+                className="btn"
+                onClick={() => setIsBroadcastModalOpen(false)}
+                disabled={isBroadcasting}
+              >
+                Close
+              </button>
+              <button 
+                type="button"
+                className="btn btn-primary"
+                onClick={handleBroadcast}
+                disabled={isBroadcasting || !broadcastMsg.trim()}
+                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                {isBroadcasting ? (
+                  <>Sending...</>
+                ) : (
+                  <>
+                    <Send size={15} /> Send Broadcast
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
