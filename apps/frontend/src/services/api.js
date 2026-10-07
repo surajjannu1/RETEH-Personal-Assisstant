@@ -4,13 +4,20 @@ const API_BASE = '/api';
 
 export async function fetchApi(endpoint, options = {}) {
   try {
+    const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...options.headers,
+    };
+
     const res = await fetch(`${API_BASE}${endpoint}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
       ...options,
+      headers,
     });
+    if (res.status === 401) {
+      if (typeof window !== 'undefined') localStorage.removeItem('auth_token');
+    }
     if (!res.ok) {
       throw new Error(`HTTP error! status: ${res.status}`);
     }
@@ -19,6 +26,24 @@ export async function fetchApi(endpoint, options = {}) {
     console.warn(`[API] Fetch failed for ${endpoint}:`, err);
     return null;
   }
+}
+
+// Auth API
+export async function loginUser(email, password) {
+  const result = await fetchApi('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (result && result.access_token) {
+    localStorage.setItem('auth_token', result.access_token);
+  }
+
+  return result;
+}
+
+export function logoutUser() {
+  localStorage.removeItem('auth_token');
 }
 
 // Chat API
@@ -112,8 +137,16 @@ export async function runWorkflow(workflowId) {
 }
 
 // Projects API
-export async function fetchProjects() {
-  return fetchApi('/projects');
+export async function fetchProjects(owner = null, member = null) {
+  const params = new URLSearchParams();
+  if (owner && owner !== 'All') params.set('owner', owner);
+  if (member && member !== 'All') params.set('member', member);
+  const query = params.toString();
+  return fetchApi(`/projects${query ? `?${query}` : ''}`);
+}
+
+export async function getProject(projectId) {
+  return fetchApi(`/projects/${projectId}`);
 }
 
 export async function createProject(project) {
@@ -121,6 +154,79 @@ export async function createProject(project) {
     method: 'POST',
     body: JSON.stringify(project),
   });
+}
+
+export async function updateProject(projectId, project) {
+  return fetchApi(`/projects/${projectId}`, {
+    method: 'PUT',
+    body: JSON.stringify(project),
+  });
+}
+
+export async function deleteProject(projectId) {
+  return fetchApi(`/projects/${projectId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function generateProjectPlan(projectId) {
+  return fetchApi(`/projects/${projectId}/generate-plan`, {
+    method: 'POST',
+  });
+}
+
+export async function uploadProjectAttachment(projectId, file) {
+  if (!file) return null;
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const res = await fetch(`${API_BASE}/projects/${projectId}/attachments`, {
+      method: 'POST',
+      body: formData,
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.warn(`[API] Upload failed for project ${projectId}:`, err);
+    return null;
+  }
+}
+
+export function openProjectAttachment(projectId, fileName) {
+  const fileUrl = `${API_BASE}/projects/${projectId}/attachments/${encodeURIComponent(fileName)}`;
+  window.open(fileUrl, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
+export async function downloadProjectAttachment(projectId, fileName) {
+  try {
+    const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const res = await fetch(`${API_BASE}/projects/${projectId}/attachments/${encodeURIComponent(fileName)}?download=true`, {
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    });
+    if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch (err) {
+    console.warn(`[API] Download failed for project ${projectId}:`, err);
+    return false;
+  }
+}
+
+export async function deleteProjectAttachment(projectId, fileName) {
+  return fetchApi(`/projects/${projectId}/attachments/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
 }
 
 // Memory API

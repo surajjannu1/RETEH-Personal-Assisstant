@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Sun, Moon, Bell, Command, Menu } from 'lucide-react';
+import { Search, Menu } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 
 export default function Header({ activeTab, subTab, onOpenCommandPalette, onToggleMobileSidebar }) {
@@ -70,8 +70,6 @@ export default function Header({ activeTab, subTab, onOpenCommandPalette, onTogg
         </h1>
       </div>
 
-
-
       {/* Right Controls */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', position: 'relative' }}>
         <button 
@@ -81,33 +79,6 @@ export default function Header({ activeTab, subTab, onOpenCommandPalette, onTogg
         >
           <Search size={18} />
         </button>
-
-        {/* User Profile */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', paddingLeft: '8px', borderLeft: '1px solid var(--border-color)' }}>
-          <div style={{ position: 'relative' }}>
-            <img 
-              src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80" 
-              alt="Suraj J." 
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '50%',
-                objectFit: 'cover',
-                border: '1px solid var(--accent-indigo)'
-              }}
-            />
-            <span style={{
-              position: 'absolute',
-              bottom: 0,
-              right: 0,
-              width: '9px',
-              height: '9px',
-              backgroundColor: 'var(--accent-emerald)',
-              borderRadius: '50%',
-              border: '2px solid var(--bg-sidebar)'
-            }} />
-          </div>
-        </div>
       </div>
     </header>
   );

@@ -5,10 +5,12 @@ import FooterStatus from './components/common/FooterStatus';
 import CommandPaletteModal from './components/common/CommandPaletteModal';
 import NewWorkflowModal from './components/common/NewWorkflowModal';
 import { ThemeProvider } from './context/ThemeContext';
+import { createWorkflow } from './services/api';
 
 import HomeView from './components/views/HomeView';
 import ChatView from './components/views/ChatView';
 import ProjectsView from './components/views/ProjectsView';
+import ProjectDetailsView from './components/views/ProjectDetailsView';
 import WorkflowsView from './components/views/WorkflowsView';
 import ControlCenterView from './components/views/ControlCenterView';
 import SettingsView from './components/views/SettingsView';
@@ -21,6 +23,9 @@ export default function App() {
   const [subTab, setSubTab] = useState(() => {
     return localStorage.getItem('reteh_sub_tab') || 'overview';
   });
+  const [activeProjectId, setActiveProjectId] = useState(() => {
+    return localStorage.getItem('reteh_active_project_id') || null;
+  });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     return localStorage.getItem('reteh_sidebar_collapsed') === 'true';
   });
@@ -28,6 +33,15 @@ export default function App() {
 
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isWorkflowOpen, setIsWorkflowOpen] = useState(false);
+  const [workflowModalData, setWorkflowModalData] = useState(null);
+
+  const handleOpenWorkflowModal = (data = null) => {
+    setWorkflowModalData(data);
+    setIsWorkflowOpen(true);
+  };
+  const [authUser] = useState({
+    role: 'admin'
+  });
 
   // Sync state to localStorage for persistence across browser refresh
   useEffect(() => {
@@ -37,6 +51,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('reteh_sub_tab', subTab);
   }, [subTab]);
+
+  useEffect(() => {
+    if (activeProjectId) {
+      localStorage.setItem('reteh_active_project_id', activeProjectId);
+    } else {
+      localStorage.removeItem('reteh_active_project_id');
+    }
+  }, [activeProjectId]);
 
   useEffect(() => {
     localStorage.setItem('reteh_sidebar_collapsed', isSidebarCollapsed);
@@ -67,16 +89,30 @@ export default function App() {
     setIsMobileSidebarOpen(false);
   };
 
+  const handleOpenProjectDetails = (projectId) => {
+    setActiveProjectId(projectId);
+    setActiveTab('project-details');
+    setIsMobileSidebarOpen(false);
+  };
+
   const renderCurrentView = () => {
     switch (activeTab) {
       case 'home':
-        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={() => setIsWorkflowOpen(true)} />;
+        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />;
       case 'chat':
         return <ChatView />;
       case 'projects':
-        return <ProjectsView />;
+        return <ProjectsView currentUser={authUser} onOpenProject={handleOpenProjectDetails} />;
+      case 'project-details':
+        return (
+          <ProjectDetailsView
+            projectId={activeProjectId}
+            onBack={() => setActiveTab('projects')}
+            currentUser={authUser}
+          />
+        );
       case 'workflows':
-        return <WorkflowsView onOpenModal={() => setIsWorkflowOpen(true)} />;
+        return <WorkflowsView onOpenModal={handleOpenWorkflowModal} />;
       case 'notifications':
         return <NotificationsCenterView />;
       case 'control':
@@ -84,14 +120,13 @@ export default function App() {
       case 'settings':
         return <SettingsView />;
       default:
-        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={() => setIsWorkflowOpen(true)} />;
+        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />;
     }
   };
 
   return (
     <ThemeProvider>
       <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', backgroundColor: 'var(--bg-dark)' }}>
-        {/* Primary Sidebar */}
         <Sidebar 
           activeTab={activeTab} 
           setActiveTab={setActiveTab} 
@@ -105,9 +140,16 @@ export default function App() {
         />
 
         {/* Main App Content Layout */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
+          <Header
+            activeTab={activeTab}
+            subTab={subTab}
+            onOpenCommandPalette={() => setIsCommandOpen(true)}
+            onToggleMobileSidebar={() => setIsMobileSidebarOpen(prev => !prev)}
+          />
+
           {/* View Renderer Body */}
-          <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
             {renderCurrentView()}
           </main>
 
@@ -124,8 +166,13 @@ export default function App() {
 
         <NewWorkflowModal
           isOpen={isWorkflowOpen}
-          onClose={() => setIsWorkflowOpen(false)}
-          onCreate={(newWf) => {
+          initialData={workflowModalData}
+          onClose={() => {
+            setIsWorkflowOpen(false);
+            setWorkflowModalData(null);
+          }}
+          onCreate={async (newWf) => {
+            await createWorkflow(newWf);
             navigateTo('workflows');
           }}
         />

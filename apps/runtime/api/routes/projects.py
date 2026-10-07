@@ -1,55 +1,1101 @@
-from fastapi import APIRouter, HTTPException
+import json
+import mimetypes
+import os
+import shutil
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Optional, List
+
+from apps.runtime.auth import decode_access_token
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
+
+def get_authenticated_user(request: Request) -> Optional[dict]:
+    auth_header = request.headers.get("authorization")
+    if not auth_header:
+        return None
+
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+
+    try:
+        payload = decode_access_token(token)
+        email = payload.get("sub")
+        if not email:
+            return None
+        return {"id": email, "email": email, "role": payload.get("role", "user")}
+    except Exception:
+        return None
+
+
+def normalize_member_roles(raw_roles) -> List[dict]:
+    if isinstance(raw_roles, str):
+        try:
+            raw_roles = json.loads(raw_roles)
+        except (TypeError, ValueError):
+            raw_roles = []
+
+    if not isinstance(raw_roles, list):
+        return []
+
+    normalized = []
+    for item in raw_roles:
+        if not isinstance(item, dict):
+            continue
+        email = str(item.get("email") or item.get("user") or item.get("member") or "").strip()
+        role = str(item.get("role") or "viewer").strip().lower()
+        if role not in {"admin", "editor", "viewer"}:
+            role = "viewer"
+        if email:
+            normalized.append({"email": email, "role": role})
+    return normalized
+
+
+def build_member_roles(members=None, member_roles=None, owner_email: Optional[str] = None) -> tuple[List[str], List[dict]]:
+    member_list = []
+    seen = set()
+    for member in members or []:
+        email = str(member).strip()
+        if email and email.lower() != "user" and email.lower() not in seen:
+            member_list.append(email)
+            seen.add(email.lower())
+
+    role_map = {}
+    for item in normalize_member_roles(member_roles):
+        email = item["email"].strip()
+        if email and email.lower() != "user":
+            if email.lower() not in seen:
+                member_list.append(email)
+                seen.add(email.lower())
+            role_map[email.lower()] = item["role"]
+
+    if owner_email:
+        owner_email = str(owner_email).strip()
+        if owner_email and owner_email.lower() != "user" and owner_email.lower() not in seen:
+            member_list.append(owner_email)
+            seen.add(owner_email.lower())
+            role_map[owner_email.lower()] = "admin"
+
+    member_roles_output = []
+    for member in member_list:
+        normalized_email = member.lower()
+        role = (role_map.get(normalized_email) or ("admin" if normalized_email == (str(owner_email or "").lower()) else "viewer")).lower()
+        member_roles_output.append({"email": member, "role": role})
+    return member_list, member_roles_output
+
+
+def project_member_role(project_data: dict, current_user_email: Optional[str]) -> Optional[str]:
+    if not current_user_email:
+        return None
+
+    normalized_user = current_user_email.lower()
+    owner = str(project_data.get("owner") or "").lower()
+    if normalized_user == owner:
+        return "owner"
+
+    for entry in normalize_member_roles(project_data.get("memberRoles")):
+        if str(entry.get("email") or "").lower() == normalized_user:
+            return str(entry.get("role") or "viewer").lower()
+
+    members = [str(member).lower() for member in (project_data.get("members") or [])]
+    if normalized_user in members:
+        return "member"
+    return None
+
+
+def project_is_visible_to_user(project_data: dict, current_user_email: Optional[str]) -> bool:
+    if not current_user_email:
+        return True
+
+    return project_member_role(project_data, current_user_email) is not None
+
+
+def project_has_write_access(project_data: dict, current_user_email: Optional[str]) -> bool:
+    if not current_user_email:
+        return True
+
+    role = project_member_role(project_data, current_user_email)
+    return role in {"owner", "admin", "editor"}
+
+
+def get_db_path() -> Path:
+    db_path = Path(os.getenv("PROJECTS_DB_PATH", str(Path(__file__).resolve().parents[4] / "workspace" / "projects.db")))
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    return db_path
+
+
 class ProjectCreate(BaseModel):
     name: str
-    desc: str
-    owner: Optional[str] = "Suraj J."
-    dueDate: Optional[str] = "June 30, 2025"
+    desc: Optional[str] = None
+    description: Optional[str] = None
+    owner: Optional[str] = ""
+    dueDate: Optional[str] = "Next Month"
+    status: Optional[str] = "In Progress"
+    progress: Optional[int] = 0
+    tasks: Optional[str] = "0 / 5"
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    updated: Optional[str] = None
+    startDate: Optional[str] = None
+    members: Optional[List[str]] = None
+    memberRoles: Optional[List[dict]] = None
+    taskList: Optional[List[dict]] = None
+    notes: Optional[List[str]] = None
+    deliverables: Optional[List[str]] = None
+    brief: Optional[str] = ""
+    attachments: Optional[List[str]] = None
+    workspacePath: Optional[str] = ""
+    starred: Optional[bool] = False
+    archived: Optional[bool] = False
 
-PROJECTS_DB = [
-    {"id": 1, "name": "RETEH Desktop App", "desc": "Core desktop application development", "status": "In Progress", "progress": 68, "tasks": "8 / 12", "updated": "2h ago", "owner": "Suraj J.", "startDate": "May 10, 2025", "dueDate": "June 15, 2025", "members": ["Suraj J.", "Neha R.", "Arjun M.", "Pooja K."]},
-    {"id": 2, "name": "Personal AI Assistant", "desc": "AI agent with memory and tools", "status": "In Progress", "progress": 55, "tasks": "6 / 11", "updated": "5h ago", "owner": "Suraj J.", "startDate": "Apr 20, 2025", "dueDate": "May 30, 2025", "members": ["Suraj J.", "Neha R."]},
-    {"id": 3, "name": "Knowledge Base System", "desc": "RAG + Vector database integration", "status": "Review", "progress": 80, "tasks": "5 / 6", "updated": "1d ago", "owner": "Neha R.", "startDate": "May 01, 2025", "dueDate": "May 20, 2025", "members": ["Neha R.", "Arjun M."]},
-    {"id": 4, "name": "Automation Workflows", "desc": "Custom workflows and triggers", "status": "In Progress", "progress": 40, "tasks": "3 / 8", "updated": "2d ago", "owner": "Arjun M.", "startDate": "May 05, 2025", "dueDate": "Jun 05, 2025", "members": ["Arjun M."]},
-    {"id": 5, "name": "Website Redesign", "desc": "Marketing website for RETEH", "status": "Planning", "progress": 20, "tasks": "1 / 7", "updated": "3d ago", "owner": "Pooja K.", "startDate": "May 12, 2025", "dueDate": "Jun 20, 2025", "members": ["Pooja K.", "Suraj J."]},
-    {"id": 6, "name": "Analytics Dashboard", "desc": "Usage analytics and reporting", "status": "Completed", "progress": 100, "tasks": "9 / 9", "updated": "1w ago", "owner": "Suraj J.", "startDate": "Apr 01, 2025", "dueDate": "May 01, 2025", "members": ["Suraj J."]},
-    {"id": 7, "name": "Security & Privacy", "desc": "Encryption, auth and data privacy", "status": "Review", "progress": 75, "tasks": "4 / 5", "updated": "1w ago", "owner": "Neha R.", "startDate": "Apr 15, 2025", "dueDate": "May 15, 2025", "members": ["Neha R."]},
-    {"id": 8, "name": "Research & Experiments", "desc": "Ideas, experiments and prototypes", "status": "Planning", "progress": 10, "tasks": "0 / 6", "updated": "2w ago", "owner": "Suraj J.", "startDate": "May 14, 2025", "dueDate": "Jul 01, 2025", "members": ["Suraj J."]},
-]
+
+class ProjectUpdate(ProjectCreate):
+    name: Optional[str] = None
+    desc: Optional[str] = None
+    description: Optional[str] = None
+
+
+def get_db_connection() -> sqlite3.Connection:
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    return conn
+
+
+def init_db(conn: sqlite3.Connection | None = None) -> None:
+    should_close = conn is None
+    conn = conn if conn is not None else get_db_connection()
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            desc TEXT,
+            owner TEXT,
+            dueDate TEXT,
+            status TEXT DEFAULT 'In Progress',
+            progress INTEGER DEFAULT 0,
+            tasks TEXT DEFAULT '0 / 5',
+            updated TEXT,
+            startDate TEXT,
+            members TEXT,
+            taskList TEXT DEFAULT '[]',
+            notes TEXT DEFAULT '[]',
+            deliverables TEXT DEFAULT '[]',
+            brief TEXT DEFAULT '',
+            attachments TEXT DEFAULT '[]',
+            workspacePath TEXT DEFAULT '',
+            starred INTEGER DEFAULT 0,
+            archived INTEGER DEFAULT 0
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            project_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            time TEXT NOT NULL
+        )
+        """
+    )
+
+    existing_columns = [row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()]
+    for column_name in ["taskList", "notes", "deliverables", "brief", "attachments", "memberRoles", "starred", "archived", "workspacePath"]:
+        if column_name not in existing_columns:
+            default_value = "''" if column_name in {"brief", "workspacePath"} else ("0" if column_name in {"starred", "archived"} else "'[]'")
+            conn.execute(f"ALTER TABLE projects ADD COLUMN {column_name} TEXT DEFAULT {default_value}")
+
+    conn.commit()
+    if should_close:
+        conn.close()
+
+
+def record_project_activity(conn: sqlite3.Connection, project_id: int, project_name: str, action: str, detail: str, actor: Optional[str]) -> None:
+    conn.execute(
+        "INSERT INTO project_activity (project_id, project_name, action, detail, actor, time) VALUES (?, ?, ?, ?, ?, ?)",
+        (project_id, project_name, action, detail, actor or "System", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+    )
+
+
+def serialize_project(row: sqlite3.Row) -> dict:
+    members = row["members"]
+    if isinstance(members, str):
+        try:
+            parsed_members = json.loads(members)
+            members = parsed_members if isinstance(parsed_members, list) else [members]
+        except (TypeError, ValueError):
+            members = [members] if members else []
+    elif members is None:
+        members = []
+
+    member_roles_raw = row["memberRoles"] if "memberRoles" in row.keys() else None
+    member_roles = normalize_member_roles(member_roles_raw)
+    if not member_roles and members:
+        owner_email = str(row["owner"] or "").strip()
+        member_list, role_list = build_member_roles(members, member_roles, owner_email)
+    members = [str(m).strip() for m in members if str(m).strip() and str(m).strip().lower() != "user"]
+    member_roles = [r for r in member_roles if str(r.get("email") or "").strip().lower() != "user"]
+
+    task_list_raw = row["taskList"]
+    task_list = []
+    if isinstance(task_list_raw, str):
+        try:
+            parsed_task_list = json.loads(task_list_raw)
+            task_list = parsed_task_list if isinstance(parsed_task_list, list) else []
+        except (TypeError, ValueError):
+            task_list = []
+    elif isinstance(task_list_raw, list):
+        task_list = task_list_raw
+
+    def parse_json_list(value):
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                return parsed if isinstance(parsed, list) else []
+            except (TypeError, ValueError):
+                return []
+        return value if isinstance(value, list) else []
+
+    notes = parse_json_list(row["notes"])
+    deliverables = parse_json_list(row["deliverables"])
+    attachments = parse_json_list(row["attachments"])
+    desc_val = row["desc"] or ""
+    created_at_val = row["startDate"] or "Today"
+    updated_at_val = row["updated"] or "Just now"
+    clean_owner = "" if str(row["owner"] or "").lower() == "user" else (row["owner"] or "")
+
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "desc": desc_val,
+        "description": desc_val,
+        "status": row["status"] or "In Progress",
+        "progress": row["progress"] or 0,
+        "tasks": row["tasks"] or "0 / 5",
+        "owner": clean_owner,
+        "created_at": created_at_val,
+        "updated_at": updated_at_val,
+        "updated": updated_at_val,
+        "startDate": created_at_val,
+        "dueDate": row["dueDate"] or "Next Month",
+        "members": members,
+        "memberRoles": member_roles,
+        "taskList": task_list,
+        "notes": notes,
+        "deliverables": deliverables,
+        "brief": row["brief"] or "",
+        "attachments": attachments,
+        "workspacePath": row["workspacePath"] if "workspacePath" in row.keys() and row["workspacePath"] else "",
+        "starred": str(row["starred"]).lower() in ("1", "true", "yes") if "starred" in row.keys() and row["starred"] is not None else False,
+        "archived": str(row["archived"]).lower() in ("1", "true", "yes") if "archived" in row.keys() and row["archived"] is not None else False,
+    }
+
 
 @router.get("")
-async def get_projects():
-    active_count = len([p for p in PROJECTS_DB if p["status"] == "In Progress"])
-    completed_count = len([p for p in PROJECTS_DB if p["status"] == "Completed"])
+async def get_projects(request: Request, owner: Optional[str] = None, member: Optional[str] = None):
+    conn = get_db_connection()
+    current_user = get_authenticated_user(request)
+    normalized_owner = owner.strip() if owner else ""
+    normalized_member = member.strip() if member else ""
+
+    if current_user:
+        rows = conn.execute("SELECT * FROM projects ORDER BY id DESC").fetchall()
+        rows = [row for row in rows if project_is_visible_to_user(serialize_project(row), current_user["email"])]
+    elif normalized_member and normalized_member.lower() != "all":
+        rows = conn.execute(
+            "SELECT * FROM projects WHERE lower(owner) = lower(?) OR lower(members) LIKE lower(?) ORDER BY id DESC",
+            (normalized_member, f'%"{normalized_member}"%'),
+        ).fetchall()
+    elif normalized_owner and normalized_owner.lower() != "all":
+        rows = conn.execute(
+            "SELECT * FROM projects WHERE lower(owner) = lower(?) ORDER BY id DESC",
+            (normalized_owner,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM projects ORDER BY id DESC"
+        ).fetchall()
+    conn.close()
+
+    projects = [serialize_project(row) for row in rows]
+    active_projects = [p for p in projects if not p.get("archived")]
+    active_count = sum(1 for project in active_projects if project["status"] == "In Progress")
+    completed_count = sum(1 for project in active_projects if project["status"] == "Completed")
+    pending_tasks = 0
+    for project in active_projects:
+        if project["tasks"] and "/" in project["tasks"]:
+            completed, total, *_ = project["tasks"].split("/")
+            if completed.strip().isdigit() and total.strip().isdigit():
+                pending_tasks += max(int(total.strip()) - int(completed.strip()), 0)
+
+    activity = []
+    if projects:
+        project_ids = [project["id"] for project in projects]
+        placeholders = ",".join("?" for _ in project_ids)
+        activity_conn = get_db_connection()
+        activity_rows = activity_conn.execute(
+            f"SELECT * FROM project_activity WHERE project_id IN ({placeholders}) ORDER BY id DESC LIMIT 30",
+            project_ids,
+        ).fetchall()
+        activity_conn.close()
+        activity = [{"id": row["id"], "project": row["project_name"], "action": row["action"], "detail": row["detail"], "actor": row["actor"], "time": row["time"]} for row in activity_rows]
+
     return {
+        "owner_filter": normalized_owner or (current_user["email"] if current_user else "all"),
+        "member_filter": normalized_member or "all",
         "stats": [
-            {"label": "Total Projects", "val": str(len(PROJECTS_DB)), "sub": f"{active_count} active"},
-            {"label": "Active Tasks", "val": "24", "sub": "12 completed"},
-            {"label": "In Progress", "val": str(active_count), "sub": "2 overdue"},
-            {"label": "Completed", "val": str(completed_count), "sub": "This month"}
+            {"label": "Total Projects", "val": str(len(active_projects)), "sub": f"{active_count} active"},
+            {"label": "Active Tasks", "val": str(pending_tasks), "sub": "Across all projects"},
+            {"label": "In Progress", "val": str(active_count), "sub": "Current"},
+            {"label": "Completed", "val": str(completed_count), "sub": "This month"},
         ],
-        "projects": PROJECTS_DB
+        "projects": projects,
+        "activity": activity,
     }
 
+
+@router.get("/{project_id}")
+async def get_project(request: Request, project_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    project = serialize_project(row)
+    current_user = get_authenticated_user(request)
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return {"project": project}
+
+
 @router.post("")
-async def create_project(payload: ProjectCreate):
-    new_id = max([p["id"] for p in PROJECTS_DB], default=0) + 1
-    new_project = {
-        "id": new_id,
-        "name": payload.name,
-        "desc": payload.desc,
-        "status": "In Progress",
-        "progress": 0,
-        "tasks": "0 / 5",
-        "updated": "Just now",
-        "owner": payload.owner,
-        "startDate": "Today",
-        "dueDate": payload.dueDate,
-        "members": [payload.owner]
+async def create_project(request: Request, payload: ProjectCreate):
+    current_user = get_authenticated_user(request)
+    raw_owner = (current_user["email"] if current_user else payload.owner) or ""
+    owner = "" if raw_owner.lower() == "user" else raw_owner
+    members = payload.members or ([owner] if owner else [])
+    if not isinstance(members, list):
+        members = [str(members)]
+
+    if current_user:
+        members = [str(member) for member in members]
+        if current_user["email"] not in members:
+            members.append(current_user["email"])
+        owner = current_user["email"]
+
+    members = [str(m).strip() for m in members if str(m).strip() and str(m).strip().lower() != "user"]
+    members, member_roles = build_member_roles(members, payload.memberRoles, owner)
+
+    created_at = payload.created_at or payload.startDate or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    updated_at = payload.updated_at or payload.updated or created_at
+    desc_val = payload.desc or payload.description or ""
+    task_list = payload.taskList or []
+    task_count = len(task_list)
+    completed_count = sum(1 for task in task_list if isinstance(task, dict) and task.get("done"))
+    task_summary = f"{completed_count} / {task_count}" if payload.taskList is not None else (payload.tasks or "0 / 5")
+    task_progress = round(completed_count * 100 / task_count) if payload.taskList is not None and task_count else (0 if payload.taskList is not None else (payload.progress or 0))
+    notes = payload.notes or []
+    deliverables = payload.deliverables or []
+    attachments = payload.attachments or []
+    conn = get_db_connection()
+    cursor = conn.execute(
+        """
+        INSERT INTO projects (name, desc, owner, dueDate, status, progress, tasks, updated, startDate, members, memberRoles, taskList, notes, deliverables, brief, attachments, workspacePath, starred, archived)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            payload.name,
+            desc_val,
+            owner,
+            payload.dueDate or "Next Month",
+            payload.status or "In Progress",
+            task_progress,
+            task_summary,
+            updated_at,
+            created_at,
+            json.dumps(members),
+            json.dumps(member_roles),
+            json.dumps(task_list),
+            json.dumps(notes),
+            json.dumps(deliverables),
+            payload.brief or "",
+            json.dumps(attachments),
+            payload.workspacePath or "",
+            int(bool(payload.starred)),
+            int(bool(payload.archived)),
+        ),
+    )
+    conn.commit()
+    project_id = cursor.lastrowid
+    record_project_activity(conn, project_id, payload.name, "created", "Project created", current_user["email"] if current_user else None)
+    conn.commit()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    return {"status": "created", "project": serialize_project(row)}
+
+
+@router.put("/{project_id}")
+async def update_project(request: Request, project_id: int, payload: ProjectUpdate):
+    conn = get_db_connection()
+    existing = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if existing is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    existing_project = serialize_project(existing)
+    if current_user and not project_has_write_access(existing_project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    payload_data = payload.model_dump(exclude_unset=True)
+    if not payload_data:
+        conn.close()
+        raise HTTPException(status_code=400, detail="No update fields provided")
+
+    if "description" in payload_data and "desc" not in payload_data:
+        payload_data["desc"] = payload_data.pop("description")
+    elif "description" in payload_data:
+        payload_data.pop("description")
+    if "updated_at" in payload_data and "updated" not in payload_data:
+        payload_data["updated"] = payload_data.pop("updated_at")
+    elif "updated_at" in payload_data:
+        payload_data.pop("updated_at")
+    if "created_at" in payload_data and "startDate" not in payload_data:
+        payload_data["startDate"] = payload_data.pop("created_at")
+    elif "created_at" in payload_data:
+        payload_data.pop("created_at")
+
+    if current_user:
+        # Editors and admins may manage the project, but ownership stays with
+        # the original creator and cannot be changed through a general update.
+        payload_data["owner"] = existing_project.get("owner") or current_user["email"]
+
+    if "owner" in payload_data:
+        raw_owner = payload_data["owner"] or (current_user["email"] if current_user else "")
+        payload_data["owner"] = "" if raw_owner.lower() == "user" else raw_owner
+
+    if "members" in payload_data or "memberRoles" in payload_data:
+        target_members = payload_data.get("members") if "members" in payload_data else existing_project.get("members", [])
+        target_member_roles = payload_data.get("memberRoles") if "memberRoles" in payload_data else existing_project.get("memberRoles", [])
+        raw_target_owner = payload_data.get("owner") or existing_project.get("owner") or (current_user["email"] if current_user else "")
+        target_owner = "" if raw_target_owner.lower() == "user" else raw_target_owner
+        normalized_members, normalized_roles = build_member_roles(target_members, target_member_roles, target_owner)
+        payload_data["members"] = json.dumps(normalized_members)
+        payload_data["memberRoles"] = json.dumps(normalized_roles)
+    elif current_user:
+        raw_owner = existing_project.get("owner") or current_user["email"] or ""
+        clean_owner = "" if raw_owner.lower() == "user" else raw_owner
+        normalized_members, normalized_roles = build_member_roles(existing_project.get("members", []), existing_project.get("memberRoles", []), clean_owner)
+        payload_data["members"] = json.dumps(normalized_members)
+        payload_data["memberRoles"] = json.dumps(normalized_roles)
+
+    if "taskList" in payload_data:
+        task_list = payload_data["taskList"] or []
+        task_list = task_list if isinstance(task_list, list) else [task_list]
+        payload_data["taskList"] = json.dumps(task_list)
+        completed_count = sum(1 for task in task_list if isinstance(task, dict) and task.get("done"))
+        payload_data["tasks"] = f"{completed_count} / {len(task_list)}"
+        payload_data["progress"] = round(completed_count * 100 / len(task_list)) if task_list else 0
+    if "notes" in payload_data:
+        notes = payload_data["notes"] or []
+        payload_data["notes"] = json.dumps(notes if isinstance(notes, list) else [notes])
+    if "deliverables" in payload_data:
+        deliverables = payload_data["deliverables"] or []
+        payload_data["deliverables"] = json.dumps(deliverables if isinstance(deliverables, list) else [deliverables])
+    if "brief" in payload_data:
+        payload_data["brief"] = payload_data["brief"] or ""
+    if "attachments" in payload_data:
+        attachments = payload_data["attachments"] or []
+        payload_data["attachments"] = json.dumps(attachments if isinstance(attachments, list) else [attachments])
+    if "updated" not in payload_data:
+        payload_data["updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    fields = []
+    values = []
+    for key, value in payload_data.items():
+        if key in {"members", "memberRoles", "taskList", "notes", "deliverables", "attachments"}:
+            fields.append(f"{key} = ?")
+            values.append(value)
+        elif key in {"brief", "name", "desc", "owner", "dueDate", "status", "progress", "tasks", "updated", "startDate", "starred", "archived"}:
+            if key in {"starred", "archived"}:
+                value = int(bool(value))
+            fields.append(f"{key} = ?")
+            values.append(value)
+
+    values.append(project_id)
+    conn.execute(f"UPDATE projects SET {', '.join(fields)} WHERE id = ?", tuple(values))
+    conn.commit()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    record_project_activity(conn, project_id, row["name"], "updated", "Project details updated", current_user["email"] if current_user else None)
+    conn.commit()
+    conn.close()
+
+    return {"status": "updated", "project": serialize_project(row)}
+
+
+@router.post("/{project_id}/attachments")
+async def upload_project_attachment(request: Request, project_id: int, file: UploadFile = File(...)):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file uploaded")
+
+    current_user = get_authenticated_user(request)
+
+    conn = get_db_connection()
+    existing = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if existing is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    project = serialize_project(existing)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    attachments = []
+    attachments_raw = existing["attachments"]
+    if isinstance(attachments_raw, str):
+        try:
+            parsed = json.loads(attachments_raw)
+            attachments = parsed if isinstance(parsed, list) else []
+        except (TypeError, ValueError):
+            attachments = []
+    elif isinstance(attachments_raw, list):
+        attachments = attachments_raw
+
+    safe_name = Path(file.filename).name
+    attachment_dir = get_db_path().resolve().parent / "project_attachments" / str(project_id)
+    attachment_dir.mkdir(parents=True, exist_ok=True)
+    target_path = attachment_dir / safe_name
+
+    if target_path.exists():
+        target_path.unlink()
+
+    with target_path.open("wb") as file_buffer:
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            file_buffer.write(chunk)
+
+    if safe_name not in attachments:
+        attachments.append(safe_name)
+
+    conn.execute(
+        "UPDATE projects SET attachments = ?, updated = ? WHERE id = ?",
+        (json.dumps(attachments), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), project_id),
+    )
+    record_project_activity(conn, project_id, project["name"], "attachment added", f"Uploaded {safe_name}", current_user["email"] if current_user else None)
+    conn.commit()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    return {"status": "uploaded", "project": serialize_project(row)}
+
+
+@router.get("/{project_id}/attachments/{file_name}")
+async def download_project_attachment(request: Request, project_id: int, file_name: str, download: bool = False):
+    current_user = get_authenticated_user(request)
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    project = serialize_project(row)
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        raise HTTPException(status_code=404, detail="Project not found")
+    if file_name not in project["attachments"]:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    safe_name = Path(file_name).name
+    target_path = get_db_path().resolve().parent / "project_attachments" / str(project_id) / safe_name
+    if not target_path.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file not found")
+
+    media_type, _ = mimetypes.guess_type(safe_name)
+    if not media_type:
+        ext = safe_name.split(".")[-1].lower() if "." in safe_name else ""
+        if ext == "pdf":
+            media_type = "application/pdf"
+        elif ext in ("png", "jpg", "jpeg", "webp", "gif", "svg"):
+            media_type = f"image/{'svg+xml' if ext == 'svg' else ('jpeg' if ext == 'jpg' else ext)}"
+        elif ext in ("txt", "md", "json", "py", "js", "html", "css", "csv"):
+            media_type = "text/plain"
+        else:
+            media_type = "application/octet-stream"
+
+    disp_type = "attachment" if download else "inline"
+    return FileResponse(
+        target_path,
+        filename=safe_name,
+        media_type=media_type,
+        content_disposition_type=disp_type
+    )
+
+
+@router.delete("/{project_id}/attachments/{file_name}")
+async def delete_project_attachment(request: Request, project_id: int, file_name: str):
+    current_user = get_authenticated_user(request)
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+    if file_name not in project["attachments"]:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    attachments = [name for name in project["attachments"] if name != file_name]
+    conn.execute("UPDATE projects SET attachments = ?, updated = ? WHERE id = ?", (json.dumps(attachments), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), project_id))
+    record_project_activity(conn, project_id, project["name"], "attachment removed", f"Removed {Path(file_name).name}", current_user["email"] if current_user else None)
+    conn.commit()
+    updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    safe_name = Path(file_name).name
+    target_path = get_db_path().resolve().parent / "project_attachments" / str(project_id) / safe_name
+    if target_path.is_file():
+        target_path.unlink()
+    return {"status": "deleted", "project": serialize_project(updated_row)}
+
+
+@router.delete("/{project_id}")
+async def delete_project(request: Request, project_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    record_project_activity(conn, project_id, project["name"], "deleted", "Project deleted", current_user["email"] if current_user else None)
+    conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    conn.commit()
+    conn.close()
+    attachment_root = get_db_path().resolve().parent / "project_attachments"
+    attachment_dir = (attachment_root / str(project_id)).resolve()
+    if attachment_dir.parent == attachment_root.resolve() and attachment_dir.exists():
+        shutil.rmtree(attachment_dir)
+    return {"status": "deleted", "deleted": True, "id": project_id}
+
+
+@router.post("/{project_id}/generate-plan")
+async def generate_project_plan(request: Request, project_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    name = project["name"]
+    desc = project["desc"] or project.get("description") or "Project implementation"
+    brief = project.get("brief") or ""
+    existing_tasks = project.get("taskList") or []
+    existing_deliverables = project.get("deliverables") or []
+
+    # Prompt the AI Orchestrator / Model to generate a tailored plan
+    planning_prompt = f"""You are an elite software architect and engineering lead.
+Analyze this project and generate 4 to 6 concrete, actionable technical tasks and 3 to 4 milestones/deliverables.
+
+PROJECT DETAILS:
+- Title: {name}
+- Overview: {desc}
+- Brief / Architecture Charter: {brief or 'Not provided'}
+- Existing Deliverables: {json.dumps(existing_deliverables)}
+- Existing Tasks: {json.dumps([t.get('title') for t in existing_tasks])}
+
+Respond ONLY in valid JSON format with this exact structure:
+{{
+  "tasks": [
+    {{"title": "Specific actionable task", "priority": "high"|"medium"|"low"}}
+  ],
+  "deliverables": [
+    "Milestone or deliverable name"
+  ],
+  "summary": "1-sentence summary of the architectural strategy"
+}}
+Do NOT wrap with markdown quotes or other commentary if possible."""
+
+    generated_tasks = []
+    generated_deliverables = []
+    plan_summary = ""
+
+    try:
+        from apps.runtime.core.orchestrator.orchestrator import orchestrator
+        model_res = await orchestrator.process_chat(
+            message=planning_prompt,
+            session_id=f"project_plan_{project_id}"
+        )
+        content = (model_res.content or "").strip()
+        if "```json" in content:
+            content = content.split("```json", 1)[1].split("```", 1)[0].strip()
+        elif "```" in content:
+            content = content.split("```", 1)[1].split("```", 1)[0].strip()
+
+        start_idx = content.find("{")
+        end_idx = content.rfind("}")
+        if start_idx != -1 and end_idx != -1:
+            parsed = json.loads(content[start_idx:end_idx + 1])
+            if isinstance(parsed.get("tasks"), list):
+                for idx, t in enumerate(parsed["tasks"]):
+                    if isinstance(t, dict) and t.get("title"):
+                        generated_tasks.append({
+                            "id": int(datetime.now().timestamp() * 1000) + idx + 1,
+                            "title": str(t["title"]).strip(),
+                            "done": False,
+                            "priority": str(t.get("priority") or "medium").lower() if str(t.get("priority", "")).lower() in {"high", "medium", "low"} else "medium"
+                        })
+            if isinstance(parsed.get("deliverables"), list):
+                for d in parsed["deliverables"]:
+                    if isinstance(d, str) and d.strip():
+                        generated_deliverables.append(d.strip())
+            if parsed.get("summary"):
+                plan_summary = str(parsed["summary"]).strip()
+    except Exception as e:
+        print(f"[GeneratePlan] LLM parsing failed or unavailable: {e}")
+
+    # Fallback if model didn't return valid tasks
+    if not generated_tasks:
+        generated_tasks = [
+            {"id": int(datetime.now().timestamp() * 1000) + 1, "title": f"Requirements specification & scope for {name}", "done": False, "priority": "high"},
+            {"id": int(datetime.now().timestamp() * 1000) + 2, "title": f"System architecture & schema design for {name}", "done": False, "priority": "high"},
+            {"id": int(datetime.now().timestamp() * 1000) + 3, "title": f"Core feature implementation ({desc[:40]})", "done": False, "priority": "medium"},
+            {"id": int(datetime.now().timestamp() * 1000) + 4, "title": "Automated unit and integration test suite", "done": False, "priority": "medium"},
+            {"id": int(datetime.now().timestamp() * 1000) + 5, "title": "Security audit, performance tuning & staging review", "done": False, "priority": "high"},
+            {"id": int(datetime.now().timestamp() * 1000) + 6, "title": "Production deployment, release notes & monitoring", "done": False, "priority": "low"},
+        ]
+
+    if not generated_deliverables:
+        generated_deliverables = [
+            f"{name} Architecture Blueprint",
+            "Functional Prototype & API Spec",
+            "Test & QA Verification Sign-off",
+            "Deployment Guide & Release Notes"
+        ]
+
+    # Merge avoiding exact duplicates
+    existing_titles = {t.get("title", "").strip().lower() for t in existing_tasks}
+    new_tasks = [t for t in generated_tasks if t["title"].strip().lower() not in existing_titles]
+    merged_tasks = existing_tasks + new_tasks
+
+    completed_count = sum(1 for t in merged_tasks if t.get("done"))
+    total_count = len(merged_tasks)
+    task_summary = f"{completed_count} / {total_count}" if total_count else "0 / 0"
+    progress = round(completed_count * 100 / total_count) if total_count else 0
+
+    merged_deliverables = list(dict.fromkeys(existing_deliverables + generated_deliverables))
+
+    summary_suffix = f" Strategy: {plan_summary}" if plan_summary else ""
+    generated_note = f"AI Action Plan generated on {datetime.now().strftime('%Y-%m-%d %H:%M')}: Added {len(new_tasks)} structured tasks and {len(generated_deliverables)} milestones.{summary_suffix}"
+    merged_notes = (project.get("notes") or []) + [generated_note]
+
+    conn.execute(
+        """
+        UPDATE projects SET taskList = ?, tasks = ?, progress = ?, deliverables = ?, notes = ?, updated = ?
+        WHERE id = ?
+        """,
+        (
+            json.dumps(merged_tasks),
+            task_summary,
+            progress,
+            json.dumps(merged_deliverables),
+            json.dumps(merged_notes),
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            project_id,
+        ),
+    )
+    record_project_activity(conn, project_id, name, "plan generated", f"AI generated {len(new_tasks)} tasks and {len(generated_deliverables)} deliverables", current_user["email"] if current_user else "AI Agent")
+    conn.commit()
+    updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    return {"status": "generated", "project": serialize_project(updated_row)}
+
+
+@router.post("/{project_id}/tasks/{task_id}/execute")
+async def execute_project_task(request: Request, project_id: int, task_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    task_list = project.get("taskList") or []
+    target_task = None
+    target_idx = -1
+    for idx, t in enumerate(task_list):
+        if t.get("id") == task_id or str(t.get("id")) == str(task_id):
+            target_task = t
+            target_idx = idx
+            break
+
+    if target_task is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Task not found in project")
+
+    task_title = target_task.get("title", "Project Task")
+    brief = project.get("brief") or ""
+    deliverables = project.get("deliverables") or []
+
+    # Prompt the agent to autonomously execute the task
+    exec_prompt = f"""You are an autonomous senior software engineer and system architect.
+Your objective is to execute the following project task with production-quality code, technical details, and verification steps.
+
+PROJECT CONTEXT:
+- Project Name: {project['name']}
+- Overview: {project['desc']}
+- Brief / Architecture Charter: {brief or 'N/A'}
+- Milestones / Deliverables: {json.dumps(deliverables)}
+
+TASK TO EXECUTE:
+"{task_title}"
+
+INSTRUCTIONS:
+1. Provide a concrete execution summary.
+2. If code, configuration, or technical schemas are required, write complete, production-ready code blocks.
+3. Outline verification steps showing how this task was tested or validated.
+Keep your response structured, concise, and highly actionable."""
+
+    execution_output = ""
+    try:
+        from apps.runtime.core.orchestrator.orchestrator import orchestrator
+        res = await orchestrator.process_chat(
+            message=exec_prompt,
+            session_id=f"project_{project_id}"
+        )
+        execution_output = res.content or "Task executed successfully."
+    except Exception as e:
+        execution_output = f"Execution completed with note: {str(e)}"
+
+    # Mark task as completed
+    target_task["done"] = True
+    task_list[target_idx] = target_task
+
+    completed_count = sum(1 for t in task_list if t.get("done"))
+    total_count = len(task_list)
+    task_summary = f"{completed_count} / {total_count}" if total_count else "0 / 0"
+    progress = round(completed_count * 100 / total_count) if total_count else 0
+
+    # Add audit log note
+    note_snippet = (execution_output.split("\n")[0] if execution_output else "Completed").strip()[:100]
+    exec_note = f"🤖 AI Executed Task '{task_title}' on {datetime.now().strftime('%Y-%m-%d %H:%M')}: {note_snippet}"
+    merged_notes = (project.get("notes") or []) + [exec_note]
+
+    conn.execute(
+        """
+        UPDATE projects SET taskList = ?, tasks = ?, progress = ?, notes = ?, updated = ?
+        WHERE id = ?
+        """,
+        (
+            json.dumps(task_list),
+            task_summary,
+            progress,
+            json.dumps(merged_notes),
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            project_id,
+        ),
+    )
+    record_project_activity(conn, project_id, project["name"], "task executed", f"AI autonomously executed: {task_title}", current_user["email"] if current_user else "AI Agent")
+    conn.commit()
+    updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    return {
+        "status": "executed",
+        "project": serialize_project(updated_row),
+        "task_id": task_id,
+        "execution_result": execution_output
     }
-    PROJECTS_DB.insert(0, new_project)
-    return {"status": "created", "project": new_project}
+
+
+class WorkspaceBindRequest(BaseModel):
+    workspacePath: str
+    create_if_missing: Optional[bool] = True
+
+
+@router.post("/{project_id}/bind-workspace")
+async def bind_project_workspace(request: Request, project_id: int, payload: WorkspaceBindRequest):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    raw_path = (payload.workspacePath or "").strip()
+    if not raw_path:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Workspace path cannot be empty")
+
+    path_obj = Path(raw_path)
+    if not path_obj.is_absolute():
+        base = get_db_path().resolve().parent
+        path_obj = (base / path_obj).resolve()
+
+    if payload.create_if_missing and not path_obj.exists():
+        path_obj.mkdir(parents=True, exist_ok=True)
+    elif not path_obj.exists():
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Directory does not exist: {raw_path}")
+
+    resolved_str = str(path_obj)
+    conn.execute(
+        "UPDATE projects SET workspacePath = ?, updated = ? WHERE id = ?",
+        (resolved_str, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), project_id),
+    )
+    record_project_activity(conn, project_id, project["name"], "workspace bound", f"Linked workspace to {resolved_str}", current_user["email"] if current_user else None)
+    conn.commit()
+    updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    return {
+        "status": "bound",
+        "workspacePath": resolved_str,
+        "project": serialize_project(updated_row),
+    }
+
+
+@router.get("/{project_id}/workspace-files")
+async def get_project_workspace_files(request: Request, project_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    ws_path = project.get("workspacePath")
+    if not ws_path or not Path(ws_path).exists() or not Path(ws_path).is_dir():
+        return {
+            "bound": False,
+            "workspacePath": ws_path or "",
+            "files": [],
+            "message": "No valid workspace folder bound to this project."
+        }
+
+    root = Path(ws_path).resolve()
+    ignored_dirs = {".git", ".venv", "node_modules", "__pycache__", ".idea", ".vscode", "dist", "build"}
+    files_list = []
+
+    try:
+        for p in root.rglob("*"):
+            if any(part in ignored_dirs for part in p.parts):
+                continue
+            if p.is_file():
+                rel_path = str(p.relative_to(root)).replace("\\", "/")
+                stat = p.stat()
+                files_list.append({
+                    "name": rel_path,
+                    "filename": p.name,
+                    "size": stat.st_size,
+                    "modified": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                    "extension": p.suffix.lower()
+                })
+                if len(files_list) >= 200:
+                    break
+    except Exception as e:
+        return {"bound": True, "workspacePath": str(root), "files": [], "error": str(e)}
+
+    return {
+        "bound": True,
+        "workspacePath": str(root),
+        "files": files_list
+    }
+
+
+@router.get("/{project_id}/workspace-file-content")
+async def get_workspace_file_content(request: Request, project_id: int, file_path: str):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    ws_path = project.get("workspacePath")
+    if not ws_path:
+        raise HTTPException(status_code=400, detail="No workspace folder bound to project")
+
+    root = Path(ws_path).resolve()
+    target_file = (root / file_path).resolve()
+
+    # Prevent directory traversal
+    if not target_file.is_relative_to(root) or not target_file.is_file():
+        raise HTTPException(status_code=404, detail="File not found in workspace")
+
+    if target_file.stat().st_size > 500 * 1024:
+        raise HTTPException(status_code=400, detail="File too large to preview (>500KB)")
+
+    try:
+        content = target_file.read_text(encoding="utf-8", errors="replace")
+        return {
+            "name": file_path,
+            "filename": target_file.name,
+            "size": target_file.stat().st_size,
+            "content": content
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Could not read file: {str(e)}")
+
+
