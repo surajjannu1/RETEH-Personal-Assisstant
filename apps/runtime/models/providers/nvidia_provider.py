@@ -14,7 +14,7 @@ class NvidiaProvider(BaseModelProvider):
         "nvidia/llama-3.1-nemotron-70b-instruct"
     }
 
-    def __init__(self, default_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"):
+    def __init__(self, default_model: str = "meta/llama-3.2-11b-vision-instruct"):
         self.default_model = default_model
 
     @property
@@ -22,7 +22,11 @@ class NvidiaProvider(BaseModelProvider):
         return "nvidia"
 
     def get_api_key(self, key_override: str | None = None) -> str | None:
-        key = key_override or os.getenv("NVIDIA_API_KEY")
+        if key_override:
+            return key_override.strip()
+        import dotenv
+        dotenv.load_dotenv(override=True)
+        key = os.getenv("NVIDIA_API_KEY")
         return key.strip() if key else None
 
     async def is_available(self) -> bool:
@@ -32,9 +36,8 @@ class NvidiaProvider(BaseModelProvider):
     def _resolve_model(self, model: str | None) -> str:
         if not model or model == "string":
             return self.default_model
-        # Auto-map deprecated llama-3.1 model to working nemotron-3.5 model
-        if "llama-3.1-nemotron" in model.lower():
-            return "nvidia/nemotron-3.5-lightning-30b-a3b"
+        if "nemotron" in model.lower() or "llama-3.1" in model.lower() or "llama-3.3" in model.lower():
+            return "meta/llama-3.2-11b-vision-instruct"
         return model
 
     async def generate(
@@ -72,9 +75,11 @@ class NvidiaProvider(BaseModelProvider):
                 "max_tokens": max_tokens
             }
 
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=35.0) as client:
                 res = await client.post("https://integrate.api.nvidia.com/v1/chat/completions", headers=headers, json=payload)
-                res.raise_for_status()
+                if res.status_code != 200:
+                    err_detail = res.json().get("detail", res.text[:200]) if res.headers.get("content-type", "").startswith("application/json") else res.text[:200]
+                    raise RuntimeError(f"HTTP {res.status_code}: {err_detail}")
                 data = res.json()
                 elapsed = (time.time() - start_time) * 1000
                 
@@ -97,8 +102,9 @@ class NvidiaProvider(BaseModelProvider):
                 )
         except Exception as e:
             elapsed = (time.time() - start_time) * 1000
+            err_str = str(e).strip() or type(e).__name__
             return ModelResponse(
-                content=f"NVIDIA Provider API Error: {str(e)}",
+                content=f"NVIDIA Provider API Error ({err_str}). Note: NVIDIA NIM requires generating an API key for active model entitlements on build.nvidia.com.",
                 provider=self.provider_name,
                 model=target_model,
                 metrics=UsageMetrics(latency_ms=elapsed),

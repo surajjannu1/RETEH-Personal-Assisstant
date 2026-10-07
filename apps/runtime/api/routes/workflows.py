@@ -1,82 +1,65 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import List, Optional
-import time
+from typing import List, Optional, Dict, Any
+
+from apps.runtime.workflows.engine import workflow_engine
 
 router = APIRouter(prefix="/api/workflows", tags=["Workflows"])
 
+
 class WorkflowCreate(BaseModel):
     name: str
-    apps: str
+    apps: Optional[str] = "RETEH Agent • System"
     trigger: Optional[str] = "Manual"
     description: Optional[str] = ""
+    action_payload: Optional[str] = ""
 
-WORKFLOWS_DB = [
-    {"id": 1, "name": "Daily Standup Summary", "apps": "Gmail • Notion • Slack", "status": "Active", "lastRun": "10 min ago", "executions": 7, "successRate": "100%"},
-    {"id": 2, "name": "Resume Screen & Match", "apps": "Drive • ATS API • Sheets", "status": "Active", "lastRun": "25 min ago", "executions": 5, "successRate": "95%"},
-    {"id": 3, "name": "Recruiter Email Alerts", "apps": "Gmail • AI Agent • Slack", "status": "Scheduled", "lastRun": "Today, 2:00 PM", "executions": 0, "successRate": "-"},
-    {"id": 4, "name": "Lead Enrichment Pipeline", "apps": "Typeform • Clearbit • HubSpot", "status": "Active", "lastRun": "1 hr ago", "executions": 12, "successRate": "92%"},
-    {"id": 5, "name": "Content Repurposer", "apps": "Notion • OpenAI • Drive", "status": "Draft", "lastRun": "-", "executions": 0, "successRate": "-"},
-    {"id": 6, "name": "Weekly Performance Report", "apps": "Analytics • Sheets • Gmail", "status": "Scheduled", "lastRun": "Tomorrow, 9:00 AM", "executions": 0, "successRate": "-"},
-    {"id": 7, "name": "Error Monitor & Notifier", "apps": "Sentry • Slack • Email", "status": "Active", "lastRun": "5 min ago", "executions": 24, "successRate": "98%"},
-    {"id": 8, "name": "Social Media Auto Post", "apps": "Notion • Buffer • Drive", "status": "Draft", "lastRun": "-", "executions": 0, "successRate": "-"},
-]
-
-EXECUTION_HISTORY = [
-    {"name": "Daily Standup Summary", "time": "10:20 AM", "status": "Success", "duration": "2.4s"},
-    {"name": "Recruiter Email Alerts", "time": "10:15 AM", "status": "Success", "duration": "1.8s"},
-    {"name": "Lead Enrichment Pipeline", "time": "10:05 AM", "status": "Partial", "duration": "3.6s"},
-    {"name": "Resume Screen & Match", "time": "9:55 AM", "status": "Success", "duration": "2.1s"},
-    {"name": "Error Monitor & Notifier", "time": "9:45 AM", "status": "Failed", "duration": "0.9s"},
-]
 
 @router.get("")
 async def get_workflows():
-    active_count = len([w for w in WORKFLOWS_DB if w["status"] == "Active"])
-    running_count = len([w for w in WORKFLOWS_DB if w["status"] in ["Active", "Scheduled"]])
+    """
+    Returns real workflows, live execution history, and real-time statistics
+    powered by the background APScheduler engine.
+    """
     return {
-        "stats": [
-            {"label": "Total Workflows", "val": str(len(WORKFLOWS_DB)), "sub": f"{active_count} active"},
-            {"label": "Running Now", "val": "3", "sub": "2 scheduled"},
-            {"label": "Executions (Today)", "val": "28", "sub": "+12% vs yesterday"},
-            {"label": "Success Rate", "val": "96%", "sub": "+5% vs last 7 days"}
-        ],
-        "workflows": WORKFLOWS_DB,
-        "executionHistory": EXECUTION_HISTORY
+        "stats": workflow_engine.get_stats(),
+        "workflows": workflow_engine.list_workflows(),
+        "executionHistory": workflow_engine.list_executions()
     }
+
 
 @router.post("")
 async def create_workflow(payload: WorkflowCreate):
-    new_id = max([w["id"] for w in WORKFLOWS_DB], default=0) + 1
-    new_wf = {
-        "id": new_id,
-        "name": payload.name,
-        "apps": payload.apps or "MJ Runtime • System",
-        "status": "Active",
-        "lastRun": "Just now",
-        "executions": 0,
-        "successRate": "100%"
+    """Creates a new automated workflow and registers it with the scheduler"""
+    wf = workflow_engine.create_workflow(
+        name=payload.name,
+        apps=payload.apps,
+        trigger=payload.trigger,
+        description=payload.description,
+        action_payload=payload.action_payload
+    )
+    return {
+        "status": "created",
+        "workflow": wf.to_dict()
     }
-    WORKFLOWS_DB.insert(0, new_wf)
-    return {"status": "created", "workflow": new_wf}
+
 
 @router.post("/{workflow_id}/run")
-async def run_workflow(workflow_id: int):
-    wf = next((w for w in WORKFLOWS_DB if w["id"] == workflow_id), None)
-    if not wf:
-        raise HTTPException(status_code=404, detail="Workflow not found")
+async def run_workflow(workflow_id: str):
+    """
+    Triggers an immediate autonomous execution of a workflow via RETEH's agent loop.
+    """
+    result = await workflow_engine.execute_workflow(str(workflow_id))
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
 
-    wf["lastRun"] = "Just now"
-    if isinstance(wf["executions"], int):
-        wf["executions"] += 1
-    else:
-        wf["executions"] = 1
-        
-    execution = {
-        "name": wf["name"],
-        "time": "Just now",
-        "status": "Success",
-        "duration": "1.2s"
-    }
-    EXECUTION_HISTORY.insert(0, execution)
-    return {"status": "executed", "workflow": wf, "execution": execution}
+    return result
+
+
+@router.delete("/{workflow_id}")
+async def delete_workflow(workflow_id: str):
+    """Deletes a workflow from the scheduler and persistent storage"""
+    success = workflow_engine.delete_workflow(str(workflow_id))
+    if not success:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return {"status": "deleted", "id": workflow_id}

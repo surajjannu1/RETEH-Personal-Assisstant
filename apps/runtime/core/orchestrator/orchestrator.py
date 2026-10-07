@@ -1,4 +1,5 @@
 import uuid
+import re
 from typing import AsyncGenerator, Dict, Any
 from apps.runtime.core.orchestrator.lifecycle import RequestContext, LifecycleState
 from apps.runtime.core.context.context_manager import context_manager, ContextManager
@@ -8,6 +9,7 @@ from apps.runtime.core.planner.planner import planner, Planner
 from apps.runtime.core.planner.task import RequestIntent
 from apps.runtime.agents.coordinator.agent import coordinator_agent, CoordinatorAgent
 from apps.runtime.memory.repository import memory_repository, MemoryRepository
+from apps.runtime.core.orchestrator.agent_loop import agent_loop, AgentLoop, AgentLoopResult
 
 def inspect_base64_image(image_data: str) -> str:
     if not image_data:
@@ -31,6 +33,102 @@ def inspect_base64_image(image_data: str) -> str:
     except Exception as e:
         return "[Attached Image Payload Received]"
 
+def is_simple_datetime_query(message: str) -> bool:
+    """Detect if the user is asking a simple question about current date, time, or day."""
+    clean = re.sub(r'\[web search mode enabled:[^\]]*\]', '', message, flags=re.I)
+    clean = clean.replace("[web search mode enabled]", "").strip().lower()
+    clean_no_punct = re.sub(r'[^\w\s]', '', clean).strip()
+    words = clean_no_punct.split()
+
+    if any(k in words for k in ["python", "javascript", "code", "sql", "format", "function", "regex", "convert", "parse", "timestamp", "epoch", "calculate"]):
+        return False
+
+    if len(words) <= 12:
+        datetime_phrases = [
+            "what is the date", "whats the date", "what date is", "today date", "todays date", 
+            "date today", "date is it", "current date", "what is today date", "tell me the date",
+            "what is the time", "whats the time", "what time is", "current time", "time now",
+            "time is it", "tell me the time", "what is the day", "what day is", "whats the day",
+            "what day of the week", "which day is", "what is today", "whats today", "day today",
+            "current year", "what year is this", "what month is this"
+        ]
+        if any(p in clean_no_punct for p in datetime_phrases):
+            return True
+        if ("date" in words or "time" in words or "day" in words) and any(w in words for w in ["today", "now", "current"]):
+            return True
+        if clean_no_punct in ["date", "time", "today", "day", "current time", "current date", "today date"]:
+            return True
+
+    return False
+
+def is_simple_query(message: str) -> bool:
+    """Detect if the query is a simple, direct question (date/time, greetings, basic identity, quick facts) where web search sources/explanations should be omitted."""
+    if is_simple_datetime_query(message):
+        return True
+
+    clean = re.sub(r'\[web search mode enabled:[^\]]*\]', '', message, flags=re.I)
+    clean = clean.replace("[web search mode enabled]", "").strip().lower()
+    clean_no_punct = re.sub(r'[^\w\s]', '', clean).strip()
+    words = clean_no_punct.split()
+
+    if len(words) <= 6:
+        if clean_no_punct in ["hi", "hello", "hey", "hola", "sup", "good morning", "good afternoon", "good evening", "how are you"]:
+            return True
+        if any(clean_no_punct == p for p in ["who are you", "what is your name", "what are you", "whats your name"]):
+            return True
+
+    return False
+
+def clean_simple_datetime_response(content: str) -> str:
+    """If the response for a simple date/time query is bloated with source confirmations or disclaimers, clean it up."""
+    lines = content.split('\n')
+    cleaned_lines = []
+    skip_confirmation = False
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        lower = stripped.lower()
+        if lower in ["today's date", "todays date", "current date", "current time", "today's date and time", "the current date is:"]:
+            continue
+        if len(stripped) > 2 and (set(stripped) == {'='} or set(stripped) == {'-'} or set(stripped) == {'#'}):
+            continue
+
+        if any(p in lower for p in [
+            'this date is confirmed by', 'confirmed by multiple sources', 'sources including:',
+            'please note that the date and time may vary', 'depending on your location and time zone',
+            'time and date may vary', 'multiple sources, including:'
+        ]):
+            skip_confirmation = True
+            continue
+
+        if skip_confirmation:
+            if stripped.startswith('- ') or stripped.startswith('* ') or stripped.startswith('• '):
+                continue
+            else:
+                skip_confirmation = False
+
+        if lower.startswith("according to"):
+            if stripped.endswith(":") or not re.search(r'\b(202\d|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december)\b', lower):
+                continue
+            stripped = re.sub(r'^according to [^,]+,\s*(the current date is:?|the current time is:?|today is:?)?\s*', '', stripped, flags=re.I).strip()
+            if stripped:
+                stripped = stripped[0].upper() + stripped[1:]
+
+        if stripped:
+            cleaned_lines.append(stripped)
+
+    result = '\n'.join(cleaned_lines).strip()
+    if result.startswith("**") and result.endswith("**"):
+        inner = result.strip("*").strip()
+        result = f"Today is {inner}."
+    elif not result.lower().startswith("today") and not result.lower().startswith("it is") and not result.lower().startswith("the current"):
+        if re.search(r'\b(202\d|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', result, re.I):
+            result = f"Today is {result}."
+    return result if result else content
+
 class Orchestrator:
     """Central Orchestrator integrating Planner, Coordinator, Models, Permissions, SQLite Memory, and Auto-Continuation"""
 
@@ -40,13 +138,42 @@ class Orchestrator:
         router: ModelRouter = None,
         task_planner: Planner = None,
         coordinator: CoordinatorAgent = None,
-        memory: MemoryRepository = None
+        memory: MemoryRepository = None,
+        loop: AgentLoop = None
     ):
         self.ctx_manager = ctx_manager or context_manager
         self.router = router or model_router
         self.planner = task_planner or planner
         self.coordinator = coordinator or coordinator_agent
         self.memory = memory or memory_repository
+        self.agent_loop = loop or agent_loop
+
+    async def execute_agent_loop(
+        self,
+        goal: str,
+        session_id: str = "default_session",
+        provider: str | None = None,
+        model: str | None = None,
+        max_turns: int = 8,
+        image_data: str | None = None
+    ) -> AgentLoopResult:
+        """Executes autonomous multi-turn agent loop for complex goals and tasks"""
+        history = await self.ctx_manager.assemble_context_async(session_id, new_user_message=goal)
+        if history and history[-1].get("content") == goal:
+            history.pop()
+
+        res = await self.agent_loop.run(
+            user_goal=goal,
+            history_messages=history,
+            provider=provider,
+            model=model,
+            max_turns=max_turns,
+            image_data=image_data
+        )
+
+        await self.memory.save_message(session_id, role="user", content=goal)
+        await self.memory.save_message(session_id, role="assistant", content=res.final_content)
+        return res
 
     async def process_chat(
         self,
@@ -67,19 +194,125 @@ class Orchestrator:
         )
 
         try:
+            # 0. Intercept Slash Commands (e.g. /route-debugger, /coding-agent, /deep-research, /skills)
+            clean_msg = (message or "").strip()
+            if clean_msg.startswith("/"):
+                parts = clean_msg.split(maxsplit=1)
+                cmd = parts[0][1:].lower()
+                arg_text = parts[1].strip() if len(parts) > 1 else ""
+
+                from apps.runtime.skills.registry import skill_registry
+
+                # Meta-command: /skills or /help
+                if cmd in ["skills", "help", "list-skills"]:
+                    available = skill_registry.list_skills()
+                    lines = ["### ⚡ Registered RETEH Operational Skills:"]
+                    for s in available:
+                        tag = "builtin" if s.get("is_builtin") else "workspace"
+                        lines.append(f"- **`/{s['name']}`** (*{tag}*): {s['description']}")
+                    lines.append("\n*Tip: Type `/<skill-name> [your task]` to explicitly activate any skill!*")
+                    help_content = "\n".join(lines)
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=help_content)
+                    return ModelResponse(
+                        content=help_content,
+                        provider="system",
+                        model="skills_registry",
+                        metrics=UsageMetrics(latency_ms=10.0),
+                        raw_response={"skills": available}
+                    )
+
+                # Match against registered skills
+                matched_skill = skill_registry.get(cmd)
+                if matched_skill:
+                    ctx.transition_to(LifecycleState.CONTEXT_LOADED)
+                    effective_goal = arg_text if arg_text else f"Follow and execute the '{matched_skill.name}' procedure."
+                    enhanced_goal = f"[Explicitly Activated Skill: {matched_skill.name}]\nUser Instruction: {effective_goal}"
+                    
+                    loop_res = await self.execute_agent_loop(
+                        goal=enhanced_goal,
+                        session_id=session_id,
+                        provider=provider,
+                        model=model,
+                        image_data=image_data
+                    )
+                    ctx.transition_to(LifecycleState.COMPLETED)
+                    final_answer = loop_res.final_content
+                    if not final_answer.startswith("⚡ **Skill Activated:"):
+                        final_answer = f"⚡ **Skill Activated: `{matched_skill.name}`**\n\n{final_answer}"
+
+                    return ModelResponse(
+                        content=final_answer,
+                        provider=loop_res.provider or "agent_loop",
+                        model=loop_res.model or "skill_execution",
+                        metrics=UsageMetrics(latency_ms=loop_res.total_latency_ms),
+                        raw_response={"turns": loop_res.turns_taken, "skill": matched_skill.name, "steps": [s.__dict__ for s in loop_res.steps]}
+                    )
+
             # 1. Analyze Request Intent & Plan
-            plan = self.planner.create_plan(req_id, message)
+            plan = self.planner.create_plan(req_id, message, image_data=image_data)
 
             # 2. Handle Action Request
             if plan.intent == RequestIntent.ACTION_REQUIRED:
                 ctx.transition_to(LifecycleState.CONTEXT_LOADED)
-                coord_res = await self.coordinator.execute_plan(session_id, plan)
+
+                # Route autonomous multi-turn tasks directly to agent loop
+                if any(step.target_agent == "agent_loop" for step in plan.steps):
+                    loop_res = await self.execute_agent_loop(
+                        goal=message,
+                        session_id=session_id,
+                        provider=provider,
+                        model=model,
+                        image_data=image_data
+                    )
+                    ctx.transition_to(LifecycleState.COMPLETED)
+                    return ModelResponse(
+                        content=loop_res.final_content,
+                        provider=loop_res.provider or "agent_loop",
+                        model=loop_res.model or "multi_turn",
+                        metrics=UsageMetrics(latency_ms=loop_res.total_latency_ms),
+                        raw_response={"turns": loop_res.turns_taken, "steps": [s.__dict__ for s in loop_res.steps]}
+                    )
+
+                coord_res = await self.coordinator.execute_plan(
+                    session_id,
+                    plan,
+                    context={"image_data": image_data}
+                )
+
+                results = coord_res.get("results", [])
+                def format_step_out(out):
+                    if out is None:
+                        return ""
+                    s = str(out)
+                    return f" -> {s[:300]}..." if len(s) > 300 else f" -> {s}"
 
                 steps_summary = "\n".join(
-                    f"• {r['description']}: {r['status'].upper()}" + (f" -> {r['output']}" if r.get('output') else "")
-                    for r in coord_res.get("results", [])
+                    f"• {r['description']}: {r['status'].upper()}{format_step_out(r.get('output'))}"
+                    for r in results
                 )
-                response_text = f"MJ Execution Plan Completed:\n{steps_summary}"
+
+                # If single action produced rich text output (e.g. browser navigation or vision analysis), present it cleanly
+                first_output = next((r.get("output") for r in results if r.get("output")), None)
+                if any(r.get("agent") in ["browser", "vision"] for r in results) and first_output:
+                    # If browser navigation was requested alongside a conversational question, synthesize a clean answer
+                    if any(r.get("agent") == "browser" for r in results) and any(k in message.lower() for k in ["tell me", "what is", "explain", "summarize", "describe", "find", "why"]):
+                        try:
+                            synth_res = await self.router.route_and_generate(
+                                messages=[
+                                    {"role": "system", "content": "You are RETEH, an intelligent AI personal assistant. Answer the user request clearly and accurately based on the provided webpage content or status."},
+                                    {"role": "user", "content": f"User Request: {message}\n\nWebpage Result:\n{first_output[:4000]}"}
+                                ],
+                                provider_name=provider,
+                                model=model
+                            )
+                            response_text = synth_res.content if synth_res and synth_res.content else str(first_output)
+                        except Exception:
+                            response_text = str(first_output)
+                    else:
+                        response_text = str(first_output)
+                else:
+                    response_text = f"MJ Execution Plan Completed:\n{steps_summary}"
 
                 await self.memory.save_message(session_id, role="user", content=message)
                 await self.memory.save_message(session_id, role="assistant", content=response_text)
@@ -96,16 +329,32 @@ class Orchestrator:
             # 3. Handle Informational Chat with SQLite Persistent Context & Auto-Continuation
             ctx.transition_to(LifecycleState.CONTEXT_LOADED)
             
-            # Check for Web Search trigger
+            # Check for Web Search trigger (Auto-detects real-time, current, news, or explicit web search requests)
             web_sources = []
             sources_data = None
-            is_web_search_requested = "[Web Search Mode Enabled]" in message or "[Web Search Mode Enabled:" in message or any(
-                k in message.lower() for k in ["2026 trends", "latest news", "current weather", "real-time news", "what is happening in 2026", "2026 hypes", "y combinator", "yc"]
-            )
+            msg_lower = message.lower()
+            clean_query = re.sub(r'\[Web Search Mode Enabled:[^\]]*\]', '', message).replace("[Web Search Mode Enabled]", "").strip()
 
-            clean_query = message.replace("[Web Search Mode Enabled: Please search the web and provide real-time, live factual information.]", "").strip()
+            is_simple_dt = is_simple_datetime_query(message)
+            is_simple_q = is_simple_query(message)
 
-            if is_web_search_requested:
+            is_explicit_search = "[web search mode enabled]" in msg_lower or "[web search mode enabled:" in msg_lower or "search" in msg_lower or "google" in msg_lower
+            is_time_sensitive = any(k in msg_lower for k in [
+                "latest", "recent", "current", "today", "now", "news", "update", "updated", 
+                "version", "price", "stock", "weather", "score", "winner", "match", "election",
+                "2025", "2026", "happen", "happened", "releasing", "release", "trending", 
+                "trend", "y combinator", "yc", "ceo", "what's new", "what is new", "top", "best"
+            ])
+            is_info_question = any(msg_lower.startswith(p) or f" {p}" in msg_lower for p in ["who is", "what is", "where is", "when did", "how is", "which is", "tell me about"]) and not any(ck in msg_lower for ck in ["function", "code", "loop", "variable", "css", "html", "syntax", "error", "fix"])
+
+            # Simple date/time questions already have exact local system time in system prompt context.
+            # Do NOT trigger automatic web search for them unless user explicitly forced [Web Search Mode Enabled]
+            if is_simple_dt and not is_explicit_search:
+                is_web_search_requested = False
+            else:
+                is_web_search_requested = is_explicit_search or is_time_sensitive or is_info_question
+
+            if is_web_search_requested and clean_query:
                 from apps.runtime.agents.research.agent import research_agent
                 sources_data = research_agent.perform_deep_search(clean_query)
                 web_sources = sources_data.get("all_sources", [])
@@ -115,7 +364,14 @@ class Orchestrator:
                     f"Source {idx+1}: {s['title']} ({s['domain']})\nURL: {s['url']}\nSnippet: {s['snippet']}"
                     for idx, s in enumerate(web_sources[:12])
                 )
-                augmented_message = f"{clean_query}\n\n[Live Web Search Sources Context]:\n{sources_context_text}\n\nInstructions: Use the above live web search context to answer the user's prompt directly, cleanly, and naturally in Markdown. Do NOT write 'Domain:' or 'via news.google.com' metadata lines in your output text, as sources are automatically displayed by the UI."
+                if is_simple_q:
+                    augmented_message = (
+                        f"{clean_query}\n\n[LIVE REAL-TIME WEB SEARCH CONTEXT]:\n{sources_context_text}\n\n"
+                        f"CRITICAL REQUIREMENT: The user asked a simple, direct question. Provide ONLY the direct, concise answer itself. "
+                        f"Do NOT mention or cite sources, do NOT explain where or how you checked the information, and do NOT list confirmation websites or disclaimers."
+                    )
+                else:
+                    augmented_message = f"{clean_query}\n\n[LIVE REAL-TIME WEB SEARCH CONTEXT]:\n{sources_context_text}\n\nCRITICAL REQUIREMENT: Use the live real-time web search context above to answer the user's prompt with the MOST UP-TO-DATE and RECENT data. Do NOT use outdated training data. Provide a clean, natural Markdown response without repeating raw domain metadata lines."
             elif image_data:
                 img_meta = inspect_base64_image(image_data)
                 augmented_message = f"{message}\n\n{img_meta}"
@@ -173,15 +429,23 @@ class Orchestrator:
             ]) and "discrepancy in session" not in l]
             cleaned_response = "\n".join(lines).strip()
 
+            # Clean simple datetime responses if bloated with explanations or confirmation lists
+            if is_simple_dt:
+                cleaned_response = clean_simple_datetime_response(cleaned_response)
+
             # Save permanently to SQLite Memory
             await self.memory.save_message(session_id, role="user", content=message)
             await self.memory.save_message(session_id, role="assistant", content=cleaned_response)
 
             raw_resp = response.raw_response if isinstance(response.raw_response, dict) else {}
-            if web_sources:
+            # For simple questions, do not show websearches (sources pills/drawer) in UI even if live websearch was performed
+            if web_sources and not is_simple_q:
                 raw_resp["sources"] = web_sources
                 if sources_data:
                     raw_resp["sources_data"] = sources_data
+            else:
+                raw_resp["sources"] = None
+                raw_resp["sources_data"] = None
 
             ctx.transition_to(LifecycleState.COMPLETED)
             return ModelResponse(

@@ -18,6 +18,7 @@ mj_memory.db
 logs/*.log
 *.log
 xignore/
+Reference/
 
 # IDE & OS Specific
 .vscode/
@@ -26,6 +27,8 @@ xignore/
 Thumbs.db
 *.zip
 .pytest_cache/
+.pytest-cache/
+scratch/
 .agents/
 GEMINI.md
 gemini.md

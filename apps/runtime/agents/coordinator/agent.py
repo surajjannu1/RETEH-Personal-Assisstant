@@ -1,6 +1,9 @@
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from apps.runtime.agents.base import BaseAgent
 from apps.runtime.agents.coding.agent import CodingAgent
+from apps.runtime.agents.browser.agent import browser_agent, BrowserAgent
+from apps.runtime.agents.vision.agent import vision_agent, VisionAgent
+from apps.runtime.agents.research.agent import research_agent, ResearchAgent
 from apps.runtime.core.planner.plan import ExecutionPlan
 from apps.runtime.tools.manager import tool_manager, ToolManager
 from apps.runtime.permissions.manager import permission_manager, PermissionManager
@@ -19,6 +22,9 @@ class CoordinatorAgent(BaseAgent):
         self.permissions = permissions or permission_manager
         self.memory = memory or memory_repository
         self.coding_agent = CodingAgent()
+        self.browser_agent = browser_agent
+        self.vision_agent = vision_agent
+        self.research_agent = research_agent
 
     @property
     def agent_name(self) -> str:
@@ -27,8 +33,9 @@ class CoordinatorAgent(BaseAgent):
     async def execute_task(self, task_description: str, context: Dict[str, Any] | None = None) -> Dict[str, Any]:
         return {"agent": self.agent_name, "status": "success", "output": f"Coordinated task: {task_description}"}
 
-    async def execute_plan(self, session_id: str, plan: ExecutionPlan) -> Dict[str, Any]:
+    async def execute_plan(self, session_id: str, plan: ExecutionPlan, context: Dict[str, Any] | None = None) -> Dict[str, Any]:
         results: List[Dict[str, Any]] = []
+        context = context or {}
 
         for step in plan.steps:
             step_res: Dict[str, Any] = {
@@ -38,7 +45,7 @@ class CoordinatorAgent(BaseAgent):
                 "status": "pending"
             }
 
-            # If target_agent is coding and step requires code generation
+            # 1. Coding Agent Execution
             if step.target_agent == "coding" and step.tool_name == "file.write":
                 perm = await self.permissions.check_permission(session_id, step.tool_name)
                 if not perm.is_allowed:
@@ -47,7 +54,6 @@ class CoordinatorAgent(BaseAgent):
                     results.append(step_res)
                     break
 
-                # Generate code via CodingAgent and write file
                 coding_res = await self.coding_agent.execute_task(
                     task_description=step.description,
                     context={"tool_name": step.tool_name, "tool_args": step.tool_args}
@@ -59,7 +65,45 @@ class CoordinatorAgent(BaseAgent):
                 results.append(step_res)
                 continue
 
-            # Handle Generic Tool Execution
+            # 2. Browser Agent Execution
+            if step.target_agent == "browser":
+                url = (step.tool_args or {}).get("url") or context.get("url")
+                b_res = await self.browser_agent.execute_task(
+                    task_description=step.description,
+                    context={"url": url}
+                )
+                step_res["status"] = b_res.get("status", "success")
+                step_res["output"] = b_res.get("navigation_result") or b_res.get("content")
+                step_res["metadata"] = b_res.get("metadata")
+                results.append(step_res)
+                continue
+
+            # 3. Vision Agent Execution
+            if step.target_agent == "vision":
+                img_data = context.get("image_data") or (step.tool_args or {}).get("image_data")
+                v_res = await self.vision_agent.execute_task(
+                    task_description=step.description,
+                    context={"image_data": img_data}
+                )
+                step_res["status"] = v_res.get("status", "success")
+                step_res["output"] = v_res.get("visual_observation")
+                step_res["metadata"] = v_res.get("image_metadata")
+                results.append(step_res)
+                continue
+
+            # 4. Agent Loop Execution
+            if step.target_agent == "agent_loop":
+                from apps.runtime.core.orchestrator.agent_loop import agent_loop
+                loop_res = await agent_loop.run(
+                    user_goal=step.description,
+                    image_data=context.get("image_data")
+                )
+                step_res["status"] = "success"
+                step_res["output"] = loop_res.final_content
+                results.append(step_res)
+                continue
+
+            # 5. Generic Tool Execution via ToolManager
             if step.tool_name:
                 perm = await self.permissions.check_permission(session_id, step.tool_name)
                 if not perm.is_allowed:
@@ -68,14 +112,19 @@ class CoordinatorAgent(BaseAgent):
                     results.append(step_res)
                     break
 
-                t_res = await self.tools.execute_tool(step.tool_name, **step.tool_args)
+                t_res = await self.tools.execute_tool(step.tool_name, **(step.tool_args or {}))
                 step_res["status"] = t_res.status
                 step_res["output"] = t_res.output
                 step_res["error"] = t_res.error
                 step_res["duration_ms"] = t_res.duration_ms
             else:
-                step_res["status"] = "completed"
-                step_res["output"] = f"Task step '{step.description}' coordinated successfully"
+                from apps.runtime.core.orchestrator.agent_loop import agent_loop
+                loop_res = await agent_loop.run(
+                    user_goal=step.description,
+                    image_data=context.get("image_data")
+                )
+                step_res["status"] = "success"
+                step_res["output"] = loop_res.final_content
 
             results.append(step_res)
 

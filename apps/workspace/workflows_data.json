@@ -1,0 +1,133 @@
+{
+  "workflows": [
+    {
+      "id": "1",
+      "name": "Daily AI Intelligence Digest",
+      "description": "Scans the web for top AI advancements, LLM releases, and tech news.",
+      "schedule_type": "interval",
+      "cron_expression": null,
+      "interval_minutes": 720,
+      "action_type": "prompt",
+      "action_payload": "Research the top latest AI and tech breakthroughs today and compile a concise 5-bullet executive summary.",
+      "apps": "Web Search \u2022 Research Agent \u2022 Markdown",
+      "status": "Active",
+      "last_run": null,
+      "last_run_str": "1 hr ago",
+      "last_status": "-",
+      "executions": 6,
+      "success_rate": "100%",
+      "created_at": 1791303524.651231
+    },
+    {
+      "id": "2",
+      "name": "System Diagnostic & Health Check",
+      "description": "Monitors host machine CPU, memory, and disk health.",
+      "schedule_type": "interval",
+      "cron_expression": null,
+      "interval_minutes": 360,
+      "action_type": "prompt",
+      "action_payload": "Perform a system diagnostic check and report CPU, memory, and system status.",
+      "apps": "System Info \u2022 Diagnostics \u2022 Monitor",
+      "status": "Active",
+      "last_run": 1791304265.333229,
+      "last_run_str": "Just now",
+      "last_status": "Success",
+      "executions": 15,
+      "success_rate": "100%",
+      "created_at": 1791303524.651239
+    },
+    {
+      "id": "3",
+      "name": "Workspace Route & Code Integrity Check",
+      "description": "Executes automated test assertions across workspace endpoints.",
+      "schedule_type": "cron",
+      "cron_expression": "0 9 * * *",
+      "interval_minutes": null,
+      "action_type": "prompt",
+      "action_payload": "Run quick regression checks across core workspace API routes.",
+      "apps": "Code Agent \u2022 FastApi \u2022 Pytest",
+      "status": "Scheduled",
+      "last_run": null,
+      "last_run_str": "Yesterday, 9:00 AM",
+      "last_status": "-",
+      "executions": 4,
+      "success_rate": "100%",
+      "created_at": 1791303524.6512432
+    },
+    {
+      "id": "4",
+      "name": "Repository & File Hygiene Cleanup",
+      "description": "Cleans transient scratch files and optimizes SQLite WAL caches.",
+      "schedule_type": "cron",
+      "cron_expression": "0 0 * * 0",
+      "interval_minutes": null,
+      "action_type": "prompt",
+      "action_payload": "Clean temporary test files and compact SQLite memory cache.",
+      "apps": "File Tool \u2022 SQLite \u2022 Maintenance",
+      "status": "Scheduled",
+      "last_run": null,
+      "last_run_str": "Sunday, 12:00 AM",
+      "last_status": "-",
+      "executions": 2,
+      "success_rate": "100%",
+      "created_at": 1791303524.6512456
+    }
+  ],
+  "executions": [
+    {
+      "id": "3a265386",
+      "workflow_id": "2",
+      "workflow_name": "System Diagnostic & Health Check",
+      "started_at": 1791304265.0559168,
+      "finished_at": 1791304265.333229,
+      "duration": "0.3s",
+      "status": "Success",
+      "output": "MJ Execution Plan Completed:\n\u2022 Retrieve system diagnostic information: SUCCESS -> {'os': 'Windows', 'os_release': '11', 'os_version': '10.0.26200', 'architecture': 'AMD64', 'processor_name': 'AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD', 'processor_model': 'AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD', 'cpu_count': 8, 'physical_cpu_cores': 4, 'logical_cpu_cores': 8, '...",
+      "error": null
+    },
+    {
+      "id": "07edf9a6",
+      "workflow_id": "2",
+      "workflow_name": "System Diagnostic & Health Check",
+      "started_at": 1791304191.4871714,
+      "finished_at": 1791304191.6813524,
+      "duration": "0.2s",
+      "status": "Failed",
+      "output": "Execution failed: slice(None, 300, None)",
+      "error": "slice(None, 300, None)"
+    },
+    {
+      "id": "98c1d532",
+      "workflow_id": "2",
+      "workflow_name": "System Diagnostic & Health Check",
+      "started_at": 1791303715.4388392,
+      "finished_at": 1791303715.4389212,
+      "duration": "0.0s",
+      "status": "Failed",
+      "output": "Execution failed: 'Orchestrator' object has no attribute 'handle_chat_request'",
+      "error": "'Orchestrator' object has no attribute 'handle_chat_request'"
+    },
+    {
+      "id": "fa1c36e2",
+      "workflow_id": "1",
+      "workflow_name": "Daily AI Intelligence Digest",
+      "started_at": 1791299924.651252,
+      "finished_at": 1791299926.651253,
+      "duration": "2.4s",
+      "status": "Success",
+      "output": "Successfully synthesized AI intelligence digest with 5 key headlines.",
+      "error": null
+    },
+    {
+      "id": "88a9944d",
+      "workflow_id": "2",
+      "workflow_name": "System Diagnostic & Health Check",
+      "started_at": 1791301724.6513238,
+      "finished_at": 1791301725.6513247,
+      "duration": "1.1s",
+      "status": "Success",
+      "output": "CPU: 14%, Memory: 42% utilized. System running optimal.",
+      "error": null
+    }
+  ]
+}

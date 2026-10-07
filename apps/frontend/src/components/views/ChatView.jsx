@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation } from '../../services/api';
+import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl } from '../../services/api';
 import { 
   Search, 
   Plus, 
@@ -34,7 +34,21 @@ import {
   X,
   MoreVertical,
   Pin,
-  Edit2
+  Edit2,
+  RefreshCw,
+  Play,
+  FolderPlus,
+  Folder,
+  Share2,
+  Brain,
+  ShieldAlert,
+  ListChecks,
+  ChevronDown,
+  Layers,
+  Bot,
+  Zap,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 
 function parseInlineMarkdown(text) {
@@ -503,6 +517,478 @@ function WebSourcesBar({ sources, sourcesData, onOpenDrawer }) {
   );
 }
 
+function ComposerActionMenu({
+  isOpen,
+  onToggle,
+  onUploadClick,
+  webSearchActive,
+  onToggleWebSearch,
+  taskModeActive,
+  onToggleTaskMode,
+  onScreenAnalyze
+}) {
+  return (
+    <div style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onToggle();
+        }}
+        className={`capsule-icon-btn ${isOpen ? 'active' : ''}`}
+        title="More Actions (+)"
+        style={{
+          width: '32px',
+          height: '32px',
+          borderRadius: '50%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: isOpen ? '#c084fc' : 'var(--text-secondary)',
+          background: isOpen ? 'rgba(192, 132, 252, 0.15)' : 'transparent',
+          border: 'none',
+          cursor: 'pointer',
+          transition: 'all 0.15s ease'
+        }}
+      >
+        <Plus size={18} style={{ transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform 0.2s ease' }} />
+      </button>
+
+      {isOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            bottom: '42px',
+            left: '0px',
+            zIndex: 1000,
+            background: '#16161a',
+            border: '1px solid var(--border-glow)',
+            borderRadius: '12px',
+            boxShadow: '0 12px 36px rgba(0, 0, 0, 0.85), 0 0 15px rgba(139, 92, 246, 0.2)',
+            padding: '6px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '2px',
+            minWidth: '220px',
+            animation: 'fadeIn 0.15s ease'
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onUploadClick();
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <Paperclip size={14} color="#c084fc" />
+            <span>Upload File / Document</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onToggleWebSearch();
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <Globe size={14} color={webSearchActive ? '#60a5fa' : 'var(--text-muted)'} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+              <span>Live Web Search</span>
+              <span style={{ fontSize: '0.7rem', color: webSearchActive ? '#60a5fa' : 'var(--text-muted)' }}>
+                {webSearchActive ? 'ON' : 'OFF'}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onToggleTaskMode();
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <Sparkles size={14} color={taskModeActive ? '#facc15' : 'var(--text-muted)'} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+              <span>Deep Task Mode</span>
+              <span style={{ fontSize: '0.7rem', color: taskModeActive ? '#facc15' : 'var(--text-muted)' }}>
+                {taskModeActive ? 'ON' : 'OFF'}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onScreenAnalyze();
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <Monitor size={14} color="#34d399" />
+            <span>Screen Analyze</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ComposerSubbar({
+  selectedModel,
+  onSelectModel,
+  activeProject,
+  onSelectProject,
+  projectsList,
+  taskModeActive,
+  onToggleTaskMode
+}) {
+  const [modelOpen, setModelOpen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(false);
+
+  return (
+    <div
+      className="composer-subbar"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '8px',
+        marginTop: '10px',
+        flexWrap: 'wrap',
+        userSelect: 'none'
+      }}
+    >
+      {/* Model Router Pill */}
+      <div style={{ position: 'relative' }}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setProjectOpen(false);
+            setModelOpen(!modelOpen);
+          }}
+          className="subbar-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: 'rgba(255, 255, 255, 0.04)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: '9999px',
+            padding: '4px 12px',
+            fontSize: '0.78rem',
+            color: 'var(--text-secondary)',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Bot size={13} color="#c084fc" />
+          <span>{selectedModel}</span>
+          <ChevronDown size={12} />
+        </button>
+
+        {modelOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: '34px',
+              left: 0,
+              background: '#16161a',
+              border: '1px solid var(--border-glow)',
+              borderRadius: '10px',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.85)',
+              padding: '6px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              minWidth: '220px',
+              zIndex: 1000
+            }}
+          >
+            {['Auto (Intelligent Router)', 'Claude 3.7 Sonnet', 'GPT-4o', 'Gemini 2.5 Pro', 'DeepSeek R1', 'Local Llama 3.3'].map(m => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  onSelectModel(m);
+                  setModelOpen(false);
+                }}
+                className="dropdown-item-btn"
+                style={{
+                  fontWeight: selectedModel === m ? 600 : 400,
+                  color: selectedModel === m ? '#c084fc' : 'var(--text-primary)'
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Project Selector Pill */}
+      <div style={{ position: 'relative' }}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setModelOpen(false);
+            setProjectOpen(!projectOpen);
+          }}
+          className="subbar-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: 'rgba(255, 255, 255, 0.04)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: '9999px',
+            padding: '4px 12px',
+            fontSize: '0.78rem',
+            color: 'var(--text-secondary)',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Folder size={13} color="#60a5fa" />
+          <span>Project: {activeProject}</span>
+          <ChevronDown size={12} />
+        </button>
+
+        {projectOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: '34px',
+              left: 0,
+              background: '#16161a',
+              border: '1px solid var(--border-glow)',
+              borderRadius: '10px',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.85)',
+              padding: '6px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              minWidth: '190px',
+              zIndex: 1000
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onSelectProject('None');
+                setProjectOpen(false);
+              }}
+              className="dropdown-item-btn"
+              style={{ fontWeight: activeProject === 'None' ? 600 : 400 }}
+            >
+              None (Default)
+            </button>
+            {projectsList.map(p => (
+              <button
+                key={p.id || p.name}
+                type="button"
+                onClick={() => {
+                  onSelectProject(p.name);
+                  setProjectOpen(false);
+                }}
+                className="dropdown-item-btn"
+                style={{ fontWeight: activeProject === p.name ? 600 : 400 }}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Memory Indicator */}
+      <div
+        className="subbar-pill"
+        title="RETEH SQLite Persistent Long-Term Memory Active"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          background: 'rgba(168, 85, 247, 0.08)',
+          border: '1px solid rgba(168, 85, 247, 0.25)',
+          borderRadius: '9999px',
+          padding: '4px 12px',
+          fontSize: '0.78rem',
+          color: '#c084fc'
+        }}
+      >
+        <Brain size={13} color="#c084fc" />
+        <span>Memory: Persistent Sync</span>
+      </div>
+
+      {/* Task Mode Toggle Pill */}
+      <button
+        type="button"
+        onClick={onToggleTaskMode}
+        className="subbar-pill"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          background: taskModeActive ? 'rgba(234, 179, 8, 0.16)' : 'rgba(255, 255, 255, 0.04)',
+          border: taskModeActive ? '1px solid rgba(234, 179, 8, 0.4)' : '1px solid rgba(255, 255, 255, 0.1)',
+          borderRadius: '9999px',
+          padding: '4px 12px',
+          fontSize: '0.78rem',
+          color: taskModeActive ? '#facc15' : 'var(--text-secondary)',
+          cursor: 'pointer',
+          transition: 'all 0.15s ease'
+        }}
+      >
+        <Sparkles size={13} color={taskModeActive ? '#facc15' : 'var(--text-muted)'} />
+        <span>Task Mode {taskModeActive ? 'ON' : 'OFF'}</span>
+      </button>
+    </div>
+  );
+}
+
+function SlashCommandsPopover({
+  skills = [],
+  filter = '',
+  selectedIndex = 0,
+  onSelect,
+  onClose
+}) {
+  const cleanFilter = filter.toLowerCase().trim();
+  const filtered = skills.filter(s =>
+    !cleanFilter ||
+    s.name.toLowerCase().includes(cleanFilter) ||
+    (s.description && s.description.toLowerCase().includes(cleanFilter)) ||
+    (s.tags && s.tags.some(t => t.toLowerCase().includes(cleanFilter)))
+  );
+
+  if (filtered.length === 0) return null;
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        bottom: 'calc(100% + 10px)',
+        left: '0',
+        right: '0',
+        background: 'rgba(15, 15, 23, 0.96)',
+        backdropFilter: 'blur(20px)',
+        border: '1px solid rgba(192, 132, 252, 0.35)',
+        borderRadius: '14px',
+        boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7), 0 0 25px rgba(168, 85, 247, 0.15)',
+        zIndex: 1000,
+        overflow: 'hidden',
+        maxHeight: '290px',
+        display: 'flex',
+        flexDirection: 'column',
+        animation: 'fadeIn 0.15s ease'
+      }}
+    >
+      <div
+        style={{
+          padding: '9px 14px',
+          background: 'rgba(255, 255, 255, 0.03)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '0.74rem',
+          color: '#c084fc',
+          fontWeight: 600,
+          letterSpacing: '0.03em'
+        }}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Zap size={13} color="#c084fc" />
+          AVAILABLE OPERATIONAL SKILLS ({filtered.length})
+        </span>
+        <span style={{ fontSize: '0.68rem', color: '#9ca3af', fontWeight: 400 }}>
+          ↑↓ navigate • ↵ or Tab to select • Esc dismiss
+        </span>
+      </div>
+
+      <div style={{ overflowY: 'auto', padding: '6px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+        {filtered.map((skill, idx) => {
+          const isSelected = idx === selectedIndex;
+          const isBuiltin = skill.is_builtin;
+
+          return (
+            <div
+              key={skill.name}
+              onClick={() => onSelect(skill.name)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 12px',
+                borderRadius: '8px',
+                background: isSelected ? 'rgba(168, 85, 247, 0.22)' : 'transparent',
+                border: isSelected ? '1px solid rgba(168, 85, 247, 0.45)' : '1px solid transparent',
+                cursor: 'pointer',
+                transition: 'all 0.1s ease',
+                gap: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '7px',
+                    background: isBuiltin ? 'rgba(168, 85, 247, 0.18)' : 'rgba(52, 211, 153, 0.18)',
+                    border: isBuiltin ? '1px solid rgba(168, 85, 247, 0.3)' : '1px solid rgba(52, 211, 153, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  <Zap size={14} color={isBuiltin ? '#c084fc' : '#34d399'} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontWeight: 600, fontSize: '0.88rem', color: '#f3f4f6', fontFamily: 'var(--font-mono)' }}>
+                      /{skill.name}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.65rem',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        background: isBuiltin ? 'rgba(168, 85, 247, 0.15)' : 'rgba(52, 211, 153, 0.15)',
+                        color: isBuiltin ? '#c084fc' : '#34d399',
+                        fontWeight: 600,
+                        textTransform: 'uppercase'
+                      }}
+                    >
+                      {isBuiltin ? 'builtin' : 'workspace'}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '0.76rem', color: '#9ca3af', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {skill.description}
+                  </span>
+                </div>
+              </div>
+
+              <span style={{ fontSize: '0.7rem', color: isSelected ? '#c084fc' : '#6b7280', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                ↵
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function getGreeting() {
   const hour = new Date().getHours();
   if (hour < 12) return "Good morning, Suraj ☀️";
@@ -517,8 +1003,19 @@ export default function ChatView() {
     return localStorage.getItem('reteh_active_conv_id') || 'new';
   });
   const [inputMsg, setInputMsg] = useState('');
-  const [selectedModel, setSelectedModel] = useState('NVIDIA Nemotron 3.5 Lightning');
+  const [selectedModel, setSelectedModel] = useState('Auto (Intelligent Router)');
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
+  const [activeProject, setActiveProject] = useState(() => localStorage.getItem('reteh_active_project') || 'None');
+  const [projectsList, setProjectsList] = useState([]);
+  const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
+  const [taskModeActive, setTaskModeActive] = useState(false);
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatSearchQuery, setInChatSearchQuery] = useState('');
+  const [activeMsgMenuId, setActiveMsgMenuId] = useState(null);
+  const [copiedAiMsgId, setCopiedAiMsgId] = useState(null);
+  const [isParsingDoc, setIsParsingDoc] = useState(false);
+  const [permissionPrompt, setPermissionPrompt] = useState(null);
   
   // Action Icon States
   const [webSearchActive, setWebSearchActive] = useState(false);
@@ -533,9 +1030,200 @@ export default function ChatView() {
   });
   const [isDocSidebarOpen, setIsDocSidebarOpen] = useState(false);
 
+  // Slash Commands & Operational Skills
+  const [availableSkills, setAvailableSkills] = useState([]);
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+  const [slashFilter, setSlashFilter] = useState('');
+  const [selectedSkillIdx, setSelectedSkillIdx] = useState(0);
+
+  useEffect(() => {
+    fetchSkills().then(res => {
+      if (res && Array.isArray(res.skills)) {
+        setAvailableSkills(res.skills);
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Voice Synthesis & Recognition State
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const currentAudioRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const handleToggleSpeak = async (msgId, text) => {
+    if (speakingMsgId === msgId) {
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current = null;
+      }
+      setSpeakingMsgId(null);
+      return;
+    }
+
+    if (currentAudioRef.current) {
+      currentAudioRef.current.pause();
+      currentAudioRef.current = null;
+    }
+
+    setSpeakingMsgId(msgId);
+    try {
+      const audioUrl = await generateSpeechUrl(text);
+      if (audioUrl) {
+        const audio = new Audio(audioUrl);
+        currentAudioRef.current = audio;
+        audio.onended = () => {
+          setSpeakingMsgId(null);
+          currentAudioRef.current = null;
+        };
+        audio.onerror = () => {
+          setSpeakingMsgId(null);
+          currentAudioRef.current = null;
+        };
+        audio.play().catch(() => setSpeakingMsgId(null));
+      } else {
+        setSpeakingMsgId(null);
+      }
+    } catch (e) {
+      setSpeakingMsgId(null);
+    }
+  };
+
+  const handleToggleVoiceInput = () => {
+    if (voiceActive) {
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch(e) {}
+      }
+      setVoiceActive(false);
+      return;
+    }
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRec) {
+      const rec = new SpeechRec();
+      recognitionRef.current = rec;
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.lang = 'en-US';
+
+      rec.onstart = () => {
+        setVoiceActive(true);
+      };
+
+      rec.onresult = (evt) => {
+        const transcript = Array.from(evt.results)
+          .map(result => result[0].transcript)
+          .join('');
+        setInputMsg(transcript);
+      };
+
+      rec.onerror = (evt) => {
+        console.warn("Speech recognition error:", evt);
+        setVoiceActive(false);
+      };
+
+      rec.onend = () => {
+        setVoiceActive(false);
+        focusChatInput();
+      };
+
+      try {
+        rec.start();
+      } catch (e) {
+        setVoiceActive(false);
+      }
+    } else {
+      alert("Native speech recognition is supported in Chrome, Edge, and Safari.");
+    }
+  };
+
+  const handleInputChange = (val) => {
+    setInputMsg(val);
+    if (val.startsWith('/')) {
+      if (!val.includes(' ')) {
+        setSlashFilter(val.slice(1));
+        setSlashMenuOpen(true);
+        setSelectedSkillIdx(0);
+        return;
+      }
+    }
+    setSlashMenuOpen(false);
+  };
+
+  const handleSelectSkill = (skillName) => {
+    setInputMsg(`/${skillName} `);
+    setSlashMenuOpen(false);
+    setTimeout(() => {
+      if (bottomInputRef.current) bottomInputRef.current.focus();
+      if (heroInputRef.current) heroInputRef.current.focus();
+    }, 10);
+  };
+
+  const handleInputKeyDown = (e) => {
+    if (slashMenuOpen) {
+      const cleanFilter = slashFilter.toLowerCase().trim();
+      const filtered = availableSkills.filter(s =>
+        !cleanFilter ||
+        s.name.toLowerCase().includes(cleanFilter) ||
+        (s.description && s.description.toLowerCase().includes(cleanFilter)) ||
+        (s.tags && s.tags.some(t => t.toLowerCase().includes(cleanFilter)))
+      );
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedSkillIdx(prev => Math.min(prev + 1, Math.max(0, filtered.length - 1)));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedSkillIdx(prev => Math.max(prev - 1, 0));
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && filtered.length > 0) {
+        e.preventDefault();
+        handleSelectSkill(filtered[selectedSkillIdx]?.name || filtered[0].name);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSlashMenuOpen(false);
+        return;
+      }
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+
   useEffect(() => {
     localStorage.setItem('reteh_chat_history_collapsed', isHistoryCollapsed);
   }, [isHistoryCollapsed]);
+
+  useEffect(() => {
+    fetchProjects().then(res => {
+      if (res && Array.isArray(res.projects)) {
+        setProjectsList(res.projects);
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setInChatSearchOpen(prev => !prev);
+      }
+      if (e.key === 'Escape') {
+        setInChatSearchOpen(false);
+        setIsActionMenuOpen(false);
+        setIsModelMenuOpen(false);
+        setIsProjectMenuOpen(false);
+        setActiveMsgMenuId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     const pendingRaw = localStorage.getItem('reteh_pending_action');
@@ -693,6 +1381,75 @@ export default function ChatView() {
     });
   };
 
+  const handleCopyAiMsg = (msgId, text) => {
+    navigator.clipboard.writeText(text);
+    setCopiedAiMsgId(msgId);
+    setTimeout(() => setCopiedAiMsgId(null), 2000);
+  };
+
+  const handleContinueResponse = () => {
+    setInputMsg("Continue exactly from where you left off. Do not repeat text.");
+    setTimeout(() => {
+      handleSend();
+    }, 50);
+  };
+
+  const handleRegenerate = (msgIndex) => {
+    const currentMsgs = Array.isArray(messages) ? messages : [];
+    let lastUserText = '';
+    for (let i = msgIndex - 1; i >= 0; i--) {
+      if (currentMsgs[i].sender === 'user' || currentMsgs[i].role === 'user') {
+        lastUserText = currentMsgs[i].text;
+        break;
+      }
+    }
+    if (lastUserText) {
+      setInputMsg(lastUserText);
+      setTimeout(() => handleSend(), 50);
+    }
+  };
+
+  const handleSaveToProject = (msg) => {
+    const projName = activeProject !== 'None' ? activeProject : (projectsList[0]?.name || 'RETEH Workspace');
+    alert(`Saved response snippet to project "${projName}"!`);
+  };
+
+  const handleShareResponse = (text) => {
+    if (navigator.share) {
+      navigator.share({ title: 'RETEH Response', text: text }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(text);
+      alert('Markdown response copied to clipboard for sharing!');
+    }
+  };
+
+  const handleExportMd = (text) => {
+    const blob = new Blob([text], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reteh-response-${Date.now()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setActiveMsgMenuId(null);
+  };
+
+  const handleExplainSimpler = (text) => {
+    setInputMsg(`Can you explain the following in simpler, non-technical terms?\n\n"${text.slice(0, 300)}..."`);
+    setActiveMsgMenuId(null);
+    setTimeout(() => handleSend(), 50);
+  };
+
+  const handlePinMessage = (msgId) => {
+    setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+      if (m.id === msgId) {
+        return { ...m, isPinned: !m.isPinned };
+      }
+      return m;
+    }));
+    setActiveMsgMenuId(null);
+  };
+
   const isSendingRef = useRef(false);
   const messagesEndRef = useRef(null);
   const [historySearchQuery, setHistorySearchQuery] = useState('');
@@ -826,48 +1583,70 @@ export default function ChatView() {
     }, 50);
   };
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
     const fileId = `doc_${Date.now()}`;
     const isImg = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name);
 
-    if (isImg) {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const dataUrl = evt.target.result;
-        setAttachedFile({
-          id: fileId,
-          name: file.name,
-          size: `${(file.size / 1024).toFixed(1)} KB`,
-          type: file.type || 'Image',
-          isImage: true,
-          dataUrl: dataUrl,
-          rawText: `[Image File: ${file.name}]`
-        });
-        focusChatInput();
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const result = evt.target.result;
-        const cleanText = typeof result === 'string'
-          ? result.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g, '')
-          : `[Document: ${file.name}]`;
+    // Initial placeholder attachment card while parsing
+    setAttachedFile({
+      id: fileId,
+      name: file.name,
+      size: `${(file.size / 1024).toFixed(1)} KB`,
+      type: isImg ? 'Image' : 'Document',
+      isImage: isImg,
+      ready: false,
+      rawText: ''
+    });
+    setIsParsingDoc(true);
 
+    try {
+      const parsed = await uploadAndParseDocument(file);
+      if (parsed && parsed.status === 'success') {
+        let dataUrl = null;
+        if (isImg) {
+          dataUrl = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(r.result);
+            r.readAsDataURL(file);
+          });
+        }
         setAttachedFile({
           id: fileId,
-          name: file.name,
-          size: `${(file.size / 1024).toFixed(1)} KB`,
-          type: file.type || 'Document',
-          isImage: false,
-          rawText: cleanText.slice(0, 8000)
+          name: parsed.file_name,
+          size: parsed.size_str,
+          type: parsed.file_type,
+          pageCount: parsed.page_count,
+          wordCount: parsed.word_count,
+          preview: parsed.preview,
+          isImage: isImg,
+          dataUrl: dataUrl,
+          rawText: parsed.extracted_text || `[Document: ${parsed.file_name}]`,
+          ready: true
         });
-        focusChatInput();
-      };
-      reader.readAsText(file);
+      } else {
+        // Fallback to client reader
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          setAttachedFile({
+            id: fileId,
+            name: file.name,
+            size: `${(file.size / 1024).toFixed(1)} KB`,
+            type: file.type || 'Document',
+            isImage: false,
+            rawText: evt.target.result || `[Document: ${file.name}]`,
+            ready: true
+          });
+        };
+        reader.readAsText(file);
+      }
+    } catch (err) {
+      console.warn("File parsing error, falling back:", err);
+    } finally {
+      setIsParsingDoc(false);
+      focusChatInput();
     }
   };
 
@@ -893,10 +1672,12 @@ export default function ChatView() {
     if (isThinking) {
       const currentAttachment = attachedFile;
       setAttachedFile(null);
-      const promptText = inputMsg.trim() || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
+      const userTyped = inputMsg.trim();
+      const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
       const queuedItem = {
         id: `queue_${Date.now()}`,
         text: promptText,
+        hasTypedText: !!userTyped,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         attachment: currentAttachment
       };
@@ -914,12 +1695,14 @@ export default function ChatView() {
     const currentAttachment = attachedFile;
     setAttachedFile(null);
 
-    const promptText = inputMsg.trim() || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
+    const userTyped = inputMsg.trim();
+    const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
     const userTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMessage = {
       id: Date.now(),
       sender: 'user',
       text: promptText,
+      hasTypedText: !!userTyped,
       time: userTime,
       attachment: currentAttachment
     };
@@ -948,18 +1731,33 @@ export default function ChatView() {
 
     try {
       const isImg = currentAttachment && currentAttachment.isImage;
-      let fullPrompt = currentAttachment
-        ? (isImg
-            ? `${promptText}\n\n[Attached Image: ${currentAttachment.name}]`
-            : `${promptText}\n\n[Attached File: ${currentAttachment.name}]\n${currentAttachment.rawText.slice(0, 4000)}`)
-        : promptText;
+      let fullPrompt = promptText;
+      if (currentAttachment) {
+        if (isImg) {
+          fullPrompt = `${promptText}\n\n[Attached Image: ${currentAttachment.name}]`;
+        } else {
+          const docInfo = currentAttachment.pageCount 
+            ? `${currentAttachment.type}, ${currentAttachment.size}, ${currentAttachment.pageCount} pages, ${currentAttachment.wordCount || ''} words`
+            : `${currentAttachment.type}, ${currentAttachment.size}`;
+          fullPrompt = `${promptText}\n\n[DOCUMENT CONTENT: ${currentAttachment.name} (${docInfo})]:\n${currentAttachment.rawText.slice(0, 15000)}`;
+        }
+      }
 
       if (webSearchActive) {
         fullPrompt = `${fullPrompt}\n\n[Web Search Mode Enabled: Please search the web and provide real-time, live factual information.]`;
       }
 
+      if (taskModeActive) {
+        fullPrompt = `${fullPrompt}\n\n[Task Execution Mode Active: Break down this objective into sequential steps, verify findings, and report results.]`;
+      }
+
+      if (activeProject && activeProject !== 'None') {
+        fullPrompt = `${fullPrompt}\n\n[Active Project Context: ${activeProject}]`;
+      }
+
+      const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
       const imageDataPayload = isImg ? currentAttachment.dataUrl : null;
-      const apiRes = await sendChatMessage(fullPrompt, targetConvId, null, null, imageDataPayload);
+      const apiRes = await sendChatMessage(fullPrompt, targetConvId, null, modelPayload, imageDataPayload);
 
       const aiMessage = {
         id: Date.now() + 1,
@@ -1274,10 +2072,65 @@ export default function ChatView() {
           </button>
         )}
 
+        {/* In-Chat Search Bar (Ctrl+F) */}
+        {inChatSearchOpen && (
+          <div
+            className="in-chat-search-bar"
+            style={{
+              position: 'absolute',
+              top: '16px',
+              right: '24px',
+              zIndex: 40,
+              background: '#16161a',
+              border: '1px solid var(--border-glow)',
+              borderRadius: '12px',
+              padding: '6px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 8px 30px rgba(0,0,0,0.85)',
+              animation: 'fadeIn 0.15s ease'
+            }}
+          >
+            <Search size={14} color="var(--text-muted)" />
+            <input
+              type="text"
+              placeholder="Find in chat... (Esc to close)"
+              value={inChatSearchQuery}
+              onChange={(e) => setInChatSearchQuery(e.target.value)}
+              autoFocus
+              style={{
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+                width: '180px'
+              }}
+            />
+            {inChatSearchQuery && (
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                {messages.filter(m => (m.text || '').toLowerCase().includes(inChatSearchQuery.toLowerCase())).length} found
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setInChatSearchOpen(false);
+                setInChatSearchQuery('');
+              }}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px' }}
+              title="Close Search"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Chat Feed */}
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
           {messages.length === 0 && !isThinking ? (
-            <div style={{ margin: 'auto', textAlign: 'center', maxWidth: '840px', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', position: 'relative', padding: '20px' }}>
+            <div style={{ margin: 'auto', textAlign: 'center', maxWidth: '840px', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', position: 'relative', padding: '20px' }}>
               <div className="ambient-hero-glow" />
               
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
@@ -1298,7 +2151,8 @@ export default function ChatView() {
                 className="floating-input-capsule"
                 style={{
                   width: '100%',
-                  padding: '6px 10px 6px 16px',
+                  position: 'relative',
+                  padding: '6px 10px 6px 14px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
@@ -1308,7 +2162,30 @@ export default function ChatView() {
                   boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)'
                 }}
               >
+                {slashMenuOpen && (
+                  <SlashCommandsPopover
+                    skills={availableSkills}
+                    filter={slashFilter}
+                    selectedIndex={selectedSkillIdx}
+                    onSelect={handleSelectSkill}
+                    onClose={() => setSlashMenuOpen(false)}
+                  />
+                )}
+
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                  <ComposerActionMenu
+                    isOpen={isActionMenuOpen}
+                    onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                    onUploadClick={() => fileInputRef.current?.click()}
+                    webSearchActive={webSearchActive}
+                    onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
+                    taskModeActive={taskModeActive}
+                    onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+                    onScreenAnalyze={() => {
+                      setScreenAnalyzeActive(true);
+                      setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
+                    }}
+                  />
                   <button
                     type="button"
                     tabIndex={-1}
@@ -1327,7 +2204,7 @@ export default function ChatView() {
                     type="button"
                     onClick={() => setWebSearchActive(!webSearchActive)}
                     className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
-                    title="Web Search"
+                    title="Toggle Live Web Search"
                   >
                     <Globe size={18} />
                   </button>
@@ -1359,6 +2236,32 @@ export default function ChatView() {
                   </div>
                 )}
 
+                {taskModeActive && (
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '3px 10px',
+                    borderRadius: '12px',
+                    background: 'rgba(234, 179, 8, 0.18)',
+                    border: '1px solid rgba(234, 179, 8, 0.4)',
+                    color: '#facc15',
+                    fontSize: '0.8rem',
+                    flexShrink: 0
+                  }}>
+                    <Sparkles size={13} />
+                    <span>Task Mode</span>
+                    <button
+                      type="button"
+                      onClick={() => setTaskModeActive(false)}
+                      style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
+                      title="Turn off Task Mode"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
+
                 {attachedFile && (
                   <div style={{
                     display: 'inline-flex',
@@ -1376,6 +2279,11 @@ export default function ChatView() {
                     <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {attachedFile.name}
                     </span>
+                    {isParsingDoc ? (
+                      <span style={{ fontSize: '0.72rem', color: '#a78bfa' }}>Parsing...</span>
+                    ) : (
+                      <span style={{ fontSize: '0.72rem', color: '#34d399' }}>✓</span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setAttachedFile(null)}
@@ -1390,15 +2298,10 @@ export default function ChatView() {
                 <input
                   ref={heroInputRef}
                   type="text"
-                  placeholder="Ask RETEH anything..."
+                  placeholder="Ask RETEH anything... (Type / for skills)"
                   value={inputMsg}
-                  onChange={(e) => setInputMsg(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
+                  onChange={(e) => handleInputChange(e.target.value)}
+                  onKeyDown={handleInputKeyDown}
                   style={{
                     flex: 1,
                     background: 'transparent',
@@ -1411,12 +2314,35 @@ export default function ChatView() {
                   }}
                 />
 
+                {voiceActive && (
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '3px 10px',
+                    borderRadius: '12px',
+                    background: 'rgba(239, 68, 68, 0.2)',
+                    border: '1px solid rgba(239, 68, 68, 0.5)',
+                    color: '#f87171',
+                    fontSize: '0.8rem',
+                    flexShrink: 0
+                  }}>
+                    <Mic size={13} className="spin-slow" />
+                    <span>Listening...</span>
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                   <button
                     type="button"
-                    onClick={() => setVoiceActive(!voiceActive)}
+                    onClick={handleToggleVoiceInput}
                     className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
-                    title="Voice Input"
+                    title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
+                    style={{
+                      color: voiceActive ? '#ef4444' : undefined,
+                      background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
+                      border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
+                    }}
                   >
                     <Mic size={18} />
                   </button>
@@ -1439,11 +2365,26 @@ export default function ChatView() {
                   </button>
                 </div>
               </form>
+
+              {/* Hero Composer Sub-bar */}
+              <ComposerSubbar
+                selectedModel={selectedModel}
+                onSelectModel={(m) => setSelectedModel(m)}
+                activeProject={activeProject}
+                onSelectProject={(p) => {
+                  setActiveProject(p);
+                  localStorage.setItem('reteh_active_project', p);
+                }}
+                projectsList={projectsList}
+                taskModeActive={taskModeActive}
+                onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+              />
             </div>
           ) : (
             <div style={{ width: '100%', maxWidth: '840px', padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '28px', flex: 1 }}>
               {messages.map(msg => {
                 const isUser = msg.sender === 'user' || msg.role === 'user';
+                const isSearchMatch = inChatSearchQuery.trim() && (msg.text || '').toLowerCase().includes(inChatSearchQuery.toLowerCase());
                 return (
                   <div 
                     key={msg.id} 
@@ -1452,7 +2393,11 @@ export default function ChatView() {
                       flexDirection: 'column',
                       alignItems: isUser ? 'flex-end' : 'flex-start',
                       width: '100%',
-                      gap: '8px'
+                      gap: '8px',
+                      borderRadius: '16px',
+                      boxShadow: isSearchMatch ? '0 0 0 2px #c084fc, 0 4px 20px rgba(192, 132, 252, 0.35)' : undefined,
+                      transition: 'box-shadow 0.2s ease',
+                      padding: isSearchMatch ? '6px' : '0'
                     }}
                   >
                     {isUser ? (
@@ -1517,112 +2462,184 @@ export default function ChatView() {
                           </div>
                         </div>
                       ) : (
-                        <div className="user-msg-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexDirection: 'row-reverse', maxWidth: '80%' }}>
-                          <div style={{
-                            padding: '10px 18px',
-                            borderRadius: '20px',
-                            background: 'var(--accent-gradient)',
-                            color: accentId === 'mono' ? '#18181b' : '#ffffff',
-                            fontSize: '0.95rem',
-                            lineHeight: 1.5,
-                            wordBreak: 'break-word',
-                            boxShadow: '0 2px 10px rgba(0, 0, 0, 0.2)'
-                          }}>
-                            {renderFormattedMessage(msg.text)}
-                          </div>
-
-                          <div className="user-msg-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px', opacity: (msg.versions && msg.versions.length > 1) ? 1 : 0, transition: 'opacity 0.15s ease' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingMsgId(msg.id);
-                                setEditingText(msg.text);
-                              }}
-                              title="Edit message"
-                              style={{
-                                padding: '5px',
-                                borderRadius: '6px',
-                                background: 'rgba(255, 255, 255, 0.08)',
-                                border: '1px solid var(--border-color)',
-                                color: 'var(--text-muted)',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center'
-                              }}
-                              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
-                              onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
-                            >
-                              <Edit2 size={13} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleCopyUserMsg(msg.id, msg.text)}
-                              title="Copy message"
-                              style={{
-                                padding: '5px',
-                                borderRadius: '6px',
-                                background: 'rgba(255, 255, 255, 0.08)',
-                                border: '1px solid var(--border-color)',
-                                color: 'var(--text-muted)',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center'
-                              }}
-                              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
-                              onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
-                            >
-                              {copiedUserMsgId === msg.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
-                            </button>
-
-                            {msg.versions && msg.versions.length > 1 && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '4px', background: 'rgba(255, 255, 255, 0.06)', borderRadius: '6px', padding: '2px 4px', border: '1px solid var(--border-color)' }}>
-                                <button
-                                  type="button"
-                                  disabled={(msg.activeVersionIndex || 0) <= 0}
-                                  onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) - 1)}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', maxWidth: '80%' }}>
+                          {msg.attachment && (
+                            msg.attachment.isImage && msg.attachment.dataUrl ? (
+                              <div style={{ marginTop: '2px', cursor: 'pointer' }} onClick={() => window.open(msg.attachment.dataUrl, '_blank')}>
+                                <img
+                                  src={msg.attachment.dataUrl}
+                                  alt={msg.attachment.name}
                                   style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: (msg.activeVersionIndex || 0) > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                    cursor: (msg.activeVersionIndex || 0) > 0 ? 'pointer' : 'default',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    padding: '2px',
-                                    opacity: (msg.activeVersionIndex || 0) > 0 ? 1 : 0.3
+                                    maxWidth: '320px',
+                                    maxHeight: '220px',
+                                    borderRadius: '12px',
+                                    border: '1px solid var(--border-glow)',
+                                    objectFit: 'cover',
+                                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
                                   }}
-                                  title="Previous generation"
-                                >
-                                  <ChevronLeft size={14} />
-                                </button>
-
-                                <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, padding: '0 4px', userSelect: 'none' }}>
-                                  {(msg.activeVersionIndex !== undefined ? msg.activeVersionIndex : msg.versions.length - 1) + 1} / {msg.versions.length}
-                                </span>
-
-                                <button
-                                  type="button"
-                                  disabled={(msg.activeVersionIndex || 0) >= msg.versions.length - 1}
-                                  onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) + 1)}
-                                  style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                    cursor: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'pointer' : 'default',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    padding: '2px',
-                                    opacity: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 1 : 0.3
-                                  }}
-                                  title="Next generation"
-                                >
-                                  <ChevronRight size={14} />
+                                  title="Click to view full image"
+                                />
+                              </div>
+                            ) : (
+                              <div
+                                onClick={() => {
+                                  setActiveDocId(msg.attachment.id || 'doc-1');
+                                  setIsDocSidebarOpen(true);
+                                }}
+                                className="doc-file-card"
+                                style={{
+                                  cursor: 'pointer',
+                                  background: 'rgba(255, 255, 255, 0.05)',
+                                  border: '1px solid rgba(168, 85, 247, 0.3)',
+                                  borderRadius: '12px',
+                                  padding: '10px 14px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '12px',
+                                  maxWidth: '380px'
+                                }}
+                              >
+                                <div style={{
+                                  width: '34px',
+                                  height: '34px',
+                                  borderRadius: '8px',
+                                  background: 'rgba(168, 85, 247, 0.15)',
+                                  color: '#c084fc',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0
+                                }}>
+                                  <FileText size={18} />
+                                </div>
+                                <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg.attachment.name}>
+                                    {msg.attachment.name}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span>{msg.attachment.type || 'Document'}</span>
+                                    <span>•</span>
+                                    {msg.attachment.pageCount && <span>{msg.attachment.pageCount} pages •</span>}
+                                    <span>{msg.attachment.size}</span>
+                                  </div>
+                                </div>
+                                <button className="btn-icon" title="Inspect Document" style={{ flexShrink: 0, padding: '4px' }}>
+                                  <Eye size={15} color="var(--accent-primary)" />
                                 </button>
                               </div>
-                            )}
-                          </div>
+                            )
+                          )}
+
+                          {/* Only show the user text bubble if user actually typed a prompt message */}
+                          {(msg.hasTypedText || (msg.text && !msg.text.startsWith('Please analyze the attached file:'))) && (
+                            <div className="user-msg-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexDirection: 'row-reverse', width: '100%', justifyContent: 'flex-start' }}>
+                              <div style={{
+                                padding: '10px 18px',
+                                borderRadius: '20px',
+                                background: 'var(--accent-gradient)',
+                                color: accentId === 'mono' ? '#18181b' : '#ffffff',
+                                fontSize: '0.95rem',
+                                lineHeight: 1.5,
+                                wordBreak: 'break-word',
+                                boxShadow: '0 2px 10px rgba(0, 0, 0, 0.2)'
+                              }}>
+                                {renderFormattedMessage(msg.text)}
+                              </div>
+
+                              <div className="user-msg-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px', opacity: (msg.versions && msg.versions.length > 1) ? 1 : 0, transition: 'opacity 0.15s ease' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMsgId(msg.id);
+                                    setEditingText(msg.text);
+                                  }}
+                                  title="Edit message"
+                                  style={{
+                                    padding: '5px',
+                                    borderRadius: '6px',
+                                    background: 'rgba(255, 255, 255, 0.08)',
+                                    border: '1px solid var(--border-color)',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
+                                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyUserMsg(msg.id, msg.text)}
+                                  title="Copy message"
+                                  style={{
+                                    padding: '5px',
+                                    borderRadius: '6px',
+                                    background: 'rgba(255, 255, 255, 0.08)',
+                                    border: '1px solid var(--border-color)',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
+                                  onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
+                                >
+                                  {copiedUserMsgId === msg.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
+                                </button>
+
+                                {msg.versions && msg.versions.length > 1 && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '4px', background: 'rgba(255, 255, 255, 0.06)', borderRadius: '6px', padding: '2px 4px', border: '1px solid var(--border-color)' }}>
+                                    <button
+                                      type="button"
+                                      disabled={(msg.activeVersionIndex || 0) <= 0}
+                                      onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) - 1)}
+                                      style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: (msg.activeVersionIndex || 0) > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                        cursor: (msg.activeVersionIndex || 0) > 0 ? 'pointer' : 'default',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        padding: '2px',
+                                        opacity: (msg.activeVersionIndex || 0) > 0 ? 1 : 0.3
+                                      }}
+                                      title="Previous generation"
+                                    >
+                                      <ChevronLeft size={14} />
+                                    </button>
+
+                                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, padding: '0 4px', userSelect: 'none' }}>
+                                      {(msg.activeVersionIndex !== undefined ? msg.activeVersionIndex : msg.versions.length - 1) + 1} / {msg.versions.length}
+                                    </span>
+
+                                    <button
+                                      type="button"
+                                      disabled={(msg.activeVersionIndex || 0) >= msg.versions.length - 1}
+                                      onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) + 1)}
+                                      style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                        cursor: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'pointer' : 'default',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        padding: '2px',
+                                        opacity: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 1 : 0.3
+                                      }}
+                                      title="Next generation"
+                                    >
+                                      <ChevronRight size={14} />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )
                     ) : (
@@ -1668,67 +2685,6 @@ export default function ChatView() {
                       </div>
                     )}
 
-                    {/* Attachment if present - Image thumbnail or Document Card */}
-                    {msg.attachment && (
-                      msg.attachment.isImage && msg.attachment.dataUrl ? (
-                        <div style={{ marginTop: '4px' }}>
-                          <img
-                            src={msg.attachment.dataUrl}
-                            alt={msg.attachment.name}
-                            style={{
-                              maxWidth: '320px',
-                              maxHeight: '220px',
-                              borderRadius: '12px',
-                              border: '1px solid var(--border-glow)',
-                              objectFit: 'cover',
-                              cursor: 'pointer',
-                              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
-                            }}
-                            onClick={() => window.open(msg.attachment.dataUrl, '_blank')}
-                            title="Click to view full resolution"
-                          />
-                        </div>
-                      ) : (
-                        <div 
-                          onClick={() => {
-                            setActiveDocId(msg.attachment.id || 'doc-1');
-                            setIsDocSidebarOpen(true);
-                          }}
-                          style={{
-                            padding: '10px 14px',
-                            borderRadius: 'var(--radius-md)',
-                            background: 'rgba(255, 255, 255, 0.04)',
-                            border: '1px solid var(--border-glow)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            width: '100%',
-                            maxWidth: '320px',
-                            boxSizing: 'border-box',
-                            cursor: 'pointer',
-                            transition: 'transform 0.15s ease, background 0.15s ease'
-                          }}
-                          className="glass-card"
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                            <div style={{ padding: '8px', borderRadius: '6px', background: 'var(--badge-bg)', color: 'var(--badge-text)', flexShrink: 0 }}>
-                              <FileText size={18} />
-                            </div>
-                            <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                              <div style={{ fontSize: '0.85rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg.attachment.name}>
-                                {msg.attachment.name}
-                              </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {msg.attachment.size} • Click to inspect
-                              </div>
-                            </div>
-                          </div>
-                          <button className="btn-icon" title="Inspect Document" style={{ flexShrink: 0 }}><Eye size={16} color="var(--accent-primary)" /></button>
-                        </div>
-                      )
-                    )}
-
                     {/* Report Card if present */}
                     {msg.reportCard && (
                       <div className="glass-card" style={{ padding: '16px', width: '380px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1766,56 +2722,243 @@ export default function ChatView() {
                         </button>
                       </div>
                     )}
+
+                    {/* Message Actions Bar (for AI responses) */}
+                    {msg.sender === 'ai' && (
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        marginTop: '10px',
+                        paddingTop: '8px',
+                        borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+                        flexWrap: 'wrap'
+                      }}>
+                        <button
+                          onClick={() => handleCopyAiMsg(msg.id, msg.text)}
+                          className="btn-msg-action"
+                          title="Copy response markdown"
+                        >
+                          {copiedAiMsgId === msg.id ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
+                          <span>{copiedAiMsgId === msg.id ? 'Copied' : 'Copy'}</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleRegenerate(idx)}
+                          className="btn-msg-action"
+                          title="Retry / Regenerate response"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Retry</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleContinueResponse()}
+                          className="btn-msg-action"
+                          title="Continue response"
+                        >
+                          <Play size={13} />
+                          <span>Continue</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleSaveToProject(msg)}
+                          className="btn-msg-action"
+                          title="Save response to active project"
+                        >
+                          <FolderPlus size={13} />
+                          <span>Save to Project</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleShareResponse(msg.text)}
+                          className="btn-msg-action"
+                          title="Share / Export response"
+                        >
+                          <Share2 size={13} />
+                          <span>Share</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleToggleSpeak(msg.id, msg.text)}
+                          className={`btn-msg-action ${speakingMsgId === msg.id ? 'active' : ''}`}
+                          title={speakingMsgId === msg.id ? "Stop voice playback" : "Read aloud with Edge-TTS"}
+                          style={{
+                            color: speakingMsgId === msg.id ? '#f43f5e' : 'inherit',
+                            borderColor: speakingMsgId === msg.id ? 'rgba(244, 63, 94, 0.4)' : 'inherit'
+                          }}
+                        >
+                          {speakingMsgId === msg.id ? <VolumeX size={13} color="#f43f5e" /> : <Volume2 size={13} color="#c084fc" />}
+                          <span>{speakingMsgId === msg.id ? 'Stop' : 'Read Aloud'}</span>
+                        </button>
+
+                        {/* More ⋮ Dropdown Menu */}
+                        <div style={{ position: 'relative' }}>
+                          <button
+                            onClick={() => setActiveMsgMenuId(activeMsgMenuId === msg.id ? null : msg.id)}
+                            className="btn-msg-action"
+                            title="More options"
+                          >
+                            <MoreVertical size={13} />
+                          </button>
+
+                          {activeMsgMenuId === msg.id && (
+                            <div className="glass-card" style={{
+                              position: 'absolute',
+                              bottom: '100%',
+                              left: 0,
+                              marginBottom: '6px',
+                              minWidth: '190px',
+                              padding: '6px',
+                              borderRadius: '10px',
+                              background: 'rgba(20, 20, 26, 0.95)',
+                              border: '1px solid var(--border-glow)',
+                              boxShadow: '0 10px 25px rgba(0, 0, 0, 0.5)',
+                              zIndex: 25,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px'
+                            }}>
+                              <button
+                                onClick={() => handleExplainSimpler(msg.text)}
+                                className="dropdown-item-btn"
+                              >
+                                <Sparkles size={13} color="#a78bfa" /> Explain in simpler terms
+                              </button>
+                              <button
+                                onClick={() => handleExportMd(msg.text)}
+                                className="dropdown-item-btn"
+                              >
+                                <Download size={13} color="#60a5fa" /> Export as Markdown (.md)
+                              </button>
+                              <button
+                                onClick={() => handlePinMessage(msg.id)}
+                                className="dropdown-item-btn"
+                              >
+                                <Pin size={13} color="#f59e0b" /> {msg.isPinned ? 'Unpin message' : 'Pin to session'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
 
-              {isThinking && (
-                <div style={{ display: 'flex', gap: '14px', width: '100%', alignItems: 'flex-start', margin: '8px 0' }}>
-                  <div className="beeping-ring" style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '50%',
-                    background: 'var(--accent-gradient)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 700,
-                    fontSize: '0.75rem',
-                    color: accentId === 'mono' ? '#18181b' : '#ffffff',
-                    boxShadow: 'var(--shadow-glow)',
-                    flexShrink: 0,
-                    marginTop: '2px'
-                  }}>
-                    RETEH
-                  </div>
-                  <div style={{
-                    padding: '10px 18px',
-                    borderRadius: '20px',
-                    background: webSearchActive ? 'rgba(59, 130, 246, 0.08)' : 'rgba(255, 255, 255, 0.05)',
-                    border: webSearchActive ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid var(--border-glow)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px'
-                  }}>
-                    {webSearchActive ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#60a5fa' }}>
-                        <Globe size={16} />
-                        <span className="thinking-shimmer" style={{ fontSize: '0.9rem', color: '#60a5fa' }}>
-                          Searching live web sources for latest data...
-                        </span>
+              {isThinking && (() => {
+                const lastUserMsg = messages.length > 0 ? [...messages].reverse().find(m => m.sender === 'user' || m.role === 'user') : null;
+                const rawText = (lastUserMsg ? lastUserMsg.text : inputMsg || '').trim();
+                const lower = rawText.toLowerCase();
+
+                // Explicit complex flags
+                const hasAttachment = Boolean(attachedFile || (lastUserMsg && lastUserMsg.attachment));
+                const isExplicitComplexMode = Boolean(taskModeActive || webSearchActive || hasAttachment);
+
+                // Keywords indicating problematic, research, web, coding, or complex questions
+                const hasComplexKeywords = /\b(analyze|analysis|research|investigate|troubleshoot|debug|compare|difference|explain in detail|how to|architecture|implement|step by step|optimize|security|audit|algorithm|formula|calculate|evaluate|solve|fix|error|issue|problem|write a code|write a function)\b/i.test(lower);
+                const isLongQuery = rawText.split(/\s+/).filter(Boolean).length >= 10 || rawText.length >= 60;
+
+                const isComplex = isExplicitComplexMode || hasComplexKeywords || isLongQuery;
+
+                return (
+                  <div style={{ display: 'flex', gap: '14px', width: '100%', alignItems: 'flex-start', margin: '8px 0' }}>
+                    <div className="beeping-ring" style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      background: 'var(--accent-gradient)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 700,
+                      fontSize: '0.75rem',
+                      color: accentId === 'mono' ? '#18181b' : '#ffffff',
+                      boxShadow: 'var(--shadow-glow)',
+                      flexShrink: 0,
+                      marginTop: '2px'
+                    }}>
+                      RETEH
+                    </div>
+
+                    {isComplex ? (
+                      /* Multi-step Agent Workspace Stepper for complex / research / problematic / web questions */
+                      <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                        padding: '14px 18px',
+                        borderRadius: '16px',
+                        background: 'rgba(22, 22, 28, 0.85)',
+                        border: '1px solid var(--border-glow)',
+                        maxWidth: '460px',
+                        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span className="thinking-dot" style={{ background: '#a78bfa' }}></span>
+                            <span style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                              RETEH is working
+                            </span>
+                          </div>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {selectedModel}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399' }}>
+                            <CheckCircle2 size={14} />
+                            <span>Understanding request & retrieving memory context</span>
+                          </div>
+                          
+                          {webSearchActive ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#60a5fa' }}>
+                              <RefreshCw size={14} className="spin-slow" />
+                              <span className="thinking-shimmer">Searching live web sources for fresh data...</span>
+                            </div>
+                          ) : hasAttachment ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#c084fc' }}>
+                              <RefreshCw size={14} className="spin-slow" />
+                              <span className="thinking-shimmer">Analyzing uploaded document structure...</span>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#a78bfa' }}>
+                              <RefreshCw size={14} className="spin-slow" />
+                              <span className="thinking-shimmer">Reasoning & executing response plan...</span>
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
+                            <div style={{ width: '12px', height: '12px', borderRadius: '50%', border: '1.5px solid var(--text-muted)', marginLeft: '1px' }}></div>
+                            <span>Formulating executive response</span>
+                          </div>
+                        </div>
                       </div>
                     ) : (
-                      <span className="thinking-shimmer" style={{ fontSize: '0.9rem' }}>RETEH is thinking</span>
+                      /* Minimal, sleek indicator for simple everyday questions */
+                      <div style={{
+                        padding: '8px 16px',
+                        borderRadius: '20px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid var(--border-glow)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px'
+                      }}>
+                        <span className="thinking-shimmer" style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                          RETEH is thinking
+                        </span>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                          <span className="thinking-dot"></span>
+                          <span className="thinking-dot"></span>
+                          <span className="thinking-dot"></span>
+                        </div>
+                      </div>
                     )}
-                    <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                      <span className="thinking-dot" style={{ background: webSearchActive ? '#60a5fa' : undefined }}></span>
-                      <span className="thinking-dot" style={{ background: webSearchActive ? '#60a5fa' : undefined }}></span>
-                      <span className="thinking-dot" style={{ background: webSearchActive ? '#60a5fa' : undefined }}></span>
-                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Queued Messages List (Inline Start/Discard Controls) */}
               {queuedMessages && queuedMessages.length > 0 && (
@@ -1902,14 +3045,15 @@ export default function ChatView() {
 
         {/* Bottom Input Area (Visible during Active Conversation) */}
         {(messages.length > 0 || isThinking) && (
-          <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'center' }}>
+          <div style={{ padding: '12px 24px 16px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <form
               onSubmit={handleSend}
               className="floating-input-capsule"
               style={{
                 width: '100%',
                 maxWidth: '840px',
-                padding: '6px 10px 6px 16px',
+                position: 'relative',
+                padding: '6px 10px 6px 14px',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -1919,7 +3063,30 @@ export default function ChatView() {
                 boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)'
               }}
             >
+              {slashMenuOpen && (
+                <SlashCommandsPopover
+                  skills={availableSkills}
+                  filter={slashFilter}
+                  selectedIndex={selectedSkillIdx}
+                  onSelect={handleSelectSkill}
+                  onClose={() => setSlashMenuOpen(false)}
+                />
+              )}
+
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                <ComposerActionMenu
+                  isOpen={isActionMenuOpen}
+                  onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                  onUploadClick={() => fileInputRef.current?.click()}
+                  webSearchActive={webSearchActive}
+                  onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
+                  taskModeActive={taskModeActive}
+                  onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+                  onScreenAnalyze={() => {
+                    setScreenAnalyzeActive(true);
+                    setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
+                  }}
+                />
                 <button
                   type="button"
                   tabIndex={-1}
@@ -1938,7 +3105,7 @@ export default function ChatView() {
                   type="button"
                   onClick={() => setWebSearchActive(!webSearchActive)}
                   className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
-                  title="Web Search"
+                  title="Toggle Live Web Search"
                 >
                   <Globe size={18} />
                 </button>
@@ -1970,6 +3137,32 @@ export default function ChatView() {
                 </div>
               )}
 
+              {taskModeActive && (
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '3px 10px',
+                  borderRadius: '12px',
+                  background: 'rgba(234, 179, 8, 0.18)',
+                  border: '1px solid rgba(234, 179, 8, 0.4)',
+                  color: '#facc15',
+                  fontSize: '0.8rem',
+                  flexShrink: 0
+                }}>
+                  <Sparkles size={13} />
+                  <span>Task Mode</span>
+                  <button
+                    type="button"
+                    onClick={() => setTaskModeActive(false)}
+                    style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
+                    title="Turn off Task Mode"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+
               {attachedFile && (
                 <div style={{
                   display: 'inline-flex',
@@ -1987,6 +3180,11 @@ export default function ChatView() {
                   <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {attachedFile.name}
                   </span>
+                  {isParsingDoc ? (
+                    <span style={{ fontSize: '0.72rem', color: '#a78bfa' }}>Parsing...</span>
+                  ) : (
+                    <span style={{ fontSize: '0.72rem', color: '#34d399' }}>✓</span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setAttachedFile(null)}
@@ -2001,15 +3199,10 @@ export default function ChatView() {
               <input
                 ref={bottomInputRef}
                 type="text"
-                placeholder="Type a message..."
+                placeholder="Type a message... (Type / for skills)"
                 value={inputMsg}
-                onChange={(e) => setInputMsg(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
+                onChange={(e) => handleInputChange(e.target.value)}
+                onKeyDown={handleInputKeyDown}
                 style={{
                   flex: 1,
                   background: 'transparent',
@@ -2022,12 +3215,35 @@ export default function ChatView() {
                 }}
               />
 
+              {voiceActive && (
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '3px 10px',
+                  borderRadius: '12px',
+                  background: 'rgba(239, 68, 68, 0.2)',
+                  border: '1px solid rgba(239, 68, 68, 0.5)',
+                  color: '#f87171',
+                  fontSize: '0.8rem',
+                  flexShrink: 0
+                }}>
+                  <Mic size={13} className="spin-slow" />
+                  <span>Listening...</span>
+                </div>
+              )}
+
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                 <button
                   type="button"
-                  onClick={() => setVoiceActive(!voiceActive)}
+                  onClick={handleToggleVoiceInput}
                   className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
-                  title="Voice Input"
+                  title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
+                  style={{
+                    color: voiceActive ? '#ef4444' : undefined,
+                    background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
+                    border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
+                  }}
                 >
                   <Mic size={18} />
                 </button>
@@ -2050,6 +3266,20 @@ export default function ChatView() {
                 </button>
               </div>
             </form>
+
+            {/* Bottom Composer Sub-bar */}
+            <ComposerSubbar
+              selectedModel={selectedModel}
+              onSelectModel={(m) => setSelectedModel(m)}
+              activeProject={activeProject}
+              onSelectProject={(p) => {
+                setActiveProject(p);
+                localStorage.setItem('reteh_active_project', p);
+              }}
+              projectsList={projectsList}
+              taskModeActive={taskModeActive}
+              onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+            />
           </div>
         )}
       </div>

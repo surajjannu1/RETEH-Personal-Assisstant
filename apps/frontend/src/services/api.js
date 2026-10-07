@@ -75,6 +75,31 @@ export async function deleteConversation(sessionId) {
   });
 }
 
+export async function fetchSkills() {
+  return fetchApi('/skills');
+}
+
+
+export async function uploadAndParseDocument(file) {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/chat/parse-document', {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.warn('[API] Parse document failed:', err);
+    return null;
+  }
+}
+
+export async function fetchProjects() {
+  return fetchApi('/projects');
+}
+
 // System API
 export async function fetchSystemStatus() {
   return fetchApi('/system/status');
@@ -136,6 +161,11 @@ export async function runWorkflow(workflowId) {
   });
 }
 
+export async function deleteWorkflow(workflowId) {
+  return fetchApi(`/workflows/${workflowId}`, {
+    method: 'DELETE',
+  });
+
 // Projects API
 export async function fetchProjects(owner = null, member = null) {
   const params = new URLSearchParams();
@@ -147,8 +177,47 @@ export async function fetchProjects(owner = null, member = null) {
 
 export async function getProject(projectId) {
   return fetchApi(`/projects/${projectId}`);
+
 }
 
+// Voice Engine API
+export async function fetchVoices() {
+  return fetchApi('/voice/voices');
+}
+
+export async function generateSpeechUrl(text, voice = 'en-US-ChristopherNeural') {
+  try {
+    const res = await fetch('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice }),
+    });
+    if (!res.ok) throw new Error('Speech synthesis error');
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  } catch (err) {
+    console.warn('[API] Voice synthesis failed:', err);
+    return null;
+  }
+}
+
+export async function uploadVoiceAudio(audioBlob) {
+  try {
+    const formData = new FormData();
+    formData.append('file', audioBlob, 'voice_input.wav');
+    const res = await fetch('/api/voice/transcribe', {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) throw new Error('Transcription error');
+    return await res.json();
+  } catch (err) {
+    console.warn('[API] Voice transcription failed:', err);
+    return null;
+  }
+}
+
+// Projects API
 export async function createProject(project) {
   return fetchApi('/projects', {
     method: 'POST',
@@ -272,6 +341,13 @@ export async function fetchIntegrations() {
 export async function toggleIntegration(integrationId) {
   return fetchApi(`/integrations/${integrationId}/toggle`, {
     method: 'POST',
+  });
+}
+
+export async function sendBroadcastAlert(message) {
+  return fetchApi('/integrations/broadcast', {
+    method: 'POST',
+    body: JSON.stringify({ message }),
   });
 }
 

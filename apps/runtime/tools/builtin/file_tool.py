@@ -51,3 +51,13 @@ class FileTools:
     @staticmethod
     def write_file(file_path: str, content: str = "") -> ToolResult:
         return FileTools.create_file(file_path, content)
+
+    @staticmethod
+    def patch_file(
+        file_path: str,
+        patch: str = None,
+        old_str: str = None,
+        new_str: str = None
+    ) -> ToolResult:
+        from apps.runtime.tools.builtin.patch_tool import PatchTool
+        return PatchTool.patch_file(file_path, patch=patch, old_str=old_str, new_str=new_str)

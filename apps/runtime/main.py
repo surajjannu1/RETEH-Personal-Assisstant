@@ -1,3 +1,6 @@
+import dotenv
+dotenv.load_dotenv(override=True)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from apps.runtime.config import settings
@@ -19,6 +22,30 @@ app.add_middleware(
 
 from apps.runtime.api.router import api_router
 app.include_router(api_router)
+
+@app.on_event("startup")
+async def startup_event():
+    import logging
+    log = logging.getLogger("Main")
+    try:
+        from apps.runtime.workflows.engine import workflow_engine
+        workflow_engine.start()
+    except Exception as e:
+        log.warning(f"Could not start workflow scheduler: {e}")
+
+    try:
+        from apps.runtime.notifications.channels.manager import channel_manager
+        await channel_manager.start_all()
+    except Exception as e:
+        log.warning(f"Could not start messaging channels: {e}")
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    try:
+        from apps.runtime.notifications.channels.manager import channel_manager
+        await channel_manager.stop_all()
+    except Exception:
+        pass
 
 @app.get("/")
 async def root():
