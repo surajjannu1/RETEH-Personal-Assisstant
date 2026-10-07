@@ -96,9 +96,6 @@ export async function uploadAndParseDocument(file) {
   }
 }
 
-export async function fetchProjects() {
-  return fetchApi('/projects');
-}
 
 // System API
 export async function fetchSystemStatus() {
@@ -165,6 +162,7 @@ export async function deleteWorkflow(workflowId) {
   return fetchApi(`/workflows/${workflowId}`, {
     method: 'DELETE',
   });
+}
 
 // Projects API
 export async function fetchProjects(owner = null, member = null) {
@@ -177,7 +175,6 @@ export async function fetchProjects(owner = null, member = null) {
 
 export async function getProject(projectId) {
   return fetchApi(`/projects/${projectId}`);
-
 }
 
 // Voice Engine API
