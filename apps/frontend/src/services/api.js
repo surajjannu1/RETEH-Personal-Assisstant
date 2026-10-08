@@ -348,6 +348,43 @@ export async function sendBroadcastAlert(message) {
   });
 }
 
+// GitHub Integration API
+export async function fetchGithubStatus() {
+  return fetchApi('/integrations/github/status');
+}
+
+export async function connectGithub(token = null, useCli = false) {
+  return fetchApi('/integrations/github/connect', {
+    method: 'POST',
+    body: JSON.stringify({ token, use_cli: useCli }),
+  });
+}
+
+export async function disconnectGithub() {
+  return fetchApi('/integrations/github/disconnect', {
+    method: 'POST',
+  });
+}
+
+export async function fetchGithubRepos(limit = 30) {
+  return fetchApi(`/integrations/github/repos?limit=${limit}`);
+}
+
+export async function fetchGithubIssues(repo, state = 'open') {
+  return fetchApi(`/integrations/github/issues?repo=${encodeURIComponent(repo)}&state=${state}`);
+}
+
+export async function createGithubIssue(repo, title, body = '') {
+  return fetchApi('/integrations/github/issues', {
+    method: 'POST',
+    body: JSON.stringify({ repo, title, body }),
+  });
+}
+
+export async function fetchGithubPulls(repo, state = 'open') {
+  return fetchApi(`/integrations/github/pulls?repo=${encodeURIComponent(repo)}&state=${state}`);
+}
+
 // Settings API
 export async function fetchSettings() {
   return fetchApi('/settings');

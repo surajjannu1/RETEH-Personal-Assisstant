@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from './components/common/Sidebar';
-import Header from './components/common/Header';
 import FooterStatus from './components/common/FooterStatus';
 import CommandPaletteModal from './components/common/CommandPaletteModal';
 import NewWorkflowModal from './components/common/NewWorkflowModal';
+import { Menu } from 'lucide-react';
 import { ThemeProvider } from './context/ThemeContext';
 import { createWorkflow } from './services/api';
 
@@ -141,12 +141,25 @@ export default function App() {
 
         {/* Main App Content Layout */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
-          <Header
-            activeTab={activeTab}
-            subTab={subTab}
-            onOpenCommandPalette={() => setIsCommandOpen(true)}
-            onToggleMobileSidebar={() => setIsMobileSidebarOpen(prev => !prev)}
-          />
+          {/* Mobile hamburger button (hidden on desktop) */}
+          <button 
+            onClick={() => setIsMobileSidebarOpen(prev => !prev)}
+            className="show-on-mobile btn-icon"
+            style={{
+              position: 'absolute',
+              top: '12px',
+              left: '12px',
+              zIndex: 30,
+              background: 'rgba(13, 15, 26, 0.85)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              padding: '6px',
+              backdropFilter: 'blur(10px)'
+            }}
+            title="Toggle Navigation"
+          >
+            <Menu size={18} color="var(--text-primary)" />
+          </button>
 
           {/* View Renderer Body */}
           <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>

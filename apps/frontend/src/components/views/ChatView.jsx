@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl } from '../../services/api';
+import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl, fetchGithubStatus } from '../../services/api';
 import { 
   Search, 
   Plus, 
@@ -48,15 +48,19 @@ import {
   Bot,
   Zap,
   Volume2,
-  VolumeX
+  VolumeX,
+  GitBranch,
+  GitPullRequest,
+  GitFork
 } from 'lucide-react';
 
 function parseInlineMarkdown(text) {
   if (!text) return text;
-  const regex = /(\*\*.*?\*\*|`.*?`)/g;
+  const regex = /(\*\*.*?\*\*|`.*?`|\[.*?\]\(.*?\)|(?<!\*)\*[^*\n]+?\*(?!\*))/g;
   const tokens = text.split(regex);
 
   return tokens.map((token, i) => {
+    if (!token) return null;
     if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
       return <strong key={i} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{token.slice(2, -2)}</strong>;
     }
@@ -75,6 +79,29 @@ function parseInlineMarkdown(text) {
           {token.slice(1, -1)}
         </code>
       );
+    }
+    const linkMatch = token.match(/^\[(.*?)\]\((.*?)\)$/);
+    if (linkMatch) {
+      return (
+        <a
+          key={i}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            color: 'var(--accent-primary)',
+            fontWeight: 600,
+            textDecoration: 'none'
+          }}
+          onMouseEnter={(e) => e.currentTarget.style.textDecoration = 'underline'}
+          onMouseLeave={(e) => e.currentTarget.style.textDecoration = 'none'}
+        >
+          {linkMatch[1]}
+        </a>
+      );
+    }
+    if (token.startsWith('*') && token.endsWith('*') && token.length >= 2) {
+      return <em key={i} style={{ fontStyle: 'italic', color: 'var(--text-secondary)' }}>{token.slice(1, -1)}</em>;
     }
     return token;
   });
@@ -525,7 +552,9 @@ function ComposerActionMenu({
   onToggleWebSearch,
   taskModeActive,
   onToggleTaskMode,
-  onScreenAnalyze
+  onScreenAnalyze,
+  onTriggerGithubPrompt,
+  githubStatus
 }) {
   return (
     <div style={{ position: 'relative' }}>
@@ -632,6 +661,49 @@ function ComposerActionMenu({
             <Monitor size={14} color="#34d399" />
             <span>Screen Analyze</span>
           </button>
+
+          <div style={{ height: '1px', background: 'rgba(255, 255, 255, 0.08)', margin: '4px 0' }} />
+
+          <button
+            type="button"
+            onClick={() => {
+              onTriggerGithubPrompt && onTriggerGithubPrompt('/github repos');
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <GitBranch size={14} color="#4ade80" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+              <span>GitHub Repositories</span>
+              {githubStatus?.user?.login && (
+                <span style={{ fontSize: '0.7rem', color: '#4ade80' }}>@{githubStatus.user.login}</span>
+              )}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onTriggerGithubPrompt && onTriggerGithubPrompt('/github issues');
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <GitFork size={14} color="#fbbf24" />
+            <span>GitHub Open Issues</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onTriggerGithubPrompt && onTriggerGithubPrompt('/github prs');
+              onToggle();
+            }}
+            className="dropdown-item-btn"
+          >
+            <GitPullRequest size={14} color="#60a5fa" />
+            <span>GitHub Pull Requests</span>
+          </button>
         </div>
       )}
     </div>
@@ -645,10 +717,13 @@ function ComposerSubbar({
   onSelectProject,
   projectsList,
   taskModeActive,
-  onToggleTaskMode
+  onToggleTaskMode,
+  onTriggerGithubPrompt,
+  githubStatus
 }) {
   const [modelOpen, setModelOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
+  const [githubOpen, setGithubOpen] = useState(false);
 
   return (
     <div
@@ -670,6 +745,7 @@ function ComposerSubbar({
           onClick={(e) => {
             e.stopPropagation();
             setProjectOpen(false);
+            setGithubOpen(false);
             setModelOpen(!modelOpen);
           }}
           className="subbar-pill"
@@ -739,6 +815,7 @@ function ComposerSubbar({
           onClick={(e) => {
             e.stopPropagation();
             setModelOpen(false);
+            setGithubOpen(false);
             setProjectOpen(!projectOpen);
           }}
           className="subbar-pill"
@@ -805,6 +882,118 @@ function ComposerSubbar({
                 {p.name}
               </button>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* GitHub Integration Pill */}
+      <div style={{ position: 'relative' }}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setModelOpen(false);
+            setProjectOpen(false);
+            setGithubOpen(!githubOpen);
+          }}
+          className="subbar-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: githubStatus?.connected ? 'rgba(34, 197, 94, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+            border: githubStatus?.connected ? '1px solid rgba(34, 197, 94, 0.35)' : '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: '9999px',
+            padding: '4px 12px',
+            fontSize: '0.78rem',
+            color: githubStatus?.connected ? '#4ade80' : 'var(--text-secondary)',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease'
+          }}
+          title={githubStatus?.connected ? `Connected as @${githubStatus?.user?.login}` : "GitHub Integration"}
+        >
+          <GitBranch size={13} color={githubStatus?.connected ? "#4ade80" : "var(--text-muted)"} />
+          <span>{githubStatus?.connected ? `@${githubStatus?.user?.login}` : 'GitHub'}</span>
+          <ChevronDown size={12} />
+        </button>
+
+        {githubOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: '34px',
+              left: 0,
+              background: '#16161a',
+              border: '1px solid var(--border-glow)',
+              borderRadius: '10px',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.85)',
+              padding: '6px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              minWidth: '220px',
+              zIndex: 1000
+            }}
+          >
+            <div style={{ padding: '6px 8px', fontSize: '0.74rem', color: '#a1a1aa', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+              {githubStatus?.connected ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4ade80' }} />
+                  <span>@{githubStatus?.user?.login} (Connected)</span>
+                </div>
+              ) : (
+                <span>GitHub: Not Connected</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onTriggerGithubPrompt && onTriggerGithubPrompt('/github repos');
+                setGithubOpen(false);
+              }}
+              className="dropdown-item-btn"
+            >
+              <GitBranch size={13} color="#4ade80" />
+              <span>List My Repositories</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onTriggerGithubPrompt && onTriggerGithubPrompt('/github status');
+                setGithubOpen(false);
+              }}
+              className="dropdown-item-btn"
+            >
+              <Bot size={13} color="#c084fc" />
+              <span>View Account Status</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onTriggerGithubPrompt && onTriggerGithubPrompt('/github issues');
+                setGithubOpen(false);
+              }}
+              className="dropdown-item-btn"
+            >
+              <GitFork size={13} color="#fbbf24" />
+              <span>Check Issues</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onTriggerGithubPrompt && onTriggerGithubPrompt('/github prs');
+                setGithubOpen(false);
+              }}
+              className="dropdown-item-btn"
+            >
+              <GitPullRequest size={13} color="#60a5fa" />
+              <span>Check Pull Requests</span>
+            </button>
           </div>
         )}
       </div>
@@ -1030,6 +1219,22 @@ export default function ChatView() {
   });
   const [isDocSidebarOpen, setIsDocSidebarOpen] = useState(false);
 
+  // GitHub Integration State
+  const [githubStatus, setGithubStatus] = useState(null);
+
+  useEffect(() => {
+    fetchGithubStatus().then(res => {
+      if (res) setGithubStatus(res);
+    }).catch(() => {});
+  }, []);
+
+  const handleTriggerGithubPrompt = (promptText) => {
+    setInputMsg(promptText);
+    setTimeout(() => {
+      handleSend();
+    }, 50);
+  };
+
   // Slash Commands & Operational Skills
   const [availableSkills, setAvailableSkills] = useState([]);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
@@ -1038,10 +1243,24 @@ export default function ChatView() {
 
   useEffect(() => {
     fetchSkills().then(res => {
-      if (res && Array.isArray(res.skills)) {
-        setAvailableSkills(res.skills);
+      let skills = (res && Array.isArray(res.skills)) ? [...res.skills] : [];
+      if (!skills.some(s => s.name === 'github')) {
+        skills.unshift({
+          name: 'github',
+          description: 'GitHub operations: /github repos, /github status, /github issues, /github prs',
+          tags: ['git', 'code', 'repos', 'pulls', 'issues'],
+          is_builtin: true
+        });
       }
-    }).catch(() => {});
+      setAvailableSkills(skills);
+    }).catch(() => {
+      setAvailableSkills([{
+        name: 'github',
+        description: 'GitHub operations: /github repos, /github status, /github issues, /github prs',
+        tags: ['git', 'code', 'repos', 'pulls', 'issues'],
+        is_builtin: true
+      }]);
+    });
   }, []);
 
   // Voice Synthesis & Recognition State
@@ -2185,6 +2404,8 @@ export default function ChatView() {
                       setScreenAnalyzeActive(true);
                       setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
                     }}
+                    onTriggerGithubPrompt={handleTriggerGithubPrompt}
+                    githubStatus={githubStatus}
                   />
                   <button
                     type="button"
@@ -2207,6 +2428,15 @@ export default function ChatView() {
                     title="Toggle Live Web Search"
                   >
                     <Globe size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerGithubPrompt('/github repos')}
+                    className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
+                    title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
+                    style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
+                  >
+                    <GitBranch size={18} />
                   </button>
                 </div>
 
@@ -2378,6 +2608,8 @@ export default function ChatView() {
                 projectsList={projectsList}
                 taskModeActive={taskModeActive}
                 onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+                onTriggerGithubPrompt={handleTriggerGithubPrompt}
+                githubStatus={githubStatus}
               />
             </div>
           ) : (
@@ -3086,6 +3318,8 @@ export default function ChatView() {
                     setScreenAnalyzeActive(true);
                     setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
                   }}
+                  onTriggerGithubPrompt={handleTriggerGithubPrompt}
+                  githubStatus={githubStatus}
                 />
                 <button
                   type="button"
@@ -3108,6 +3342,15 @@ export default function ChatView() {
                   title="Toggle Live Web Search"
                 >
                   <Globe size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTriggerGithubPrompt('/github repos')}
+                  className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
+                  title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
+                  style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
+                >
+                  <GitBranch size={18} />
                 </button>
               </div>
 
@@ -3279,6 +3522,8 @@ export default function ChatView() {
               projectsList={projectsList}
               taskModeActive={taskModeActive}
               onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+              onTriggerGithubPrompt={handleTriggerGithubPrompt}
+              githubStatus={githubStatus}
             />
           </div>
         )}

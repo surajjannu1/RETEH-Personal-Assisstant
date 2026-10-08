@@ -16,9 +16,23 @@ import {
   Radio,
   CheckCircle,
   XCircle,
-  AlertCircle
+  AlertCircle,
+  ExternalLink,
+  GitBranch,
+  Star,
+  RefreshCw,
+  Lock,
+  Globe
 } from 'lucide-react';
-import { fetchIntegrations, toggleIntegration, sendBroadcastAlert } from '../../../services/api';
+import { 
+  fetchIntegrations, 
+  toggleIntegration, 
+  sendBroadcastAlert,
+  fetchGithubStatus,
+  connectGithub,
+  disconnectGithub,
+  fetchGithubRepos
+} from '../../../services/api';
 
 // Brand SVG Logos
 const DriveIcon = () => (
@@ -124,6 +138,72 @@ export default function ControlIntegrations() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState(null);
 
+  // GitHub Integration State
+  const [githubStatus, setGithubStatus] = useState(null);
+  const [isGithubModalOpen, setIsGithubModalOpen] = useState(false);
+  const [githubTokenInput, setGithubTokenInput] = useState('');
+  const [isConnectingGithub, setIsConnectingGithub] = useState(false);
+  const [githubError, setGithubError] = useState(null);
+  const [githubRepos, setGithubRepos] = useState([]);
+  const [isLoadingRepos, setIsLoadingRepos] = useState(false);
+
+  useEffect(() => {
+    loadGithubStatus();
+  }, []);
+
+  const loadGithubStatus = async () => {
+    try {
+      const res = await fetchGithubStatus();
+      setGithubStatus(res);
+      if (res && res.connected) {
+        loadGithubRepos();
+      }
+    } catch (err) {
+      console.warn('Failed to load GitHub status:', err);
+    }
+  };
+
+  const loadGithubRepos = async () => {
+    setIsLoadingRepos(true);
+    try {
+      const repos = await fetchGithubRepos(20);
+      setGithubRepos(repos || []);
+    } catch (err) {
+      console.warn('Failed to load GitHub repos:', err);
+    } finally {
+      setIsLoadingRepos(false);
+    }
+  };
+
+  const handleConnectGithub = async (useCli = false) => {
+    setIsConnectingGithub(true);
+    setGithubError(null);
+    try {
+      const res = await connectGithub(githubTokenInput || null, useCli);
+      if (res && res.status === 'connected') {
+        await loadGithubStatus();
+        setGithubTokenInput('');
+      }
+    } catch (err) {
+      setGithubError(err.message || 'Failed to connect to GitHub');
+    } finally {
+      setIsConnectingGithub(false);
+    }
+  };
+
+  const handleDisconnectGithub = async () => {
+    setIsConnectingGithub(true);
+    try {
+      await disconnectGithub();
+      setGithubStatus({ connected: false, user: null, cli_available: githubStatus?.cli_available });
+      setGithubRepos([]);
+    } catch (err) {
+      console.warn('Failed to disconnect GitHub:', err);
+    } finally {
+      setIsConnectingGithub(false);
+    }
+  };
+
   const stats = [
     { label: 'Connected Integrations', val: '12', sub: 'Omni-channel active' },
     { label: 'Active Connections', val: '28', sub: 'All channels operational' },
@@ -132,12 +212,24 @@ export default function ControlIntegrations() {
     { label: 'Avg Response Time', val: '210ms', sub: '-10% vs yesterday' },
   ];
 
+  const isGithubConnected = Boolean(githubStatus?.connected);
+
   const integrations = [
     { id: 'tg', name: 'Telegram Bot Gateway', desc: 'Real-time inbound command listener & broadcasts.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Polling Active', usage: '64', sparkColor: 'var(--accent-primary)', icon: TelegramIcon },
     { id: 'dc', name: 'Discord Webhook Alert', desc: 'Broadcast operational notifications & alert webhooks.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Webhook Ready', usage: '48', sparkColor: 'var(--accent-indigo)', icon: DiscordIcon },
     { id: 1, name: 'Google Drive', desc: 'Store and access files seamlessly.', cat: 'Storage', status: 'Connected', lastSynced: '2m ago', usage: '342', sparkColor: 'var(--accent-emerald)', icon: DriveIcon },
     { id: 2, name: 'Slack', desc: 'Communicate and get updates.', cat: 'Communication', status: 'Connected', lastSynced: '5m ago', usage: '198', sparkColor: 'var(--accent-indigo)', icon: SlackIcon },
-    { id: 3, name: 'GitHub', desc: 'Sync repositories and code.', cat: 'Developer Tools', status: 'Connected', lastSynced: '12m ago', usage: '256', sparkColor: 'var(--accent-emerald)', icon: GithubIcon },
+    { 
+      id: 3, 
+      name: 'GitHub', 
+      desc: isGithubConnected ? `Connected as @${githubStatus?.user?.login} (${githubStatus?.user?.name || ''})` : 'Sync repositories, issues, and code.', 
+      cat: 'Developer Tools', 
+      status: isGithubConnected ? 'Connected' : 'Disconnected', 
+      lastSynced: isGithubConnected ? 'Active' : '—', 
+      usage: isGithubConnected ? `${githubStatus?.user?.public_repos || 0}` : '0', 
+      sparkColor: 'var(--accent-emerald)', 
+      icon: GithubIcon 
+    },
     { id: 4, name: 'Notion', desc: 'Sync notes and documentation.', cat: 'Productivity', status: 'Connected', lastSynced: '18m ago', usage: '112', sparkColor: 'var(--accent-purple)', icon: NotionIcon },
     { id: 5, name: 'Google Calendar', desc: 'Manage events and schedules.', cat: 'Productivity', status: 'Connected', lastSynced: '20m ago', usage: '89', sparkColor: 'var(--accent-purple)', icon: GCalIcon },
     { id: 6, name: 'Zapier', desc: 'Automate workflows and tasks.', cat: 'Automation', status: 'Connected', lastSynced: '25m ago', usage: '143', sparkColor: 'var(--accent-indigo)', icon: ZapierIcon },
@@ -365,7 +457,25 @@ export default function ControlIntegrations() {
                       {/* Actions */}
                       <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                          {isConnected ? (
+                          {item.id === 3 ? (
+                            isConnected ? (
+                              <button 
+                                className="btn" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px', borderColor: 'var(--border-color)' }}
+                                onClick={() => setIsGithubModalOpen(true)}
+                              >
+                                <Settings size={13} /> Manage
+                              </button>
+                            ) : (
+                              <button 
+                                className="btn btn-primary" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem' }}
+                                onClick={() => setIsGithubModalOpen(true)}
+                              >
+                                Connect
+                              </button>
+                            )
+                          ) : isConnected ? (
                             <button className="btn-icon" title="Settings">
                               <Settings size={15} />
                             </button>
@@ -741,6 +851,343 @@ export default function ControlIntegrations() {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* GitHub Integration Modal */}
+      {isGithubModalOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(6px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '640px',
+            maxHeight: '90vh',
+            overflowY: 'auto',
+            padding: '28px',
+            borderRadius: '16px',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '20px',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)'
+          }}>
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <GithubIcon />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>GitHub Integration</h3>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+                    Sync repositories, query pull requests, and enable autonomous codebase awareness.
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsGithubModalOpen(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  fontSize: '1.3rem',
+                  cursor: 'pointer',
+                  padding: '4px'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Error Alert */}
+            {githubError && (
+              <div style={{
+                padding: '12px',
+                borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid #ef4444',
+                color: '#ef4444',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}>
+                <XCircle size={16} />
+                <span>{githubError}</span>
+              </div>
+            )}
+
+            {isGithubConnected ? (
+              /* CONNECTED VIEW */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* User Card */}
+                <div style={{
+                  padding: '16px',
+                  borderRadius: '12px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid var(--border-color)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    {githubStatus?.user?.avatar_url ? (
+                      <img 
+                        src={githubStatus.user.avatar_url} 
+                        alt={githubStatus.user.login} 
+                        style={{ width: '48px', height: '48px', borderRadius: '50%', border: '2px solid var(--accent-emerald)' }}
+                      />
+                    ) : (
+                      <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'var(--badge-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <GithubIcon />
+                      </div>
+                    )}
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
+                          {githubStatus?.user?.name || githubStatus?.user?.login}
+                        </h4>
+                        <span className="badge" style={{ background: 'rgba(34, 197, 94, 0.15)', color: 'var(--accent-emerald)', fontSize: '0.7rem' }}>
+                          • Connected
+                        </span>
+                      </div>
+                      <a 
+                        href={githubStatus?.user?.html_url || `https://github.com/${githubStatus?.user?.login}`} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}
+                      >
+                        @{githubStatus?.user?.login} <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '12px', textAlign: 'right' }}>
+                    <div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>{githubStatus?.user?.public_repos || 0}</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Public Repos</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>{githubStatus?.user?.followers || 0}</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Followers</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Repositories Explorer Header */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h4 style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <GitBranch size={16} color="var(--accent-primary)" /> Repositories ({githubRepos.length})
+                  </h4>
+                  <button 
+                    onClick={loadGithubRepos}
+                    disabled={isLoadingRepos}
+                    className="btn"
+                    style={{ fontSize: '0.75rem', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <RefreshCw size={12} className={isLoadingRepos ? 'spinning' : ''} /> Refresh
+                  </button>
+                </div>
+
+                {/* Repositories List */}
+                <div style={{
+                  maxHeight: '260px',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  paddingRight: '4px'
+                }}>
+                  {isLoadingRepos && githubRepos.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                      Fetching repositories...
+                    </div>
+                  ) : githubRepos.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                      No repositories found.
+                    </div>
+                  ) : (
+                    githubRepos.map(repo => (
+                      <div key={repo.id} style={{
+                        padding: '12px',
+                        borderRadius: '8px',
+                        background: 'rgba(255, 255, 255, 0.02)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <a 
+                              href={repo.html_url} 
+                              target="_blank" 
+                              rel="noreferrer" 
+                              style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)', textDecoration: 'none' }}
+                            >
+                              {repo.name}
+                            </a>
+                            <span className="badge" style={{ fontSize: '0.65rem', padding: '2px 6px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                              {repo.private ? <Lock size={10} /> : <Globe size={10} />}
+                              {repo.private ? 'Private' : 'Public'}
+                            </span>
+                            {repo.language && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                • {repo.language}
+                              </span>
+                            )}
+                          </div>
+                          {repo.description && (
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {repo.description}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '12px' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                            <Star size={12} color="#f59e0b" /> {repo.stargazers_count}
+                          </span>
+                          <a 
+                            href={repo.html_url} 
+                            target="_blank" 
+                            rel="noreferrer"
+                            className="btn-icon" 
+                            style={{ padding: '6px' }}
+                            title="Open on GitHub"
+                          >
+                            <ExternalLink size={13} />
+                          </a>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Footer Controls */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-color)' }}>
+                  <button 
+                    onClick={handleDisconnectGithub}
+                    disabled={isConnectingGithub}
+                    className="btn"
+                    style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)', fontSize: '0.8rem' }}
+                  >
+                    Disconnect GitHub
+                  </button>
+                  <button 
+                    onClick={() => setIsGithubModalOpen(false)}
+                    className="btn btn-primary"
+                    style={{ fontSize: '0.8rem', padding: '6px 18px' }}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* DISCONNECTED / CONNECT FORM VIEW */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Option 1: Auto-detect from GitHub CLI */}
+                {githubStatus?.cli_available && (
+                  <div style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    background: 'rgba(124, 58, 237, 0.08)',
+                    border: '1px solid var(--accent-purple)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent-emerald)' }}></span>
+                      <strong style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                        Local GitHub CLI Detected (Recommended)
+                      </strong>
+                    </div>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                      An active login session was found on your machine via <code>gh auth token</code>. You can connect instantly with 1-click.
+                    </p>
+                    <button 
+                      onClick={() => handleConnectGithub(true)}
+                      disabled={isConnectingGithub}
+                      className="btn btn-primary"
+                      style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}
+                    >
+                      {isConnectingGithub ? 'Connecting...' : '⚡ Auto-Connect via GitHub CLI'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Option 2: Enter Personal Access Token */}
+                <div style={{
+                  padding: '16px',
+                  borderRadius: '12px',
+                  background: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid var(--border-color)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px'
+                }}>
+                  <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Personal Access Token (Classic or Fine-Grained)
+                  </label>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                    Generate a token in GitHub Settings &gt; Developer settings &gt; Personal access tokens with <code>repo</code> and <code>read:user</code> scopes.
+                  </p>
+                  <input 
+                    type="password"
+                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                    value={githubTokenInput}
+                    onChange={(e) => setGithubTokenInput(e.target.value)}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      background: 'rgba(0, 0, 0, 0.3)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.85rem',
+                      outline: 'none',
+                      fontFamily: 'monospace'
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                    <button 
+                      type="button" 
+                      className="btn" 
+                      onClick={() => setIsGithubModalOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button 
+                      type="button" 
+                      className="btn btn-primary"
+                      disabled={isConnectingGithub || !githubTokenInput.trim()}
+                      onClick={() => handleConnectGithub(false)}
+                    >
+                      {isConnectingGithub ? 'Verifying...' : 'Connect Token'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

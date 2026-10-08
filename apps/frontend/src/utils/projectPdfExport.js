@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 
+// PDF Export Generator for Project Reports
 /**
  * Sanitizes any raw string into clean, printable Latin-1/ASCII characters.
  * Completely removes emojis, Dingbats, and unrenderable unicode characters
