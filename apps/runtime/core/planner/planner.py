@@ -89,6 +89,14 @@ class Planner:
         ]):
             return RequestIntent.ACTION_REQUIRED
 
+        # 8. GitHub & Repository Integration Actions
+        if any(k in msg_lower for k in [
+            "github", "my repo", "my repos", "my repositories", "check repo", "list repo",
+            "git repo", "git issue", "github issue", "pull request", "pull requests", "github pr",
+            "open an issue", "create an issue", "create issue", "check issues", "check my repo"
+        ]):
+            return RequestIntent.ACTION_REQUIRED
+
         # General Conversational Queries
         return RequestIntent.INFORMATIONAL
 
@@ -116,6 +124,19 @@ class Planner:
                 steps.append(TaskStep(
                     step_id=1,
                     description=f"Autonomous skill or protocol action for: {message}",
+                    target_agent="agent_loop",
+                    permission_required=False
+                ))
+
+            # B. GitHub & Repository Actions -> Direct to AgentLoop
+            elif any(k in msg_lower for k in [
+                "github", "my repo", "my repos", "my repositories", "check repo", "list repo",
+                "git repo", "git issue", "github issue", "pull request", "pull requests", "github pr",
+                "open an issue", "create an issue", "create issue", "check issues", "check my repo"
+            ]):
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Autonomous GitHub action for: {message}",
                     target_agent="agent_loop",
                     permission_required=False
                 ))

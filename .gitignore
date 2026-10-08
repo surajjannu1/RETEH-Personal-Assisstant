@@ -37,3 +37,8 @@ gemini.md
 node_modules/
 dist/
 .next/
+
+# Secrets & local auth configs
+workspace/github_auth.json
+*.db-shm
+*.db-wal

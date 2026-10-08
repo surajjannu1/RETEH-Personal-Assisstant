@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from typing import Dict, Any
 from apps.runtime.notifications.channels.manager import channel_manager
+from apps.runtime.extensions.github.client import github_client
 
 router = APIRouter(prefix="/api/integrations", tags=["Integrations"])
 
@@ -17,9 +18,18 @@ INTEGRATIONS_DB = [
 
 @router.get("")
 async def get_integrations():
-    # Sync live channels state
+    # Sync live channels and GitHub state
+    gh_status = await github_client.get_status()
     for item in INTEGRATIONS_DB:
-        if item["id"] == "int-6":
+        if item["id"] == "int-3":
+            item["status"] = "Connected" if gh_status.get("connected") else "Disconnected"
+            if gh_status.get("connected") and gh_status.get("user"):
+                item["account"] = f"@{gh_status['user'].get('login')}"
+                item["lastSync"] = "Active"
+            else:
+                item["account"] = "Not connected"
+                item["lastSync"] = "-"
+        elif item["id"] == "int-6":
             item["status"] = "Connected" if channel_manager.channels["telegram"].enabled else "Disconnected"
         elif item["id"] == "int-7":
             item["status"] = "Connected" if channel_manager.channels["discord"].enabled else "Disconnected"

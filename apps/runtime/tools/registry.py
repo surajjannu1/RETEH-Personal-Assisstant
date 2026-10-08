@@ -285,6 +285,66 @@ class ToolRegistry:
             }
         )
 
+        # GitHub Integration Tools
+        from apps.runtime.tools.builtin.github_tool import GitHubTools
+        self.register_tool(
+            name="github.status",
+            func=GitHubTools.get_status,
+            description="Check GitHub connection status and retrieve authenticated user profile",
+            parameters={"type": "object", "properties": {}}
+        )
+        self.register_tool(
+            name="github.list_repos",
+            func=GitHubTools.list_repositories,
+            description="List repositories belonging to or collaborated on by the authenticated GitHub user",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "description": "Maximum number of repositories to return (default 20)"}
+                }
+            }
+        )
+        self.register_tool(
+            name="github.list_issues",
+            func=GitHubTools.list_issues,
+            description="List open or closed issues for a specific repository (e.g. 'owner/repo')",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "repo": {"type": "string", "description": "Repository in format 'owner/repo'"},
+                    "state": {"type": "string", "description": "'open', 'closed', or 'all' (default 'open')"}
+                },
+                "required": ["repo"]
+            }
+        )
+        self.register_tool(
+            name="github.create_issue",
+            func=GitHubTools.create_issue,
+            description="Create a new issue on a GitHub repository",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "repo": {"type": "string", "description": "Repository in format 'owner/repo'"},
+                    "title": {"type": "string", "description": "Issue title"},
+                    "body": {"type": "string", "description": "Optional markdown issue body description"}
+                },
+                "required": ["repo", "title"]
+            }
+        )
+        self.register_tool(
+            name="github.list_pull_requests",
+            func=GitHubTools.list_pull_requests,
+            description="List pull requests for a repository (e.g. 'owner/repo')",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "repo": {"type": "string", "description": "Repository in format 'owner/repo'"},
+                    "state": {"type": "string", "description": "'open', 'closed', or 'all' (default 'open')"}
+                },
+                "required": ["repo"]
+            }
+        )
+
     def register_tool(
         self,
         name: str,
@@ -374,12 +434,35 @@ class ToolRegistry:
             "mcp_connect": "mcp.connect_server",
             "connect_mcp": "mcp.connect_server",
             "mcp_disconnect": "mcp.disconnect_server",
-            "disconnect_mcp": "mcp.disconnect_server"
+            "disconnect_mcp": "mcp.disconnect_server",
+            "github_status": "github.status",
+            "github_repos": "github.list_repos",
+            "list_repos": "github.list_repos",
+            "list_repositories": "github.list_repos",
+            "github_issues": "github.list_issues",
+            "list_issues": "github.list_issues",
+            "create_issue": "github.create_issue",
+            "github_pulls": "github.list_pull_requests",
+            "github_prs": "github.list_pull_requests",
+            "list_prs": "github.list_pull_requests"
         }
         if lower in aliases:
             return aliases[lower]
 
-        # 2. File tool dispatch based on arguments
+        # 2. File and GitHub tool dispatch based on arguments
+        if lower in ["github", "git"]:
+            if any(k in args for k in ["list_repos", "repos", "repositories"]):
+                return "github.list_repos"
+            if any(k in args for k in ["create_issue", "new_issue"]):
+                return "github.create_issue"
+            if any(k in args for k in ["list_issues", "issues"]):
+                return "github.list_issues"
+            if any(k in args for k in ["list_pull_requests", "pulls", "prs", "pull_requests"]):
+                return "github.list_pull_requests"
+            if "status" in args:
+                return "github.status"
+            return "github.list_repos"
+
         if lower in ["file", "files"]:
             if "content" in args:
                 return "file.write"

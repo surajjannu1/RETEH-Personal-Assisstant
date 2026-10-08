@@ -158,6 +158,28 @@ class Orchestrator:
         image_data: str | None = None
     ) -> AgentLoopResult:
         """Executes autonomous multi-turn agent loop for complex goals and tasks"""
+        # Attach live GitHub context if goal relates to GitHub
+        if any(k in goal.lower() for k in ["github", "my repo", "my repos", "my repositories", "check repo", "list repo", "repos on github", "pull request", "git issue", "github issue"]):
+            try:
+                from apps.runtime.extensions.github.client import github_client
+                gh_status = await github_client.get_status()
+                if gh_status.get("connected"):
+                    repos = await github_client.list_repositories(limit=25)
+                    repo_lines = [
+                        f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
+                        for r in repos
+                    ]
+                    user_login = (gh_status.get("user") or {}).get("login", "user")
+                    user_name = (gh_status.get("user") or {}).get("name", "")
+                    goal = (
+                        f"{goal}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
+                        f"Connected Account: @{user_login} ({user_name})\n"
+                        f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
+                        f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
+                    )
+            except Exception:
+                pass
+
         history = await self.ctx_manager.assemble_context_async(session_id, new_user_message=goal)
         if history and history[-1].get("content") == goal:
             history.pop()
@@ -220,6 +242,78 @@ class Orchestrator:
                         model="skills_registry",
                         metrics=UsageMetrics(latency_ms=10.0),
                         raw_response={"skills": available}
+                    )
+
+                # GitHub Slash Command: /github or /git
+                if cmd in ["github", "git"]:
+                    from apps.runtime.extensions.github.client import github_client
+                    status = await github_client.get_status()
+                    subcmd = arg_text.lower().strip()
+
+                    if not status.get("connected"):
+                        gh_resp = (
+                            "### ❌ GitHub Integration Disconnected\n\n"
+                            "Your GitHub account is not currently connected.\n"
+                            "Connect via **Control Center ➔ Integrations ➔ GitHub** or authenticate using `gh auth login` in your terminal."
+                        )
+                    elif not subcmd or subcmd in ["repos", "repositories", "list"]:
+                        repos = await github_client.list_repositories(limit=25)
+                        lines = [f"### 📦 GitHub Repositories for `@{status.get('user', {}).get('login', 'user')}`:\n"]
+                        for r in repos:
+                            vis = "🔒 Private" if r.get("private") else "🌐 Public"
+                            lang = f" • `{r['language']}`" if r.get('language') else ""
+                            stars = f" • ⭐ {r['stargazers_count']}" if r.get('stargazers_count') else ""
+                            lines.append(f"• **{r['name']}** — {vis}{lang}{stars}")
+                        gh_resp = "\n".join(lines)
+                    elif subcmd in ["status", "whoami", "user", "profile"]:
+                        u = status.get("user") or {}
+                        gh_resp = (
+                            f"### 👤 Connected GitHub Account\n\n"
+                            f"• **User:** **{u.get('name') or u.get('login')}** (`@{u.get('login')}`)\n"
+                            f"• **Public Repositories:** {u.get('public_repos', 0)}\n"
+                            f"• **Followers:** {u.get('followers', 0)}\n"
+                            f"• **Method:** {'GitHub CLI (`gh`)' if status.get('cli_available') else 'Personal Access Token'}\n"
+                            f"• **Status:** ✅ Connected & Verified"
+                        )
+                    elif subcmd.startswith("issues"):
+                        subparts = subcmd.split(maxsplit=1)
+                        target_repo = subparts[1].strip() if len(subparts) > 1 else "surajjannu1/RETEH-Personal-Assisstant"
+                        issues = await github_client.list_issues(target_repo)
+                        if not issues:
+                            gh_resp = f"### 🟢 GitHub Issues for `{target_repo}`\n\nNo open issues found."
+                        else:
+                            lines = [f"### ⚠️ GitHub Issues for `{target_repo}`:\n"]
+                            for iss in issues[:15]:
+                                lines.append(f"• **#{iss.get('number')}** {iss.get('title')} — by @{iss.get('user', {}).get('login', 'user')}")
+                            gh_resp = "\n".join(lines)
+                    elif subcmd.startswith("prs") or subcmd.startswith("pulls"):
+                        subparts = subcmd.split(maxsplit=1)
+                        target_repo = subparts[1].strip() if len(subparts) > 1 else "surajjannu1/RETEH-Personal-Assisstant"
+                        pulls = await github_client.list_pull_requests(target_repo)
+                        if not pulls:
+                            gh_resp = f"### 🔀 GitHub Pull Requests for `{target_repo}`\n\nNo open pull requests found."
+                        else:
+                            lines = [f"### 🔀 GitHub Pull Requests for `{target_repo}`:\n"]
+                            for pr in pulls[:15]:
+                                lines.append(f"• **#{pr.get('number')}** {pr.get('title')} — *{pr.get('state')}* by @{pr.get('user', {}).get('login', 'user')}")
+                            gh_resp = "\n".join(lines)
+                    else:
+                        gh_resp = (
+                            f"### 🐙 GitHub Command Usage\n\n"
+                            f"- `/github` or `/github repos`: List your repositories\n"
+                            f"- `/github status`: View connected account profile\n"
+                            f"- `/github issues [owner/repo]`: List open issues\n"
+                            f"- `/github prs [owner/repo]`: List open pull requests"
+                        )
+
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=gh_resp)
+                    return ModelResponse(
+                        content=gh_resp,
+                        provider="system",
+                        model="github_integration",
+                        metrics=UsageMetrics(latency_ms=15.0),
+                        raw_response={"status": status}
                     )
 
                 # Match against registered skills
@@ -377,6 +471,27 @@ class Orchestrator:
                 augmented_message = f"{message}\n\n{img_meta}"
             else:
                 augmented_message = message
+
+            if any(k in msg_lower for k in ["github", "my repo", "my repos", "my repositories", "check repo", "list repo", "repos on github", "pull request", "git issue", "github issue"]):
+                try:
+                    from apps.runtime.extensions.github.client import github_client
+                    gh_status = await github_client.get_status()
+                    if gh_status.get("connected"):
+                        repos = await github_client.list_repositories(limit=25)
+                        repo_lines = [
+                            f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
+                            for r in repos
+                        ]
+                        user_login = (gh_status.get("user") or {}).get("login", "user")
+                        user_name = (gh_status.get("user") or {}).get("name", "")
+                        augmented_message = (
+                            f"{augmented_message}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
+                            f"Connected Account: @{user_login} ({user_name})\n"
+                            f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
+                            f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
+                        )
+                except Exception:
+                    pass
 
             messages = await self.ctx_manager.assemble_context_async(session_id, new_user_message=augmented_message)
 
