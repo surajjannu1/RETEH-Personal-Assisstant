@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Terminal, Cpu, Database, Puzzle, Link as LinkIcon, ShieldCheck, Activity, Trash2, HardDrive, Download, RefreshCw, ArrowRight } from 'lucide-react';
+import { Terminal, Cpu, Database, Boxes, Link as LinkIcon, ShieldCheck, Activity, Trash2, HardDrive, Download, RefreshCw, ArrowRight } from 'lucide-react';
 import { fetchSystemStatus } from '../../../services/api';
 
 export default function ControlOverview({ onSelectSubTab }) {
@@ -25,7 +25,7 @@ export default function ControlOverview({ onSelectSubTab }) {
     { id: 'runtime', title: 'Runtime', desc: 'Manage execution environments and sandboxes.', icon: Terminal },
     { id: 'models', title: 'Models', desc: 'View, update and configure AI models.', icon: Cpu },
     { id: 'memory', title: 'Memory', desc: 'Manage memories and knowledge bases.', icon: Database },
-    { id: 'plugins', title: 'Plugins', desc: 'Enable, disable and manage plugins.', icon: Puzzle },
+    { id: 'inventory', title: 'Inventory', desc: 'Manage plugins and agent skills.', icon: Boxes },
     { id: 'integrations', title: 'Integrations', desc: 'Connect and manage external services.', icon: LinkIcon },
   ];
 

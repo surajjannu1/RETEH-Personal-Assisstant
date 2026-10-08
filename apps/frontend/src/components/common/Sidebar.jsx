@@ -38,7 +38,7 @@ export default function Sidebar({
     { id: 'runtime', label: 'Runtime' },
     { id: 'models', label: 'Models' },
     { id: 'memory', label: 'Memory' },
-    { id: 'plugins', label: 'Plugins' },
+    { id: 'inventory', label: 'Inventory' },
     { id: 'integrations', label: 'Integrations' },
   ];
 

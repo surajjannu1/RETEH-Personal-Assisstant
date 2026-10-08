@@ -3,7 +3,7 @@ import ControlOverview from './control/ControlOverview';
 import ControlRuntime from './control/ControlRuntime';
 import ControlModels from './control/ControlModels';
 import ControlMemory from './control/ControlMemory';
-import ControlPlugins from './control/ControlPlugins';
+import ControlInventory from './control/ControlInventory';
 import ControlIntegrations from './control/ControlIntegrations';
 
 export default function ControlCenterView({ subTab, setSubTab }) {
@@ -17,8 +17,10 @@ export default function ControlCenterView({ subTab, setSubTab }) {
         return <ControlModels />;
       case 'memory':
         return <ControlMemory />;
+      case 'inventory':
+        return <ControlInventory />;
       case 'plugins':
-        return <ControlPlugins />;
+        return <ControlInventory initialTab="plugins" />;
       case 'integrations':
         return <ControlIntegrations />;
       default:

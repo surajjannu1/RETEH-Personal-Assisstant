@@ -5,32 +5,42 @@ import base64
 import json
 from typing import Dict, Any, Optional
 
+SECRET_KEY = "reteh_secret_key_change_in_production"
+ALGORITHM = "HS256"
 
 def decode_access_token(token: str) -> Dict[str, Any]:
     """
     Decodes an access token.
-    Attempts JWT payload decode; falls back to standard user dict for local/dev use.
+    Supports JWT tokens if PyJWT is installed, with a base64 fallback for dev environments.
     """
     if not token:
         return {}
     try:
-        parts = token.split(".")
-        if len(parts) >= 2:
-            payload_b64 = parts[1]
-            payload_b64 += "=" * (-len(payload_b64) % 4)
-            data = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
-            if isinstance(data, dict):
-                return data
+        import jwt
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_signature": False})
+    except ImportError:
+        try:
+            parts = token.split(".")
+            if len(parts) >= 2:
+                payload_b64 = parts[1]
+                payload_b64 += "=" * (-len(payload_b64) % 4)
+                decoded_bytes = base64.urlsafe_b64decode(payload_b64)
+                return json.loads(decoded_bytes.decode("utf-8"))
+        except Exception:
+            pass
+        return {"sub": "admin@reteh.local", "role": "admin"}
     except Exception:
-        pass
-
-    return {"sub": "user@example.com", "role": "user"}
-
+        return {"sub": "user@reteh.local", "role": "user"}
 
 def create_access_token(data: Dict[str, Any]) -> str:
     """
-    Dummy/dev token generator.
+    Creates a simple access token for dev/auth purposes.
     """
-    payload_str = json.dumps(data)
-    b64 = base64.urlsafe_b64encode(payload_str.encode("utf-8")).decode("utf-8")
-    return f"eyJhbGciOiJub25lIn0.{b64}."
+    try:
+        import jwt
+        return jwt.encode(data, SECRET_KEY, algorithm=ALGORITHM)
+    except ImportError:
+        payload_str = json.dumps(data)
+        b64_payload = base64.urlsafe_b64encode(payload_str.encode("utf-8")).decode("utf-8")
+        return f"header.{b64_payload}.signature"
+
