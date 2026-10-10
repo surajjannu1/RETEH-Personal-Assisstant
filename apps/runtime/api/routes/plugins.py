@@ -30,3 +30,13 @@ async def toggle_plugin(plugin_id: str):
         raise HTTPException(status_code=404, detail="Plugin not found")
     p["status"] = "Disabled" if p["status"] == "Enabled" else "Enabled"
     return {"status": "success", "plugin": p}
+
+@router.delete("/{plugin_id}")
+async def delete_plugin(plugin_id: str):
+    global PLUGINS_DB
+    p = next((item for item in PLUGINS_DB if item["id"] == plugin_id), None)
+    if not p:
+        raise HTTPException(status_code=404, detail="Plugin not found")
+    PLUGINS_DB = [item for item in PLUGINS_DB if item["id"] != plugin_id]
+    return {"status": "success", "deleted_id": plugin_id}
+

@@ -1,3 +1,4 @@
+import os
 import logging
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -50,6 +51,13 @@ async def get_google_auth_url(
     redirect_uri: Optional[str] = Query("http://localhost:8000/api/integrations/google/callback")
 ):
     """Generates Google OAuth 2.0 authorization URL for user consent."""
+    stored = google_client._read_stored_auth() or {}
+    cid = (client_id or os.environ.get("GOOGLE_CLIENT_ID") or stored.get("client_id") or "").strip()
+    if not cid:
+        raise HTTPException(
+            status_code=400,
+            detail="GOOGLE_CLIENT_ID is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env."
+        )
     url = google_client.get_auth_url(client_id=client_id, redirect_uri=redirect_uri)
     return {"auth_url": url, "redirect_uri": redirect_uri}
 
@@ -60,6 +68,39 @@ async def google_login_redirect(
     redirect_uri: Optional[str] = Query("http://localhost:8000/api/integrations/google/callback")
 ):
     """Directly redirects browser to Google OAuth consent screen."""
+    stored = google_client._read_stored_auth() or {}
+    cid = (client_id or os.environ.get("GOOGLE_CLIENT_ID") or stored.get("client_id") or "").strip()
+    if not cid:
+        html_missing = """<!DOCTYPE html>
+<html>
+<head>
+  <title>RETEH — Google OAuth Configuration Required</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0c0c0e; color: #fff; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .card { background: #18181b; border: 1px solid rgba(234, 179, 8, 0.4); border-radius: 14px; padding: 32px; max-width: 520px; text-align: left; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+    h2 { color: #eab308; margin-top: 0; display: flex; align-items: center; gap: 8px; }
+    p { color: #a1a1aa; font-size: 14px; line-height: 1.6; }
+    code { background: #27272a; padding: 3px 6px; border-radius: 4px; color: #38bdf8; font-family: monospace; }
+    .box { background: #27272a; padding: 14px; border-radius: 8px; font-size: 13px; margin: 16px 0; color: #e4e4e7; font-family: monospace; border: 1px solid #3f3f46; }
+    a { display: inline-block; margin-top: 10px; background: #4285F4; color: #fff; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-size: 14px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>⚠️ GOOGLE_CLIENT_ID Not Configured</h2>
+    <p>Google OAuth requires a <b>Client ID</b> from Google Cloud Console. To enable Google Workspace login, add your credentials to your <code>.env</code> file:</p>
+    <div class="box">
+      GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com<br/>
+      GOOGLE_CLIENT_SECRET=your_client_secret
+    </div>
+    <p>In Google Cloud Console &gt; <b>Credentials &gt; OAuth 2.0 Client IDs</b>, ensure your <b>Authorized redirect URI</b> is set to:<br/>
+    <code>http://localhost:8000/api/integrations/google/callback</code></p>
+    <a href="http://localhost:3000/">Return to RETEH</a>
+  </div>
+</body>
+</html>"""
+        return HTMLResponse(content=html_missing, status_code=400)
+
     url = google_client.get_auth_url(client_id=client_id, redirect_uri=redirect_uri)
     return RedirectResponse(url=url)
 

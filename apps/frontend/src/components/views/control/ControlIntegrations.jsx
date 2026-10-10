@@ -1860,6 +1860,20 @@ export default function ControlIntegrations() {
                       </span>
                     </div>
 
+                    {(!googleStatus?.has_credentials && !googleStatus?.client_id) && (
+                      <div style={{
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        background: 'rgba(234, 179, 8, 0.12)',
+                        border: '1px solid rgba(234, 179, 8, 0.3)',
+                        color: '#fbbf24',
+                        fontSize: '0.78rem',
+                        lineHeight: 1.4
+                      }}>
+                        ⚠️ <strong>OAuth Setup Required:</strong> Please set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in your <code>.env</code> file or enter them in the form below before signing in.
+                      </div>
+                    )}
+
                     <a
                       href="http://localhost:8000/api/integrations/google/login"
                       className="btn"
@@ -1950,32 +1964,71 @@ export default function ControlIntegrations() {
                   {/* Optional Developer Advanced Section */}
                   <details style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
                     <summary style={{ outline: 'none', userSelect: 'none', color: 'var(--text-secondary)' }}>
-                      Advanced Developer Options (Manual Token Fallback)
+                      Enter OAuth Credentials or Manual Token
                     </summary>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', padding: '10px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px' }}>
-                      <input 
-                        type="password"
-                        placeholder="Optional Manual Access Token (ya29...)"
-                        value={googleTokenInput}
-                        onChange={(e) => setGoogleTokenInput(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          background: 'rgba(0,0,0,0.4)',
-                          border: '1px solid var(--border-color)',
-                          color: 'var(--text-primary)',
-                          fontSize: '0.78rem'
-                        }}
-                      />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', padding: '12px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', marginBottom: '4px', color: 'var(--text-muted)' }}>Google OAuth Client ID:</div>
+                        <input 
+                          type="text"
+                          placeholder="e.g. 123456789-xyz.apps.googleusercontent.com"
+                          value={googleClientIdInput}
+                          onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            background: 'rgba(0,0,0,0.4)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.78rem'
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', marginBottom: '4px', color: 'var(--text-muted)' }}>Google OAuth Client Secret:</div>
+                        <input 
+                          type="password"
+                          placeholder="e.g. GOCSPX-..."
+                          value={googleClientSecretInput}
+                          onChange={(e) => setGoogleClientSecretInput(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            background: 'rgba(0,0,0,0.4)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.78rem'
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', marginBottom: '4px', color: 'var(--text-muted)' }}>Optional Manual Access Token (ya29...):</div>
+                        <input 
+                          type="password"
+                          placeholder="Bearer access token"
+                          value={googleTokenInput}
+                          onChange={(e) => setGoogleTokenInput(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            background: 'rgba(0,0,0,0.4)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.78rem'
+                          }}
+                        />
+                      </div>
                       <button 
                         type="button" 
-                        className="btn" 
-                        disabled={isConnectingGoogle || !googleTokenInput.trim()}
+                        className="btn btn-primary" 
+                        disabled={isConnectingGoogle || (!googleClientIdInput.trim() && !googleTokenInput.trim())}
                         onClick={handleConnectGoogle}
-                        style={{ alignSelf: 'flex-end', fontSize: '0.75rem', padding: '4px 12px' }}
+                        style={{ alignSelf: 'flex-end', fontSize: '0.75rem', padding: '6px 14px', marginTop: '4px' }}
                       >
-                        Save Manual Token
+                        {isConnectingGoogle ? 'Saving...' : 'Save Credentials'}
                       </button>
                     </div>
                   </details>

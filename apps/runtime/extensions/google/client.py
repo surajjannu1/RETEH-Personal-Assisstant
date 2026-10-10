@@ -340,13 +340,19 @@ class GoogleWorkspaceClient:
         """Returns connection health and active user details."""
         token = await self.get_valid_token()
         creds = await self.get_credentials()
-        has_creds = bool(creds and creds.get("client_id") and creds.get("client_secret"))
+        stored = self._read_stored_auth() or {}
+        env_cid = os.environ.get("GOOGLE_CLIENT_ID")
+        env_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+        cid = (creds.get("client_id") if creds else None) or stored.get("client_id") or env_cid
+        csec = (creds.get("client_secret") if creds else None) or stored.get("client_secret") or env_secret
+        has_creds = bool(cid and csec)
+
         if not token or not creds:
             return {
                 "connected": False,
                 "email": None,
                 "has_credentials": has_creds,
-                "client_id": creds.get("client_id") if creds else None,
+                "client_id": cid,
                 "services": {"gmail": False, "calendar": False, "drive": False}
             }
 
@@ -355,7 +361,7 @@ class GoogleWorkspaceClient:
             "connected": True,
             "email": email,
             "has_credentials": has_creds,
-            "client_id": creds.get("client_id"),
+            "client_id": cid,
             "services": {
                 "gmail": True,
                 "calendar": True,

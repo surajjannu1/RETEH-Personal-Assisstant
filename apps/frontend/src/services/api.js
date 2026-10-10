@@ -365,6 +365,12 @@ export async function togglePlugin(pluginId) {
   });
 }
 
+export async function deletePlugin(pluginId) {
+  return fetchApi(`/plugins/${pluginId}`, {
+    method: 'DELETE',
+  });
+}
+
 // Integrations API
 export async function fetchIntegrations() {
   return fetchApi('/integrations');
