@@ -140,6 +140,19 @@ export async function updateModelSettings(settings) {
   });
 }
 
+export async function addModel(model) {
+  return fetchApi('/models', {
+    method: 'POST',
+    body: JSON.stringify(model),
+  });
+}
+
+export async function deleteModel(tag) {
+  return fetchApi(`/models/${encodeURIComponent(tag)}`, {
+    method: 'DELETE',
+  });
+}
+
 // Workflows API
 export async function fetchWorkflows() {
   return fetchApi('/workflows');
@@ -313,6 +326,28 @@ export async function deleteMemoryEntry(entryId) {
   });
 }
 
+export async function fetchKnowledgeBases() {
+  return fetchApi('/memory/knowledge-bases');
+}
+
+export async function createKnowledgeBase(name, type, desc = '') {
+  return fetchApi('/memory/knowledge-bases', {
+    method: 'POST',
+    body: JSON.stringify({ name, type, desc }),
+  });
+}
+
+export async function deleteKnowledgeBase(kbId) {
+  return fetchApi(`/memory/knowledge-bases/${kbId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function searchMemory(query) {
+  const params = new URLSearchParams({ q: query });
+  return fetchApi(`/memory/search?${params.toString()}`);
+}
+
 export async function clearMemoryCache() {
   return fetchApi('/memory/clear', {
     method: 'POST',
@@ -385,7 +420,55 @@ export async function fetchGithubPulls(repo, state = 'open') {
   return fetchApi(`/integrations/github/pulls?repo=${encodeURIComponent(repo)}&state=${state}`);
 }
 
-// Settings API
+// Google Workspace API (Gmail, Calendar, Drive)
+export async function fetchGoogleStatus() {
+  return fetchApi('/integrations/google/status');
+}
+
+export async function connectGoogle(credentials) {
+  return fetchApi('/integrations/google/connect', {
+    method: 'POST',
+    body: JSON.stringify(credentials),
+  });
+}
+
+export async function disconnectGoogle() {
+  return fetchApi('/integrations/google/disconnect', {
+    method: 'POST',
+  });
+}
+
+export async function fetchGmailMessages(query = 'is:unread', limit = 10) {
+  return fetchApi(`/integrations/google/gmail/messages?q=${encodeURIComponent(query)}&limit=${limit}`);
+}
+
+export async function sendGmailMessage(to, subject, body, threadId = null) {
+  return fetchApi('/integrations/google/gmail/send', {
+    method: 'POST',
+    body: JSON.stringify({ to, subject, body, thread_id: threadId }),
+  });
+}
+
+export async function fetchCalendarEvents(timeMin = null, timeMax = null, limit = 10) {
+  const params = new URLSearchParams({ limit });
+  if (timeMin) params.set('time_min', timeMin);
+  if (timeMax) params.set('time_max', timeMax);
+  return fetchApi(`/integrations/google/calendar/events?${params.toString()}`);
+}
+
+export async function createCalendarEvent(eventData) {
+  return fetchApi('/integrations/google/calendar/events', {
+    method: 'POST',
+    body: JSON.stringify(eventData),
+  });
+}
+
+export async function fetchDriveFiles(query = '', limit = 15) {
+  const params = new URLSearchParams({ limit });
+  if (query) params.set('q', query);
+  return fetchApi(`/integrations/google/drive/files?${params.toString()}`);
+}
+
 export async function fetchSettings() {
   return fetchApi('/settings');
 }
@@ -394,5 +477,45 @@ export async function updateSettings(settings) {
   return fetchApi('/settings', {
     method: 'POST',
     body: JSON.stringify(settings),
+  });
+}
+
+// OmniRoute Channel Integrations API
+export async function fetchChannelsStatus() {
+  return fetchApi('/channels/status');
+}
+
+export async function configureChannel(channel, config) {
+  return fetchApi('/channels/config', {
+    method: 'POST',
+    body: JSON.stringify({ channel, config }),
+  });
+}
+
+export async function disconnectChannel(channel) {
+  return fetchApi('/channels/disconnect', {
+    method: 'POST',
+    body: JSON.stringify({ channel }),
+  });
+}
+
+export async function sendChannelBroadcast(message) {
+  return fetchApi('/channels/broadcast', {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  });
+}
+
+export async function sendChannelMessage(channel, recipientId, text) {
+  return fetchApi('/channels/send', {
+    method: 'POST',
+    body: JSON.stringify({ channel, recipient_id: recipientId, text }),
+  });
+}
+
+export async function simulateChannelMessage(channel, message, sender = 'user', contextId = 'sim_session') {
+  return fetchApi('/channels/simulate', {
+    method: 'POST',
+    body: JSON.stringify({ channel, message, sender, context_id: contextId }),
   });
 }

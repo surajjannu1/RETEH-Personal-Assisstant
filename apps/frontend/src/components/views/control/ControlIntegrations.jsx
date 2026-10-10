@@ -22,7 +22,13 @@ import {
   Star,
   RefreshCw,
   Lock,
-  Globe
+  Globe,
+  Mail,
+  Calendar,
+  MessageSquare,
+  Smartphone,
+  Bot,
+  FileText
 } from 'lucide-react';
 import { 
   fetchIntegrations, 
@@ -31,8 +37,25 @@ import {
   fetchGithubStatus,
   connectGithub,
   disconnectGithub,
-  fetchGithubRepos
+  fetchGithubRepos,
+  fetchGoogleStatus,
+  connectGoogle,
+  disconnectGoogle,
+  fetchGmailMessages,
+  fetchCalendarEvents,
+  fetchDriveFiles,
+  fetchChannelsStatus,
+  configureChannel,
+  disconnectChannel,
+  simulateChannelMessage
 } from '../../../services/api';
+
+const WhatsAppIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="12" fill="#25D366"/>
+    <path d="M17.5 14.4c-.3-.2-1.7-.8-2-.9-.3-.1-.5-.1-.7.2-.2.3-.8.9-1 1.1-.2.2-.4.2-.7.1-.3-.2-1.3-.5-2.5-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.7.1-.1.3-.4.5-.5.2-.2.2-.3.3-.5.1-.2 0-.4 0-.5-.1-.2-.7-1.7-.9-2.3-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.4 1.4 3.6c.2.2 2.4 3.7 5.8 5.1.8.3 1.4.5 1.9.7.8.2 1.5.2 2.1.1.7-.1 2.1-.9 2.4-1.7.3-.8.3-1.6.2-1.7-.1-.1-.3-.2-.6-.4z" fill="#ffffff"/>
+  </svg>
+);
 
 // Brand SVG Logos
 const DriveIcon = () => (
@@ -130,6 +153,28 @@ const XIcon = () => (
   </svg>
 );
 
+const formatDriveMime = (mime) => {
+  if (!mime) return 'File';
+  if (mime.includes('document')) return 'Docs';
+  if (mime.includes('spreadsheet')) return 'Sheets';
+  if (mime.includes('presentation')) return 'Slides';
+  if (mime.includes('folder')) return 'Folder';
+  if (mime.includes('pdf')) return 'PDF';
+  if (mime.includes('image')) return 'Image';
+  if (mime.includes('text/plain')) return 'Text';
+  if (mime.includes('form')) return 'Form';
+  return 'File';
+};
+
+const formatFileSize = (bytes) => {
+  if (!bytes) return '';
+  const n = parseInt(bytes, 10);
+  if (isNaN(n)) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 export default function ControlIntegrations() {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -147,9 +192,258 @@ export default function ControlIntegrations() {
   const [githubRepos, setGithubRepos] = useState([]);
   const [isLoadingRepos, setIsLoadingRepos] = useState(false);
 
+  // Google Workspace Integration State
+  const [googleStatus, setGoogleStatus] = useState(null);
+  const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
+  const [googleTokenInput, setGoogleTokenInput] = useState('');
+  const [googleRefreshTokenInput, setGoogleRefreshTokenInput] = useState('');
+  const [googleClientIdInput, setGoogleClientIdInput] = useState('');
+  const [googleClientSecretInput, setGoogleClientSecretInput] = useState('');
+  const [googleEmailInput, setGoogleEmailInput] = useState('');
+  const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [googleError, setGoogleError] = useState(null);
+  const [googleModalTab, setGoogleModalTab] = useState('overview'); // 'overview' | 'gmail' | 'calendar' | 'drive'
+  const [gmailMessages, setGmailMessages] = useState([]);
+  const [calendarEvents, setCalendarEvents] = useState([]);
+  const [driveFiles, setDriveFiles] = useState([]);
+  const [driveSearchQuery, setDriveSearchQuery] = useState('');
+  const [isSearchingDrive, setIsSearchingDrive] = useState(false);
+  const [isLoadingGoogleData, setIsLoadingGoogleData] = useState(false);
+
+  const [channelData, setChannelData] = useState(null);
+
   useEffect(() => {
     loadGithubStatus();
+    loadGoogleStatus();
+    loadIntegrationsData();
   }, []);
+
+  const loadGoogleStatus = async () => {
+    try {
+      const res = await fetchGoogleStatus();
+      setGoogleStatus(res);
+      if (res && res.client_id) {
+        setGoogleClientIdInput(prev => prev || res.client_id);
+      }
+      if (res && res.connected) {
+        loadGoogleWorkspaceData();
+      }
+    } catch (err) {
+      console.warn('Failed to load Google status:', err);
+    }
+  };
+
+  const loadGoogleWorkspaceData = async () => {
+    setIsLoadingGoogleData(true);
+    try {
+      const [mailRes, calRes, driveRes] = await Promise.allSettled([
+        fetchGmailMessages('is:unread', 10),
+        fetchCalendarEvents(null, null, 10),
+        fetchDriveFiles('', 20)
+      ]);
+      if (mailRes.status === 'fulfilled' && mailRes.value?.messages) {
+        setGmailMessages(mailRes.value.messages);
+      }
+      if (calRes.status === 'fulfilled' && calRes.value?.events) {
+        setCalendarEvents(calRes.value.events);
+      }
+      if (driveRes.status === 'fulfilled' && driveRes.value?.files) {
+        setDriveFiles(driveRes.value.files);
+      }
+    } catch (err) {
+      console.warn('Failed to load Google workspace data:', err);
+    } finally {
+      setIsLoadingGoogleData(false);
+    }
+  };
+
+  const handleSearchDrive = async (q = driveSearchQuery) => {
+    setIsSearchingDrive(true);
+    try {
+      const res = await fetchDriveFiles(q, 20);
+      if (res?.files) {
+        setDriveFiles(res.files);
+      }
+    } catch (err) {
+      console.warn('Failed to search Drive files:', err);
+    } finally {
+      setIsSearchingDrive(false);
+    }
+  };
+
+  const handleConnectGoogle = async () => {
+    setIsConnectingGoogle(true);
+    setGoogleError(null);
+    try {
+      const payload = {
+        access_token: googleTokenInput.trim() || null,
+        refresh_token: googleRefreshTokenInput.trim() || null,
+        client_id: googleClientIdInput.trim() || null,
+        client_secret: googleClientSecretInput.trim() || null,
+        email: googleEmailInput.trim() || null
+      };
+      const res = await connectGoogle(payload);
+      if (res && res.data?.connected) {
+        await loadGoogleStatus();
+        setGoogleTokenInput('');
+        setGoogleRefreshTokenInput('');
+        setGoogleClientIdInput('');
+        setGoogleClientSecretInput('');
+      } else {
+        setGoogleError('Connection incomplete. Please check credentials or tokens.');
+      }
+    } catch (err) {
+      setGoogleError(err.message || 'Failed to connect Google Workspace');
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  };
+
+  const handleDisconnectGoogle = async () => {
+    setIsConnectingGoogle(true);
+    try {
+      await disconnectGoogle();
+      setGoogleStatus({ connected: false, email: null });
+      setGmailMessages([]);
+      setCalendarEvents([]);
+      setDriveFiles([]);
+    } catch (err) {
+      console.warn('Failed to disconnect Google:', err);
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  };
+
+  // OmniRoute Channel Modal State
+  const [isChannelModalOpen, setIsChannelModalOpen] = useState(false);
+  const [selectedChannel, setSelectedChannel] = useState('telegram'); // 'telegram' | 'discord' | 'whatsapp'
+  const [channelModalTab, setChannelModalTab] = useState('config'); // 'config' | 'simulate' | 'webhooks'
+  const [tgBotToken, setTgBotToken] = useState('');
+  const [dcWebhookUrl, setDcWebhookUrl] = useState('');
+  const [dcBotToken, setDcBotToken] = useState('');
+  const [waAccessToken, setWaAccessToken] = useState('');
+  const [waPhoneId, setWaPhoneId] = useState('');
+  const [waVerifyToken, setWaVerifyToken] = useState('reteh_secret_verify');
+  const [isSavingChannel, setIsSavingChannel] = useState(false);
+  const [channelActionMsg, setChannelActionMsg] = useState(null);
+
+  // Simulator State
+  const [simMessage, setSimMessage] = useState('Hello RETEH, give me a quick status update on my workspace.');
+  const [simSender, setSimSender] = useState('Alice');
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [simLog, setSimLog] = useState([]);
+
+  const handleOpenChannelModal = (channelKey) => {
+    setSelectedChannel(channelKey);
+    setChannelModalTab('config');
+    setChannelActionMsg(null);
+    setIsChannelModalOpen(true);
+    loadIntegrationsData();
+  };
+
+  const handleSaveChannelConfig = async () => {
+    setIsSavingChannel(true);
+    setChannelActionMsg(null);
+    try {
+      let config = {};
+      if (selectedChannel === 'telegram') {
+        config = { bot_token: tgBotToken.trim() };
+      } else if (selectedChannel === 'discord') {
+        config = { webhook_url: dcWebhookUrl.trim(), bot_token: dcBotToken.trim() };
+      } else if (selectedChannel === 'whatsapp') {
+        config = {
+          access_token: waAccessToken.trim(),
+          phone_number_id: waPhoneId.trim(),
+          verify_token: waVerifyToken.trim()
+        };
+      }
+      const res = await configureChannel(selectedChannel, config);
+      if (res && res.details) {
+        setChannelData(prev => ({
+          ...prev,
+          [selectedChannel]: res.details
+        }));
+      }
+      await loadIntegrationsData();
+      setChannelActionMsg({ type: 'success', text: `Successfully configured ${selectedChannel.toUpperCase()} gateway!` });
+    } catch (err) {
+      setChannelActionMsg({ type: 'error', text: err.message || 'Failed to save channel configuration' });
+    } finally {
+      setIsSavingChannel(false);
+    }
+  };
+
+  const handleDisconnectChannelAction = async () => {
+    setIsSavingChannel(true);
+    setChannelActionMsg(null);
+    try {
+      await disconnectChannel(selectedChannel);
+      await loadIntegrationsData();
+      if (selectedChannel === 'telegram') setTgBotToken('');
+      if (selectedChannel === 'discord') { setDcWebhookUrl(''); setDcBotToken(''); }
+      if (selectedChannel === 'whatsapp') { setWaAccessToken(''); setWaPhoneId(''); }
+      setChannelActionMsg({ type: 'info', text: `${selectedChannel.toUpperCase()} disconnected.` });
+    } catch (err) {
+      setChannelActionMsg({ type: 'error', text: err.message || 'Failed to disconnect channel' });
+    } finally {
+      setIsSavingChannel(false);
+    }
+  };
+
+  const handleRunSimulation = async () => {
+    if (!simMessage.trim()) return;
+    setIsSimulating(true);
+    const userItem = {
+      id: Date.now(),
+      sender: simSender || 'User',
+      message: simMessage,
+      isUser: true,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+    setSimLog(prev => [...prev, userItem]);
+    try {
+      const res = await simulateChannelMessage(selectedChannel, simMessage, simSender);
+      const agentItem = {
+        id: Date.now() + 1,
+        sender: `RETEH (${selectedChannel.toUpperCase()})`,
+        message: res?.response || 'No response returned from agent orchestrator.',
+        isUser: false,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setSimLog(prev => [...prev, agentItem]);
+    } catch (err) {
+      const errItem = {
+        id: Date.now() + 1,
+        sender: 'RETEH Error',
+        message: `Simulation error: ${err.message}`,
+        isUser: false,
+        isError: true,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setSimLog(prev => [...prev, errItem]);
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
+  const loadIntegrationsData = async () => {
+    try {
+      const res = await fetchIntegrations();
+      if (res && res.channels) {
+        const channelMap = {};
+        if (Array.isArray(res.channels)) {
+          res.channels.forEach(ch => {
+            channelMap[ch.name] = ch;
+          });
+        } else {
+          Object.assign(channelMap, res.channels);
+        }
+        setChannelData(channelMap);
+      }
+    } catch (err) {
+      console.warn('Failed to load integrations channels:', err);
+    }
+  };
 
   const loadGithubStatus = async () => {
     try {
@@ -204,23 +498,48 @@ export default function ControlIntegrations() {
     }
   };
 
-  const stats = [
-    { label: 'Connected Integrations', val: '12', sub: 'Omni-channel active' },
-    { label: 'Active Connections', val: '28', sub: 'All channels operational' },
-    { label: 'Data Syncs (24h)', val: '1.2K', sub: '+15% vs yesterday' },
-    { label: 'Success Rate', val: '99.6%', sub: '+0.8% vs yesterday' },
-    { label: 'Avg Response Time', val: '210ms', sub: '-10% vs yesterday' },
-  ];
-
   const isGithubConnected = Boolean(githubStatus?.connected);
+  const isGoogleConnected = Boolean(googleStatus?.connected);
+  const isTelegramActive = Boolean(channelData?.telegram?.enabled);
+  const isDiscordActive = Boolean(channelData?.discord?.enabled);
+  const isWhatsAppActive = Boolean(channelData?.whatsapp?.enabled);
 
   const integrations = [
-    { id: 'tg', name: 'Telegram Bot Gateway', desc: 'Real-time inbound command listener & broadcasts.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Polling Active', usage: '64', sparkColor: 'var(--accent-primary)', icon: TelegramIcon },
-    { id: 'dc', name: 'Discord Webhook Alert', desc: 'Broadcast operational notifications & alert webhooks.', cat: 'Messaging Channel', status: 'Connected', lastSynced: 'Webhook Ready', usage: '48', sparkColor: 'var(--accent-indigo)', icon: DiscordIcon },
-    { id: 1, name: 'Google Drive', desc: 'Store and access files seamlessly.', cat: 'Storage', status: 'Connected', lastSynced: '2m ago', usage: '342', sparkColor: 'var(--accent-emerald)', icon: DriveIcon },
-    { id: 2, name: 'Slack', desc: 'Communicate and get updates.', cat: 'Communication', status: 'Connected', lastSynced: '5m ago', usage: '198', sparkColor: 'var(--accent-indigo)', icon: SlackIcon },
     { 
-      id: 3, 
+      id: 'gmail', 
+      name: 'Google Workspace & Gmail', 
+      desc: isGoogleConnected ? `Connected as ${googleStatus?.email} (Inbox & Mail Automation)` : 'Search emails, read messages, and send drafts.', 
+      cat: 'Workspace & Email', 
+      status: isGoogleConnected ? 'Connected' : 'Disconnected', 
+      lastSynced: isGoogleConnected ? 'Active' : '—', 
+      usage: isGoogleConnected ? `${gmailMessages.length || 'Active'}` : '0', 
+      sparkColor: 'var(--accent-emerald)', 
+      icon: Mail 
+    },
+    { 
+      id: 'cal', 
+      name: 'Google Calendar', 
+      desc: isGoogleConnected ? `Connected as ${googleStatus?.email} (Schedule & Agenda)` : 'Manage events, schedule meetings, and query appointments.', 
+      cat: 'Productivity & Scheduling', 
+      status: isGoogleConnected ? 'Connected' : 'Disconnected', 
+      lastSynced: isGoogleConnected ? 'Active' : '—', 
+      usage: isGoogleConnected ? `${calendarEvents.length || 'Active'}` : '0', 
+      sparkColor: 'var(--accent-purple)', 
+      icon: GCalIcon 
+    },
+    { 
+      id: 'drive', 
+      name: 'Google Drive Storage', 
+      desc: isGoogleConnected ? `Connected as ${googleStatus?.email} (Cloud Drive Files)` : 'Search files, access documents, and query storage.', 
+      cat: 'Cloud Storage', 
+      status: isGoogleConnected ? 'Connected' : 'Disconnected', 
+      lastSynced: isGoogleConnected ? 'Active' : '—', 
+      usage: isGoogleConnected ? `${driveFiles.length || 'Active'}` : '0', 
+      sparkColor: '#2684FC', 
+      icon: DriveIcon 
+    },
+    { 
+      id: 'github', 
       name: 'GitHub', 
       desc: isGithubConnected ? `Connected as @${githubStatus?.user?.login} (${githubStatus?.user?.name || ''})` : 'Sync repositories, issues, and code.', 
       cat: 'Developer Tools', 
@@ -230,14 +549,43 @@ export default function ControlIntegrations() {
       sparkColor: 'var(--accent-emerald)', 
       icon: GithubIcon 
     },
-    { id: 4, name: 'Notion', desc: 'Sync notes and documentation.', cat: 'Productivity', status: 'Connected', lastSynced: '18m ago', usage: '112', sparkColor: 'var(--accent-purple)', icon: NotionIcon },
-    { id: 5, name: 'Google Calendar', desc: 'Manage events and schedules.', cat: 'Productivity', status: 'Connected', lastSynced: '20m ago', usage: '89', sparkColor: 'var(--accent-purple)', icon: GCalIcon },
-    { id: 6, name: 'Zapier', desc: 'Automate workflows and tasks.', cat: 'Automation', status: 'Connected', lastSynced: '25m ago', usage: '143', sparkColor: 'var(--accent-indigo)', icon: ZapierIcon },
-    { id: 7, name: 'OpenAI API', desc: 'Access OpenAI models and APIs.', cat: 'AI Services', status: 'Connected', lastSynced: '1h ago', usage: '512', sparkColor: 'var(--accent-emerald)', icon: OpenAIIcon },
-    { id: 8, name: 'PostgreSQL', desc: 'Connect to PostgreSQL databases.', cat: 'Database', status: 'Connected', lastSynced: '2h ago', usage: '78', sparkColor: 'var(--accent-primary)', icon: PostgresIcon },
-    { id: 9, name: 'Figma', desc: 'Access design files and assets.', cat: 'Design', status: 'Disconnected', lastSynced: '—', usage: '0', sparkColor: 'var(--text-muted)', icon: FigmaIcon },
-    { id: 10, name: 'Twitter / X', desc: 'Monitor mentions and trends.', cat: 'Social Media', status: 'Disconnected', lastSynced: '—', usage: '0', sparkColor: 'var(--text-muted)', icon: XIcon },
+    { 
+      id: 'tg', 
+      name: 'Telegram Bot Gateway', 
+      desc: isTelegramActive ? 'Real-time inbound command listener & broadcasts.' : 'Connect Telegram bot for mobile chatting.', 
+      cat: 'Messaging Channel', 
+      status: isTelegramActive ? 'Connected' : 'Disconnected', 
+      lastSynced: isTelegramActive ? 'Polling Active' : '—', 
+      usage: isTelegramActive ? 'Active' : '0', 
+      sparkColor: 'var(--accent-primary)', 
+      icon: TelegramIcon 
+    },
+    { 
+      id: 'dc', 
+      name: 'Discord Gateway', 
+      desc: isDiscordActive ? 'Broadcast operational notifications & alert webhooks.' : 'Send alerts and summaries to Discord server.', 
+      cat: 'Messaging Channel', 
+      status: isDiscordActive ? 'Connected' : 'Disconnected', 
+      lastSynced: isDiscordActive ? 'Webhook Ready' : '—', 
+      usage: isDiscordActive ? 'Active' : '0', 
+      sparkColor: 'var(--accent-indigo)', 
+      icon: DiscordIcon 
+    },
+    { 
+      id: 'wa', 
+      name: 'WhatsApp OmniRoute Gateway', 
+      desc: isWhatsAppActive ? 'Meta Cloud API & Twilio 2-way assistant messaging.' : 'Connect WhatsApp for instant mobile assistant access.', 
+      cat: 'Messaging Channel', 
+      status: isWhatsAppActive ? 'Connected' : 'Disconnected', 
+      lastSynced: isWhatsAppActive ? 'Active' : '—', 
+      usage: isWhatsAppActive ? 'Active' : '0', 
+      sparkColor: '#25D366', 
+      icon: WhatsAppIcon 
+    }
   ];
+
+  const connectedCount = integrations.filter(i => i.status === 'Connected').length;
+  const disconnectedCount = integrations.length - connectedCount;
 
   const handleBroadcast = async () => {
     if (!broadcastMsg.trim()) return;
@@ -277,14 +625,6 @@ export default function ControlIntegrations() {
     }
   };
 
-  const recentActivity = [
-    { id: 'act-tg', title: 'Telegram Gateway', sub: 'Inbound poll heartbeat normal', icon: TelegramIcon },
-    { id: 'act-dc', title: 'Discord Webhook', sub: 'Ready for omni-channel dispatch', icon: DiscordIcon },
-    { id: 1, title: 'Google Drive', sub: 'File "Project_Proposal.pdf" uploaded', icon: DriveIcon },
-    { id: 2, title: 'Slack', sub: 'New message from #general', icon: SlackIcon },
-    { id: 3, title: 'GitHub', sub: 'Pushed 3 commits to main', icon: GithubIcon },
-  ];
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Subheader */}
@@ -316,29 +656,16 @@ export default function ControlIntegrations() {
         </div>
       </div>
 
-      {/* 5 Stat Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '14px' }}>
-        {stats.map((s, idx) => (
-          <div key={idx} className="glass-card" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{s.label}</span>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{s.val}</div>
-            <span style={{ fontSize: '0.7rem', color: 'var(--accent-primary)' }}>• {s.sub}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Main Content Layout */}
-      <div style={{ display: 'flex', gap: '24px' }}>
-        {/* Left Column (Filter Bar + Integrations Table) */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Integrations Filter Bar + Table */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Sub-tabs Nav & Filter Controls */}
           <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {/* Tabs */}
             <div style={{ display: 'flex', gap: '16px' }}>
               {[
-                { id: 'all', label: 'All Integrations (14)' },
-                { id: 'connected', label: 'Connected (10)' },
-                { id: 'disconnected', label: 'Disconnected (4)' },
+                { id: 'all', label: `All Integrations (${integrations.length})` },
+                { id: 'connected', label: `Connected (${connectedCount})` },
+                { id: 'disconnected', label: `Disconnected (${disconnectedCount})` },
               ].map(tab => (
                 <button
                   key={tab.id}
@@ -457,7 +784,37 @@ export default function ControlIntegrations() {
                       {/* Actions */}
                       <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                          {item.id === 3 ? (
+                          {(item.id === 'gmail' || item.id === 'cal' || item.id === 'drive') ? (
+                            isGoogleConnected ? (
+                              <button 
+                                className="btn" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px', borderColor: 'var(--border-color)' }}
+                                onClick={() => {
+                                  if (item.id === 'cal') setGoogleModalTab('calendar');
+                                  else if (item.id === 'gmail') setGoogleModalTab('gmail');
+                                  else if (item.id === 'drive') setGoogleModalTab('drive');
+                                  else setGoogleModalTab('overview');
+                                  setIsGoogleModalOpen(true);
+                                }}
+                              >
+                                <Settings size={13} /> Manage
+                              </button>
+                            ) : (
+                              <button 
+                                className="btn btn-primary" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem' }}
+                                onClick={() => {
+                                  if (item.id === 'drive') setGoogleModalTab('drive');
+                                  else if (item.id === 'gmail') setGoogleModalTab('gmail');
+                                  else if (item.id === 'cal') setGoogleModalTab('calendar');
+                                  else setGoogleModalTab('overview');
+                                  setIsGoogleModalOpen(true);
+                                }}
+                              >
+                                Connect
+                              </button>
+                            )
+                          ) : (item.id === 'github' || item.id === 3) ? (
                             isConnected ? (
                               <button 
                                 className="btn" 
@@ -471,6 +828,24 @@ export default function ControlIntegrations() {
                                 className="btn btn-primary" 
                                 style={{ padding: '4px 12px', fontSize: '0.75rem' }}
                                 onClick={() => setIsGithubModalOpen(true)}
+                              >
+                                Connect
+                              </button>
+                            )
+                          ) : (item.id === 'tg' || item.id === 'dc' || item.id === 'wa') ? (
+                            isConnected ? (
+                              <button 
+                                className="btn" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px', borderColor: 'var(--border-color)' }}
+                                onClick={() => handleOpenChannelModal(item.id === 'tg' ? 'telegram' : item.id === 'dc' ? 'discord' : 'whatsapp')}
+                              >
+                                <Settings size={13} /> Manage
+                              </button>
+                            ) : (
+                              <button 
+                                className="btn btn-primary" 
+                                style={{ padding: '4px 12px', fontSize: '0.75rem' }}
+                                onClick={() => handleOpenChannelModal(item.id === 'tg' ? 'telegram' : item.id === 'dc' ? 'discord' : 'whatsapp')}
                               >
                                 Connect
                               </button>
@@ -505,7 +880,7 @@ export default function ControlIntegrations() {
               fontSize: '0.75rem',
               color: 'var(--text-muted)'
             }}>
-              <div>Showing 1 to 10 of 14 integrations</div>
+              <div>Showing {filteredIntegrations.length} of {integrations.length} integrations</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <button className="btn-icon" style={{ padding: '4px' }} disabled>
                   <ChevronLeft size={14} />
@@ -522,134 +897,6 @@ export default function ControlIntegrations() {
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Right Sidebar Widgets */}
-        <div style={{ width: '320px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Integration Health Widget */}
-          <div className="glass-card" style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 600 }}>Integration Health</h4>
-              <button style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: '0.75rem', cursor: 'pointer' }}>View All</button>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-              {/* Circular Gauge */}
-              <div style={{ position: 'relative', width: '90px', height: '90px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="90" height="90" viewBox="0 0 90 90">
-                  <circle cx="45" cy="45" r="36" stroke="rgba(255,255,255,0.06)" strokeWidth="8" fill="none" />
-                  <circle 
-                    cx="45" 
-                    cy="45" 
-                    r="36" 
-                    stroke="var(--accent-emerald)" 
-                    strokeWidth="8" 
-                    fill="none" 
-                    strokeDasharray="226.2" 
-                    strokeDashoffset="0" 
-                    strokeLinecap="round"
-                    transform="rotate(-90 45 45)"
-                  />
-                </svg>
-                <div style={{ position: 'absolute', textAlign: 'center' }}>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>100%</div>
-                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Healthy</div>
-                </div>
-              </div>
-
-              {/* Health Legend */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem', flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--accent-emerald)' }} />
-                    <span style={{ color: 'var(--text-secondary)' }}>Healthy</span>
-                  </div>
-                  <span style={{ fontWeight: 600 }}>10</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#f59e0b' }} />
-                    <span style={{ color: 'var(--text-secondary)' }}>Warning</span>
-                  </div>
-                  <span style={{ fontWeight: 600 }}>0</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#ef4444' }} />
-                    <span style={{ color: 'var(--text-secondary)' }}>Error</span>
-                  </div>
-                  <span style={{ fontWeight: 600 }}>0</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--text-muted)' }} />
-                    <span style={{ color: 'var(--text-secondary)' }}>Disconnected</span>
-                  </div>
-                  <span style={{ fontWeight: 600 }}>4</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Activity Widget */}
-          <div className="glass-card" style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 600 }}>Recent Activity</h4>
-              <button style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: '0.75rem', cursor: 'pointer' }}>View All</button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {recentActivity.map(act => {
-                const Icon = act.icon;
-                return (
-                  <div key={act.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <div style={{ padding: '6px', borderRadius: '6px', background: 'var(--badge-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Icon />
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{act.title}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{act.sub}</div>
-                      </div>
-                    </div>
-                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--accent-emerald)', display: 'inline-block' }} />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Quick Actions Grid */}
-          <div className="glass-card" style={{ padding: '20px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
-              {[
-                { title: 'Browse Integrations', sub: 'Explore all available', icon: Compass },
-                { title: 'Add Custom Integration', sub: 'Connect any service', icon: PlusCircle },
-                { title: 'Manage Webhooks', sub: 'Configure webhooks', icon: Webhook },
-                { title: 'View API Keys', sub: 'Manage API keys', icon: Key },
-              ].map((qa, idx) => {
-                const Icon = qa.icon;
-                return (
-                  <div key={idx} style={{
-                    padding: '12px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'rgba(255,255,255,0.02)',
-                    border: '1px solid var(--border-color)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px'
-                  }}>
-                    <Icon size={16} color="var(--accent-indigo)" />
-                    <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>{qa.title}</div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{qa.sub}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Broadcast Alert Modal */}
@@ -1191,6 +1438,1149 @@ export default function ControlIntegrations() {
           </div>
         </div>
       )}
+
+      {/* Google Workspace Modal */}
+      {isGoogleModalOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0,0,0,0.7)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 9999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '640px',
+            background: '#131316',
+            border: '1px solid var(--border-glow)',
+            borderRadius: '16px',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.8)',
+            display: 'flex',
+            flexDirection: 'column',
+            maxHeight: '85vh',
+            overflow: 'hidden'
+          }}>
+            {/* Modal Header */}
+            <div style={{
+              padding: '20px 24px',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '10px',
+                  background: 'rgba(66, 133, 244, 0.12)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <DriveIcon />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
+                    Google Workspace Integration
+                  </h3>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                    Connect Gmail, Google Calendar, and Drive to RETEH
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsGoogleModalOpen(false)}
+                className="btn-icon" 
+                style={{ padding: '6px' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {googleError && (
+                <div style={{
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: '#f87171',
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertCircle size={16} />
+                  <span>{googleError}</span>
+                </div>
+              )}
+
+              {isGoogleConnected ? (
+                /* CONNECTED VIEW */
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {/* Account Badge Card */}
+                  <div style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{googleStatus?.email}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          Gmail, Calendar, and Drive are verified & active
+                        </div>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={loadGoogleWorkspaceData}
+                      disabled={isLoadingGoogleData}
+                      className="btn-icon" 
+                      title="Refresh Google Data"
+                    >
+                      <RefreshCw size={14} className={isLoadingGoogleData ? "animate-spin" : ""} />
+                    </button>
+                  </div>
+
+                  {/* Navigation Tabs */}
+                  <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
+                    {[
+                      { id: 'overview', label: 'Services Overview' },
+                      { id: 'gmail', label: `Gmail (${gmailMessages.length})` },
+                      { id: 'calendar', label: `Calendar (${calendarEvents.length})` },
+                      { id: 'drive', label: `Google Drive (${driveFiles.length})` },
+                    ].map(tab => (
+                      <button
+                        key={tab.id}
+                        onClick={() => setGoogleModalTab(tab.id)}
+                        style={{
+                          background: googleModalTab === tab.id ? 'rgba(255,255,255,0.08)' : 'transparent',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '6px 12px',
+                          color: googleModalTab === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Tab 1: Overview */}
+                  {googleModalTab === 'overview' && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+                      <div 
+                        className="glass-card" 
+                        style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '6px', cursor: 'pointer' }}
+                        onClick={() => setGoogleModalTab('gmail')}
+                        title="View Gmail Messages"
+                      >
+                        <Mail size={18} color="#60a5fa" />
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Gmail Inbox</span>
+                        <strong style={{ fontSize: '1.1rem' }}>{gmailMessages.length} unread</strong>
+                      </div>
+                      <div 
+                        className="glass-card" 
+                        style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '6px', cursor: 'pointer' }}
+                        onClick={() => setGoogleModalTab('calendar')}
+                        title="View Calendar Events"
+                      >
+                        <Calendar size={18} color="#34d399" />
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Calendar Events</span>
+                        <strong style={{ fontSize: '1.1rem' }}>{calendarEvents.length} upcoming</strong>
+                      </div>
+                      <div 
+                        className="glass-card" 
+                        style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '6px', cursor: 'pointer' }}
+                        onClick={() => setGoogleModalTab('drive')}
+                        title="View Google Drive Files"
+                      >
+                        <DriveIcon />
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Google Drive</span>
+                        <strong style={{ fontSize: '1.1rem' }}>{driveFiles.length} files</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tab 2: Gmail */}
+                  {googleModalTab === 'gmail' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
+                      {gmailMessages.length === 0 ? (
+                        <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                          No unread emails found.
+                        </div>
+                      ) : (
+                        gmailMessages.map(m => (
+                          <div key={m.id} style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(255,255,255,0.02)',
+                            border: '1px solid var(--border-color)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '3px'
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 600 }}>
+                              <span style={{ color: 'var(--text-primary)' }}>{m.subject || '(No Subject)'}</span>
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{m.date ? m.date.slice(0, 16) : ''}</span>
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--accent-primary)' }}>From: {m.from}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {m.snippet}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {/* Tab 3: Calendar */}
+                  {googleModalTab === 'calendar' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
+                      {calendarEvents.length === 0 ? (
+                        <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                          No upcoming events on primary calendar.
+                        </div>
+                      ) : (
+                        calendarEvents.map(ev => (
+                          <div key={ev.id} style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(255,255,255,0.02)',
+                            border: '1px solid var(--border-color)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center'
+                          }}>
+                            <div>
+                              <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>{ev.summary}</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                {ev.start ? ev.start.replace('T', ' ').slice(0, 16) : ''} {ev.location ? `• ${ev.location}` : ''}
+                              </div>
+                            </div>
+                            {ev.htmlLink && (
+                              <a href={ev.htmlLink} target="_blank" rel="noreferrer" className="btn-icon" title="View in Google Calendar">
+                                <ExternalLink size={13} />
+                              </a>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {/* Tab 4: Google Drive */}
+                  {googleModalTab === 'drive' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {/* Search & Filter Bar */}
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
+                          <Search size={14} style={{ position: 'absolute', left: '10px', color: 'var(--text-muted)' }} />
+                          <input 
+                            type="text"
+                            placeholder="Filter or search Drive documents..."
+                            value={driveSearchQuery}
+                            onChange={(e) => setDriveSearchQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSearchDrive(driveSearchQuery);
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '8px 10px 8px 30px',
+                              borderRadius: '6px',
+                              background: 'rgba(255,255,255,0.03)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.78rem'
+                            }}
+                          />
+                        </div>
+                        <button 
+                          type="button" 
+                          className="btn" 
+                          onClick={() => handleSearchDrive(driveSearchQuery)}
+                          disabled={isSearchingDrive}
+                          style={{ fontSize: '0.75rem', padding: '0 12px' }}
+                        >
+                          {isSearchingDrive ? 'Searching...' : 'Search'}
+                        </button>
+                        {driveSearchQuery && (
+                          <button 
+                            type="button" 
+                            className="btn" 
+                            onClick={() => {
+                              setDriveSearchQuery('');
+                              handleSearchDrive('');
+                            }}
+                            style={{ fontSize: '0.75rem', padding: '0 8px' }}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Drive Files List */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '250px', overflowY: 'auto' }}>
+                        {driveFiles.length === 0 ? (
+                          <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                            {isSearchingDrive ? 'Searching Drive...' : 'No files found on Google Drive.'}
+                          </div>
+                        ) : (
+                          driveFiles.map(file => (
+                            <div key={file.id} style={{
+                              padding: '10px 12px',
+                              borderRadius: '8px',
+                              background: 'rgba(255,255,255,0.02)',
+                              border: '1px solid var(--border-color)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '12px'
+                            }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                                <div style={{
+                                  width: '32px',
+                                  height: '32px',
+                                  borderRadius: '6px',
+                                  background: 'rgba(38, 132, 252, 0.1)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0
+                                }}>
+                                  <FileText size={16} color="#2684FC" />
+                                </div>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{
+                                    fontSize: '0.82rem',
+                                    fontWeight: 600,
+                                    color: 'var(--text-primary)',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                  }}>
+                                    {file.name}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                    <span style={{
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(255,255,255,0.05)',
+                                      border: '1px solid rgba(255,255,255,0.08)',
+                                      color: 'var(--accent-primary)',
+                                      fontWeight: 500
+                                    }}>
+                                      {formatDriveMime(file.mimeType)}
+                                    </span>
+                                    {file.modifiedTime && (
+                                      <span>Updated {file.modifiedTime.slice(0, 10)}</span>
+                                    )}
+                                    {file.size && (
+                                      <span>• {formatFileSize(file.size)}</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              {file.webViewLink && (
+                                <a 
+                                  href={file.webViewLink} 
+                                  target="_blank" 
+                                  rel="noreferrer" 
+                                  className="btn-icon" 
+                                  title="Open in Google Drive"
+                                  style={{ flexShrink: 0 }}
+                                >
+                                  <ExternalLink size={13} />
+                                </a>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Footer Disconnect */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-color)' }}>
+                    <button 
+                      onClick={handleDisconnectGoogle}
+                      disabled={isConnectingGoogle}
+                      className="btn"
+                      style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)', fontSize: '0.8rem' }}
+                    >
+                      {isConnectingGoogle ? 'Disconnecting...' : 'Disconnect Google'}
+                    </button>
+                    <button 
+                      onClick={() => setIsGoogleModalOpen(false)}
+                      className="btn btn-primary"
+                      style={{ fontSize: '0.8rem', padding: '6px 18px' }}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* DISCONNECTED CONNECT VIEW */
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  <div style={{
+                    padding: '16px 20px',
+                    borderRadius: '12px',
+                    background: 'linear-gradient(135deg, rgba(66, 133, 244, 0.12), rgba(52, 168, 83, 0.08))',
+                    border: '1px solid rgba(66, 133, 244, 0.3)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#fff' }}>Connect with Google OAuth 2.0</div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          Authorize RETEH to access Gmail, Google Calendar, and Drive with minimal secure scopes.
+                        </div>
+                      </div>
+                      <span className="badge" style={{ background: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-muted)' }}>
+                        • Disconnected
+                      </span>
+                    </div>
+
+                    <a
+                      href="http://localhost:8000/api/integrations/google/login"
+                      className="btn"
+                      style={{
+                        background: '#4285F4',
+                        color: '#fff',
+                        fontWeight: 600,
+                        fontSize: '0.86rem',
+                        padding: '11px 22px',
+                        borderRadius: '8px',
+                        textDecoration: 'none',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        boxShadow: '0 4px 16px rgba(66, 133, 244, 0.35)',
+                        marginTop: '4px'
+                      }}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24">
+                        <path fill="#ffffff" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                        <path fill="#ffffff" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                        <path fill="#ffffff" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                        <path fill="#ffffff" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                      </svg>
+                      Connect Google Account
+                    </a>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                      Available Services After Connecting:
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                      <div style={{
+                        padding: '12px',
+                        borderRadius: '10px',
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '0.8rem', color: '#EA4335' }}>
+                          <Mail size={14} /> Gmail
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                          Read messages, search unread inbox, and draft emails with explicit confirmation.
+                        </div>
+                      </div>
+
+                      <div style={{
+                        padding: '12px',
+                        borderRadius: '10px',
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '0.8rem', color: '#4285F4' }}>
+                          <Calendar size={14} /> Calendar
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                          Query schedule, list upcoming meetings, check availability, and schedule events.
+                        </div>
+                      </div>
+
+                      <div style={{
+                        padding: '12px',
+                        borderRadius: '10px',
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '0.8rem', color: '#34A853' }}>
+                          <DriveIcon /> Drive
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                          Locate files, search documents, and read content with safe read-only access.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Optional Developer Advanced Section */}
+                  <details style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                    <summary style={{ outline: 'none', userSelect: 'none', color: 'var(--text-secondary)' }}>
+                      Advanced Developer Options (Manual Token Fallback)
+                    </summary>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px', padding: '10px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px' }}>
+                      <input 
+                        type="password"
+                        placeholder="Optional Manual Access Token (ya29...)"
+                        value={googleTokenInput}
+                        onChange={(e) => setGoogleTokenInput(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          background: 'rgba(0,0,0,0.4)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.78rem'
+                        }}
+                      />
+                      <button 
+                        type="button" 
+                        className="btn" 
+                        disabled={isConnectingGoogle || !googleTokenInput.trim()}
+                        onClick={handleConnectGoogle}
+                        style={{ alignSelf: 'flex-end', fontSize: '0.75rem', padding: '4px 12px' }}
+                      >
+                        Save Manual Token
+                      </button>
+                    </div>
+                  </details>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+                    <button 
+                      type="button" 
+                      className="btn" 
+                      onClick={() => setIsGoogleModalOpen(false)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* OmniRoute Channel Management & Simulator Modal */}
+      {isChannelModalOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0,0,0,0.7)',
+          backdropFilter: 'blur(8px)',
+          zIndex: 9999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '680px',
+            background: '#131316',
+            border: '1px solid var(--border-glow)',
+            borderRadius: '16px',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.8)',
+            display: 'flex',
+            flexDirection: 'column',
+            maxHeight: '88vh',
+            overflow: 'hidden'
+          }}>
+            {/* Modal Header */}
+            <div style={{
+              padding: '20px 24px',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '10px',
+                  background: selectedChannel === 'telegram' ? 'rgba(36, 161, 222, 0.15)' : selectedChannel === 'discord' ? 'rgba(88, 101, 242, 0.15)' : 'rgba(37, 211, 102, 0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  {selectedChannel === 'telegram' ? <TelegramIcon /> : selectedChannel === 'discord' ? <DiscordIcon /> : <WhatsAppIcon />}
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    OmniRoute — {selectedChannel === 'telegram' ? 'Telegram Bot' : selectedChannel === 'discord' ? 'Discord Gateway' : 'WhatsApp Cloud API'}
+                  </h3>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Bidirectional mobile messaging & agent interaction
+                  </span>
+                </div>
+              </div>
+              <button 
+                className="btn-icon" 
+                onClick={() => setIsChannelModalOpen(false)}
+                style={{ borderRadius: '50%', padding: '6px' }}
+              >
+                <XCircle size={18} />
+              </button>
+            </div>
+
+            {/* Channel Switcher Bar */}
+            <div style={{
+              display: 'flex',
+              gap: '8px',
+              padding: '12px 24px',
+              background: 'rgba(255,255,255,0.02)',
+              borderBottom: '1px solid var(--border-color)'
+            }}>
+              {[
+                { id: 'telegram', name: 'Telegram', active: isTelegramActive, icon: TelegramIcon },
+                { id: 'discord', name: 'Discord', active: isDiscordActive, icon: DiscordIcon },
+                { id: 'whatsapp', name: 'WhatsApp', active: isWhatsAppActive, icon: WhatsAppIcon },
+              ].map(ch => {
+                const isCur = selectedChannel === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedChannel(ch.id);
+                      setChannelActionMsg(null);
+                    }}
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: isCur ? '1px solid var(--accent-primary)' : '1px solid transparent',
+                      background: isCur ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
+                      color: isCur ? 'var(--text-primary)' : 'var(--text-muted)',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <span>{ch.name}</span>
+                    <span style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      background: ch.active ? '#10B981' : 'rgba(255,255,255,0.2)'
+                    }} />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Modal Subtabs */}
+            <div style={{
+              display: 'flex',
+              borderBottom: '1px solid var(--border-color)',
+              padding: '0 24px',
+              background: 'rgba(0,0,0,0.2)'
+            }}>
+              {[
+                { id: 'config', label: 'Configuration & Keys' },
+                { id: 'simulate', label: 'Live Test / Simulator' },
+                { id: 'webhooks', label: 'Webhook Endpoints' },
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setChannelModalTab(t.id)}
+                  style={{
+                    padding: '12px 16px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    color: channelModalTab === t.id ? 'var(--accent-primary)' : 'var(--text-muted)',
+                    borderBottom: channelModalTab === t.id ? '2px solid var(--accent-primary)' : '2px solid transparent'
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {channelActionMsg && (
+                <div style={{
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background: channelActionMsg.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : channelActionMsg.type === 'error' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(255,255,255,0.05)',
+                  color: channelActionMsg.type === 'success' ? '#10B981' : channelActionMsg.type === 'error' ? '#EF4444' : 'var(--text-primary)',
+                  border: `1px solid ${channelActionMsg.type === 'success' ? '#10B981' : channelActionMsg.type === 'error' ? '#EF4444' : 'var(--border-color)'}`
+                }}>
+                  {channelActionMsg.type === 'success' ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
+                  <span>{channelActionMsg.text}</span>
+                </div>
+              )}
+
+              {/* Tab: Config */}
+              {channelModalTab === 'config' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  {selectedChannel === 'telegram' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      <div style={{
+                        padding: '14px',
+                        borderRadius: '10px',
+                        background: 'rgba(36, 161, 222, 0.08)',
+                        border: '1px solid rgba(36, 161, 222, 0.2)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Telegram Bot Status</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {isTelegramActive ? 'Active and polling for incoming messages' : 'Not configured — awaiting bot token'}
+                          </div>
+                        </div>
+                        <span className="badge" style={{
+                          background: isTelegramActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                          color: isTelegramActive ? '#10B981' : 'var(--text-muted)'
+                        }}>
+                          • {isTelegramActive ? 'Connected' : 'Disconnected'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                          Telegram Bot Token (from @BotFather)
+                        </label>
+                        <input
+                          type="password"
+                          value={tgBotToken}
+                          onChange={(e) => setTgBotToken(e.target.value)}
+                          placeholder="e.g. 123456789:ABCdefGHIjklMNOpqrsTUVwxyz..."
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(0,0,0,0.3)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.82rem',
+                            outline: 'none',
+                            fontFamily: 'monospace'
+                          }}
+                        />
+                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                          Token is stored locally in <code>workspace/channels_config.json</code> (excluded from Git).
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedChannel === 'discord' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      <div style={{
+                        padding: '14px',
+                        borderRadius: '10px',
+                        background: 'rgba(88, 101, 242, 0.08)',
+                        border: '1px solid rgba(88, 101, 242, 0.2)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>Discord Gateway Status</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {isDiscordActive ? 'Ready for outbound webhook broadcasts & alerts' : 'Not configured — provide Webhook URL'}
+                          </div>
+                        </div>
+                        <span className="badge" style={{
+                          background: isDiscordActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                          color: isDiscordActive ? '#10B981' : 'var(--text-muted)'
+                        }}>
+                          • {isDiscordActive ? 'Connected' : 'Disconnected'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                          Discord Webhook URL
+                        </label>
+                        <input
+                          type="text"
+                          value={dcWebhookUrl}
+                          onChange={(e) => setDcWebhookUrl(e.target.value)}
+                          placeholder="https://discord.com/api/webhooks/..."
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(0,0,0,0.3)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.82rem',
+                            outline: 'none',
+                            fontFamily: 'monospace'
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                          Discord Bot Token (Optional for 2-way bot chat)
+                        </label>
+                        <input
+                          type="password"
+                          value={dcBotToken}
+                          onChange={(e) => setDcBotToken(e.target.value)}
+                          placeholder="Bot token from Discord Developer Portal..."
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(0,0,0,0.3)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.82rem',
+                            outline: 'none',
+                            fontFamily: 'monospace'
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedChannel === 'whatsapp' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      <div style={{
+                        padding: '14px',
+                        borderRadius: '10px',
+                        background: 'rgba(37, 211, 102, 0.08)',
+                        border: '1px solid rgba(37, 211, 102, 0.2)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>WhatsApp Cloud API Status</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {isWhatsAppActive ? 'Ready for mobile WhatsApp assistant interactions' : 'Not configured — provide Meta Cloud API tokens'}
+                          </div>
+                        </div>
+                        <span className="badge" style={{
+                          background: isWhatsAppActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                          color: isWhatsAppActive ? '#10B981' : 'var(--text-muted)'
+                        }}>
+                          • {isWhatsAppActive ? 'Connected' : 'Disconnected'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                          Meta System User Access Token
+                        </label>
+                        <input
+                          type="password"
+                          value={waAccessToken}
+                          onChange={(e) => setWaAccessToken(e.target.value)}
+                          placeholder="EAAB..."
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: 'rgba(0,0,0,0.3)',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.82rem',
+                            outline: 'none',
+                            fontFamily: 'monospace'
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                            Phone Number ID
+                          </label>
+                          <input
+                            type="text"
+                            value={waPhoneId}
+                            onChange={(e) => setWaPhoneId(e.target.value)}
+                            placeholder="e.g. 10987654321..."
+                            style={{
+                              width: '100%',
+                              padding: '10px 12px',
+                              borderRadius: '8px',
+                              background: 'rgba(0,0,0,0.3)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.82rem',
+                              outline: 'none',
+                              fontFamily: 'monospace'
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                            Verify Token
+                          </label>
+                          <input
+                            type="text"
+                            value={waVerifyToken}
+                            onChange={(e) => setWaVerifyToken(e.target.value)}
+                            placeholder="reteh_secret_verify"
+                            style={{
+                              width: '100%',
+                              padding: '10px 12px',
+                              borderRadius: '8px',
+                              background: 'rgba(0,0,0,0.3)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.82rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Save & Disconnect Actions */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={handleDisconnectChannelAction}
+                      disabled={isSavingChannel}
+                      style={{ color: '#EF4444', borderColor: 'rgba(239, 68, 68, 0.3)', fontSize: '0.8rem' }}
+                    >
+                      Disconnect Channel
+                    </button>
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setIsChannelModalOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleSaveChannelConfig}
+                        disabled={isSavingChannel}
+                      >
+                        {isSavingChannel ? 'Saving...' : 'Save & Connect'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab: Simulator */}
+              {channelModalTab === 'simulate' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1 }}>
+                  <div style={{
+                    padding: '12px 14px',
+                    borderRadius: '8px',
+                    background: 'rgba(99, 102, 241, 0.08)',
+                    border: '1px solid rgba(99, 102, 241, 0.2)',
+                    fontSize: '0.78rem',
+                    color: 'var(--text-secondary)'
+                  }}>
+                    💡 <strong>OmniRoute Agent Simulator</strong>: Test sending messages from {selectedChannel.toUpperCase()} directly into RETEH without requiring a public webhook domain.
+                  </div>
+
+                  {/* Chat Log Window */}
+                  <div style={{
+                    flex: 1,
+                    minHeight: '220px',
+                    maxHeight: '300px',
+                    overflowY: 'auto',
+                    padding: '14px',
+                    borderRadius: '10px',
+                    background: 'rgba(0,0,0,0.4)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px'
+                  }}>
+                    {simLog.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', padding: '40px 0' }}>
+                        No simulation messages sent yet. Type a query below to interact with the RETEH assistant!
+                      </div>
+                    ) : (
+                      simLog.map(item => (
+                        <div
+                          key={item.id}
+                          style={{
+                            alignSelf: item.isUser ? 'flex-end' : 'flex-start',
+                            maxWidth: '85%',
+                            padding: '10px 14px',
+                            borderRadius: '12px',
+                            background: item.isUser ? 'var(--accent-primary)' : item.isError ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255,255,255,0.06)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.82rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '4px',
+                            border: item.isError ? '1px solid #EF4444' : 'none'
+                          }}
+                        >
+                          <div style={{ fontSize: '0.7rem', opacity: 0.75, display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                            <span>{item.sender}</span>
+                            <span>{item.time}</span>
+                          </div>
+                          <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>{item.message}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Simulator Input Box */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                      <input
+                        type="text"
+                        value={simSender}
+                        onChange={(e) => setSimSender(e.target.value)}
+                        placeholder="Sender name"
+                        style={{
+                          width: '120px',
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          background: 'rgba(0,0,0,0.3)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.82rem',
+                          outline: 'none'
+                        }}
+                      />
+                      <input
+                        type="text"
+                        value={simMessage}
+                        onChange={(e) => setSimMessage(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && !isSimulating && handleRunSimulation()}
+                        placeholder={`Message RETEH via ${selectedChannel}...`}
+                        style={{
+                          flex: 1,
+                          padding: '8px 14px',
+                          borderRadius: '8px',
+                          background: 'rgba(0,0,0,0.3)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.82rem',
+                          outline: 'none'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={isSimulating || !simMessage.trim()}
+                        onClick={handleRunSimulation}
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <Send size={14} />
+                        {isSimulating ? 'Processing...' : 'Send'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab: Webhooks */}
+              {channelModalTab === 'webhooks' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Copy these webhook endpoints to configure live interactive ingress for RETEH:
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {[
+                      { channel: 'Telegram Bot Webhook', method: 'POST', path: '/api/channels/telegram/webhook', tip: 'Use setWebhook method in Telegram Bot API' },
+                      { channel: 'Discord Inbound Interactions', method: 'POST', path: '/api/channels/discord/inbound', tip: 'Forward interaction payload or custom bot events' },
+                      { channel: 'WhatsApp Cloud API Webhook', method: 'GET / POST', path: '/api/channels/whatsapp/webhook', tip: 'Configure in Meta Developers Portal with verify token' },
+                    ].map((w, idx) => (
+                      <div key={idx} style={{
+                        padding: '14px',
+                        borderRadius: '10px',
+                        background: 'rgba(0,0,0,0.3)',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.82rem' }}>{w.channel}</span>
+                          <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)', fontSize: '0.7rem' }}>
+                            {w.method}
+                          </span>
+                        </div>
+                        <code style={{
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          background: 'rgba(255,255,255,0.03)',
+                          border: '1px solid rgba(255,255,255,0.05)',
+                          fontSize: '0.78rem',
+                          color: '#A78BFA'
+                        }}>
+                          http://localhost:8000{w.path}
+                        </code>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{w.tip}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

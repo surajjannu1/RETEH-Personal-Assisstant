@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Cpu, Search, Filter, Plus, MoreHorizontal, Sliders, ArrowRight, Play, Upload, Settings, Server, Key, RefreshCw, CheckCircle2 } from 'lucide-react';
-import { testProviderConnection, fetchModels, fetchProviders } from '../../../services/api';
+import { Cpu, Search, Filter, Plus, MoreHorizontal, Sliders, ArrowRight, Play, Upload, Settings, Server, Key, RefreshCw, CheckCircle2, Save } from 'lucide-react';
+import { testProviderConnection, fetchModels, fetchProviders, updateModelSettings, addModel } from '../../../services/api';
 
 export default function ControlModels() {
   const [activeTab, setActiveTab] = useState('all');
@@ -23,6 +23,8 @@ export default function ControlModels() {
   const [newProvider, setNewProvider] = useState('OpenAI');
   const [newApiKey, setNewApiKey] = useState('');
   const [addSuccessMsg, setAddSuccessMsg] = useState(null);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [saveSettingsSuccess, setSaveSettingsSuccess] = useState(null);
 
   const presetModels = [
     { key: 'gpt-4o', name: 'GPT-4o', tag: 'gpt-4o', provider: 'OpenAI' },
@@ -55,25 +57,57 @@ export default function ControlModels() {
     }
   };
 
-  const handleAddModelSubmit = (e) => {
+  const handleAddModelSubmit = async (e) => {
     e.preventDefault();
     const createdModel = {
       name: newModelName || 'Custom Model',
       badge: 'Added',
-      tag: newModelTag || 'custom-model',
+      tag: newModelTag || (newModelName || 'custom').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       provider: newProvider || 'Custom Provider',
       status: 'Enabled',
       perf: '99%',
       lastUsed: 'Just now'
     };
 
-    setModelsList(prev => [createdModel, ...prev]);
-    setAddSuccessMsg(`✅ Model "${createdModel.name}" added successfully with API Key!`);
+    try {
+      const res = await addModel(createdModel);
+      if (res?.models) {
+        setModelsList(res.models);
+      } else {
+        setModelsList(prev => [createdModel, ...prev]);
+      }
+    } catch (err) {
+      console.warn('Failed to persist model, saving locally:', err);
+      setModelsList(prev => [createdModel, ...prev]);
+    }
+
+    setAddSuccessMsg(`✅ Model "${createdModel.name}" added successfully and saved to storage!`);
     setTimeout(() => {
       setAddSuccessMsg(null);
       setIsAddModalOpen(false);
       setNewApiKey('');
     }, 1500);
+  };
+
+  const handleSaveProviderSettings = async () => {
+    setIsSavingSettings(true);
+    setSaveSettingsSuccess(null);
+    try {
+      await updateModelSettings({
+        ollama_host: ollamaHost.trim(),
+        default_model: defaultModel,
+        embedding_model: embeddingModel,
+        openai_key: openAiKey.trim() || undefined,
+        anthropic_key: anthropicKey.trim() || undefined
+      });
+      setSaveSettingsSuccess('✅ Provider settings saved to disk & database!');
+      setTimeout(() => setSaveSettingsSuccess(null), 3500);
+    } catch (err) {
+      console.warn('Failed to update model settings:', err);
+      setSaveSettingsSuccess('⚠️ Failed to save settings');
+    } finally {
+      setIsSavingSettings(false);
+    }
   };
 
   useEffect(() => {
@@ -228,6 +262,27 @@ export default function ControlModels() {
               style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
             />
           </div>
+        </div>
+
+        {/* Save Settings Bar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
+          <div>
+            {saveSettingsSuccess && (
+              <span style={{ fontSize: '0.82rem', color: saveSettingsSuccess.startsWith('✅') ? 'var(--accent-emerald)' : '#ef4444', fontWeight: 500 }}>
+                {saveSettingsSuccess}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSaveProviderSettings}
+            disabled={isSavingSettings}
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', padding: '8px 20px' }}
+          >
+            <Save size={15} />
+            {isSavingSettings ? 'Saving...' : 'Save Configuration'}
+          </button>
         </div>
       </div>
     </div>

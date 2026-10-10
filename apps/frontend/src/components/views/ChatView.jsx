@@ -1242,24 +1242,43 @@ export default function ChatView() {
   const [selectedSkillIdx, setSelectedSkillIdx] = useState(0);
 
   useEffect(() => {
-    fetchSkills().then(res => {
-      let skills = (res && Array.isArray(res.skills)) ? [...res.skills] : [];
-      if (!skills.some(s => s.name === 'github')) {
-        skills.unshift({
-          name: 'github',
-          description: 'GitHub operations: /github repos, /github status, /github issues, /github prs',
-          tags: ['git', 'code', 'repos', 'pulls', 'issues'],
-          is_builtin: true
-        });
-      }
-      setAvailableSkills(skills);
-    }).catch(() => {
-      setAvailableSkills([{
+    const builtinSkills = [
+      {
         name: 'github',
         description: 'GitHub operations: /github repos, /github status, /github issues, /github prs',
         tags: ['git', 'code', 'repos', 'pulls', 'issues'],
         is_builtin: true
-      }]);
+      },
+      {
+        name: 'gmail',
+        description: 'Gmail operations: /gmail (unread emails), /gmail [query]',
+        tags: ['gmail', 'email', 'inbox', 'messages', 'mail'],
+        is_builtin: true
+      },
+      {
+        name: 'calendar',
+        description: 'Google Calendar operations: /calendar (upcoming meetings & agenda)',
+        tags: ['calendar', 'events', 'meeting', 'agenda', 'schedule'],
+        is_builtin: true
+      },
+      {
+        name: 'drive',
+        description: 'Google Drive operations: /drive [filename search]',
+        tags: ['drive', 'files', 'docs', 'storage'],
+        is_builtin: true
+      }
+    ];
+
+    fetchSkills().then(res => {
+      let skills = (res && Array.isArray(res.skills)) ? [...res.skills] : [];
+      for (const b of builtinSkills) {
+        if (!skills.some(s => s.name === b.name)) {
+          skills.unshift(b);
+        }
+      }
+      setAvailableSkills(skills);
+    }).catch(() => {
+      setAvailableSkills(builtinSkills);
     });
   }, []);
 
