@@ -345,6 +345,152 @@ class ToolRegistry:
             }
         )
 
+        # Google Workspace Integration Tools
+        from apps.runtime.tools.builtin.google_tool import GoogleTools
+        self.register_tool(
+            name="gmail.status",
+            func=GoogleTools.gmail_status,
+            description="Check Google Workspace connection and active Gmail/Calendar/Drive services",
+            parameters={"type": "object", "properties": {}}
+        )
+        self.register_tool(
+            name="gmail.list_messages",
+            func=GoogleTools.list_messages,
+            description="List Gmail messages matching search query (e.g. 'is:unread', 'from:boss@work.com')",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query filter (default 'is:unread')"},
+                    "limit": {"type": "integer", "description": "Max number of messages to return (default 10)"}
+                }
+            }
+        )
+        self.register_tool(
+            name="gmail.read_message",
+            func=GoogleTools.read_message,
+            description="Read the complete subject, sender, and text body of a specific email by message_id",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "message_id": {"type": "string", "description": "Unique Gmail message ID"}
+                },
+                "required": ["message_id"]
+            }
+        )
+        self.register_tool(
+            name="gmail.send_message",
+            func=GoogleTools.send_message,
+            description="Send an email to a recipient via Gmail",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string", "description": "Recipient email address"},
+                    "subject": {"type": "string", "description": "Email subject line"},
+                    "body": {"type": "string", "description": "Email body content"}
+                },
+                "required": ["to", "subject", "body"]
+            }
+        )
+        self.register_tool(
+            name="calendar.list_events",
+            func=GoogleTools.list_calendar_events,
+            description="List upcoming meetings and agenda appointments from primary Google Calendar",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "time_min": {"type": "string", "description": "Optional start time ISO 8601 (default now)"},
+                    "limit": {"type": "integer", "description": "Max number of events to return (default 10)"}
+                }
+            }
+        )
+        self.register_tool(
+            name="calendar.create_event",
+            func=GoogleTools.create_event,
+            description="Create a new event or meeting in primary Google Calendar",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string", "description": "Title or summary of meeting"},
+                    "start_time": {"type": "string", "description": "Start ISO 8601 time string (e.g. '2026-10-11T15:00:00Z')"},
+                    "end_time": {"type": "string", "description": "End ISO 8601 time string (e.g. '2026-10-11T16:00:00Z')"},
+                    "description": {"type": "string", "description": "Optional agenda/description"}
+                },
+                "required": ["summary", "start_time", "end_time"]
+            }
+        )
+        self.register_tool(
+            name="drive.search_files",
+            func=GoogleTools.search_drive_files,
+            description="Search files and documents on Google Drive by name or keywords",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "File name search query"},
+                    "limit": {"type": "integer", "description": "Max files to return (default 10)"}
+                }
+            }
+        )
+
+        # OmniRoute Messaging Channel Tools
+        from apps.runtime.tools.builtin.channel_tool import ChannelTools
+        self.register_tool(
+            name="channel.status",
+            func=ChannelTools.get_status,
+            description="Check live operational status of OmniRoute channels (Telegram, Discord, WhatsApp)",
+            parameters={"type": "object", "properties": {}}
+        )
+        self.register_tool(
+            name="channel.broadcast",
+            func=ChannelTools.broadcast,
+            description="Broadcast a notification message to all active messaging channels (Telegram, Discord, WhatsApp)",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Alert or message text to broadcast"}
+                },
+                "required": ["message"]
+            }
+        )
+        self.register_tool(
+            name="telegram.send_message",
+            func=ChannelTools.send_telegram,
+            description="Send a message to a Telegram chat ID or active user",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Text content of the message"},
+                    "chat_id": {"type": "string", "description": "Optional Telegram chat ID"}
+                },
+                "required": ["message"]
+            }
+        )
+        self.register_tool(
+            name="discord.send_message",
+            func=ChannelTools.send_discord,
+            description="Send a notification message or alert to Discord",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Message text to deliver to Discord"},
+                    "channel_id": {"type": "string", "description": "Optional Discord channel ID"}
+                },
+                "required": ["message"]
+            }
+        )
+        self.register_tool(
+            name="whatsapp.send_message",
+            func=ChannelTools.send_whatsapp,
+            description="Send a WhatsApp message to a recipient phone number via Meta Cloud API or Twilio",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string", "description": "Recipient phone number with country code (e.g. +1234567890)"},
+                    "message": {"type": "string", "description": "Text message content"}
+                },
+                "required": ["to", "message"]
+            }
+        )
+
     def register_tool(
         self,
         name: str,
@@ -444,12 +590,48 @@ class ToolRegistry:
             "create_issue": "github.create_issue",
             "github_pulls": "github.list_pull_requests",
             "github_prs": "github.list_pull_requests",
-            "list_prs": "github.list_pull_requests"
+            "list_prs": "github.list_pull_requests",
+            "gmail_status": "gmail.status",
+            "gmail_messages": "gmail.list_messages",
+            "list_emails": "gmail.list_messages",
+            "list_messages": "gmail.list_messages",
+            "read_email": "gmail.read_message",
+            "read_message": "gmail.read_message",
+            "send_email": "gmail.send_message",
+            "send_message": "gmail.send_message",
+            "calendar_events": "calendar.list_events",
+            "list_events": "calendar.list_events",
+            "create_event": "calendar.create_event",
+            "calendar_create": "calendar.create_event",
+            "schedule_meeting": "calendar.create_event",
+            "drive_search": "drive.search_files",
+            "search_drive": "drive.search_files",
+            "broadcast": "channel.broadcast",
+            "send_broadcast": "channel.broadcast",
+            "send_telegram": "telegram.send_message",
+            "send_discord": "discord.send_message",
+            "send_whatsapp": "whatsapp.send_message",
+            "channels_status": "channel.status",
+            "channel_status": "channel.status"
         }
         if lower in aliases:
             return aliases[lower]
 
-        # 2. File and GitHub tool dispatch based on arguments
+        # 2. File, GitHub, and Google tool dispatch based on arguments
+        if lower in ["gmail", "email", "mail"]:
+            if any(k in args for k in ["send", "to", "subject"]):
+                return "gmail.send_message"
+            if any(k in args for k in ["read", "message_id", "id"]):
+                return "gmail.read_message"
+            return "gmail.list_messages"
+
+        if lower in ["calendar", "cal", "events", "meeting"]:
+            if any(k in args for k in ["create", "start_time", "start", "summary"]):
+                return "calendar.create_event"
+            return "calendar.list_events"
+
+        if lower in ["drive", "gdrive"]:
+            return "drive.search_files"
         if lower in ["github", "git"]:
             if any(k in args for k in ["list_repos", "repos", "repositories"]):
                 return "github.list_repos"

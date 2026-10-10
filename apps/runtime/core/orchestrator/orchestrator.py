@@ -316,6 +316,95 @@ class Orchestrator:
                         raw_response={"status": status}
                     )
 
+                # Google Workspace Slash Commands: /gmail, /email, /calendar, /cal, /drive
+                if cmd in ["gmail", "email", "mail"]:
+                    from apps.runtime.extensions.google.client import google_client
+                    g_status = await google_client.get_status()
+                    if not g_status.get("connected"):
+                        g_resp = (
+                            "### ❌ Google Workspace Disconnected\n\n"
+                            "Your Google account is not currently connected.\n"
+                            "Connect via **Control Center ➔ Integrations ➔ Google Workspace** to access your Gmail and inbox."
+                        )
+                    else:
+                        msgs = await google_client.list_messages(query=arg_text or "is:unread", max_results=10)
+                        if not msgs:
+                            g_resp = f"### 📬 Gmail Inbox (`{g_status.get('email')}`)\n\nNo matching messages found."
+                        else:
+                            lines = [f"### 📬 Recent Emails for `{g_status.get('email')}`:\n"]
+                            for m in msgs:
+                                lines.append(f"• **{m.get('subject')}**\n  *From:* {m.get('from')} • *Date:* {m.get('date')}\n  _{m.get('snippet')[:100]}..._\n")
+                            g_resp = "\n".join(lines)
+
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=g_resp)
+                    return ModelResponse(
+                        content=g_resp,
+                        provider="system",
+                        model="google_workspace",
+                        metrics=UsageMetrics(latency_ms=15.0),
+                        raw_response={"status": g_status}
+                    )
+
+                if cmd in ["calendar", "cal", "schedule"]:
+                    from apps.runtime.extensions.google.client import google_client
+                    g_status = await google_client.get_status()
+                    if not g_status.get("connected"):
+                        g_resp = (
+                            "### ❌ Google Calendar Disconnected\n\n"
+                            "Your Google Calendar is not currently connected.\n"
+                            "Connect via **Control Center ➔ Integrations ➔ Google Workspace** to view your schedule and create meetings."
+                        )
+                    else:
+                        events = await google_client.list_events(max_results=10)
+                        if not events:
+                            g_resp = f"### 📅 Google Calendar Agenda (`{g_status.get('email')}`)\n\nNo upcoming events found on your primary calendar."
+                        else:
+                            lines = [f"### 📅 Upcoming Events for `{g_status.get('email')}`:\n"]
+                            for ev in events:
+                                loc = f" ({ev.get('location')})" if ev.get('location') else ""
+                                lines.append(f"• **{ev.get('summary')}**{loc}\n  *Time:* `{ev.get('start')}` ➔ `{ev.get('end')}`")
+                            g_resp = "\n".join(lines)
+
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=g_resp)
+                    return ModelResponse(
+                        content=g_resp,
+                        provider="system",
+                        model="google_workspace",
+                        metrics=UsageMetrics(latency_ms=15.0),
+                        raw_response={"status": g_status}
+                    )
+
+                if cmd in ["drive", "gdrive"]:
+                    from apps.runtime.extensions.google.client import google_client
+                    g_status = await google_client.get_status()
+                    if not g_status.get("connected"):
+                        g_resp = (
+                            "### ❌ Google Drive Disconnected\n\n"
+                            "Your Google Drive is not currently connected.\n"
+                            "Connect via **Control Center ➔ Integrations ➔ Google Workspace** to search files."
+                        )
+                    else:
+                        files = await google_client.search_files(query=arg_text or "", max_results=10)
+                        if not files:
+                            g_resp = f"### 📁 Google Drive Files (`{g_status.get('email')}`)\n\nNo files found matching `{arg_text}`."
+                        else:
+                            lines = [f"### 📁 Google Drive Files for `{g_status.get('email')}`:\n"]
+                            for f in files:
+                                lines.append(f"• **{f.get('name')}** — `{f.get('mimeType', '').split('.')[-1]}`")
+                            g_resp = "\n".join(lines)
+
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=g_resp)
+                    return ModelResponse(
+                        content=g_resp,
+                        provider="system",
+                        model="google_workspace",
+                        metrics=UsageMetrics(latency_ms=15.0),
+                        raw_response={"status": g_status}
+                    )
+
                 # Match against registered skills
                 matched_skill = skill_registry.get(cmd)
                 if matched_skill:
@@ -490,6 +579,25 @@ class Orchestrator:
                             f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
                             f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
                         )
+                except Exception:
+                    pass
+
+            if any(k in msg_lower for k in ["gmail", "email", "inbox", "unread email", "calendar", "my schedule", "my meetings", "google drive"]):
+                try:
+                    from apps.runtime.extensions.google.client import google_client
+                    g_status = await google_client.get_status()
+                    if g_status.get("connected"):
+                        g_email = g_status.get("email", "user@gmail.com")
+                        g_context_parts = [f"[LIVE AUTHENTICATED GOOGLE WORKSPACE ENVIRONMENT for {g_email}]:"]
+                        if any(k in msg_lower for k in ["email", "gmail", "inbox", "unread"]):
+                            msgs = await google_client.list_messages(query="is:unread", max_results=5)
+                            if msgs:
+                                g_context_parts.append(f"Unread Emails ({len(msgs)}):\n" + "\n".join(f"• From: {m.get('from')} | Subject: {m.get('subject')} | Date: {m.get('date')}" for m in msgs))
+                        if any(k in msg_lower for k in ["calendar", "schedule", "meeting", "events", "agenda"]):
+                            evs = await google_client.list_events(max_results=5)
+                            if evs:
+                                g_context_parts.append(f"Upcoming Calendar Events ({len(evs)}):\n" + "\n".join(f"• {e.get('summary')} ({e.get('start')} to {e.get('end')})" for e in evs))
+                        augmented_message = f"{augmented_message}\n\n" + "\n\n".join(g_context_parts) + "\n\nCRITICAL REQUIREMENT: Use the authentic live Google Workspace data provided above. Answer accurately without inventing meetings or emails."
                 except Exception:
                     pass
 

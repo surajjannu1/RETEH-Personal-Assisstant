@@ -18,3 +18,21 @@ async def test_sqlite_memory_repository(tmp_path):
     await repo.save_memory("pref_language", "Python", category="preferences")
     val = await repo.get_memory("pref_language")
     assert val == "Python"
+
+    # Detailed memories
+    detailed = await repo.get_detailed_memories()
+    assert any(m["title"] == "pref_language" for m in detailed)
+
+    # Knowledge bases CRUD
+    kb = await repo.create_knowledge_base("Testing KB", "Documentation", "Testing description")
+    assert kb["name"] == "Testing KB"
+    all_kbs = await repo.list_knowledge_bases()
+    assert any(k["name"] == "Testing KB" for k in all_kbs)
+
+    # Delete KB
+    deleted = await repo.delete_knowledge_base(kb["id"])
+    assert deleted is True
+
+    # Delete memory
+    del_mem = await repo.delete_memory("pref_language")
+    assert del_mem is True

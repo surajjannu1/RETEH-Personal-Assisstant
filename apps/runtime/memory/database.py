@@ -1,6 +1,7 @@
 import sqlite3
 import asyncio
 import logging
+import time
 from pathlib import Path
 from apps.runtime.config import settings
 
@@ -55,6 +56,53 @@ class Database:
                 updated_at REAL NOT NULL
             );
             """)
+
+            db.execute("""
+            CREATE TABLE IF NOT EXISTS knowledge_bases (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL,
+                desc TEXT DEFAULT '',
+                memories INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'Synced',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            """)
+
+            # Seed default knowledge bases if empty
+            try:
+                cursor = db.execute("SELECT COUNT(*) FROM knowledge_bases")
+                if cursor.fetchone()[0] == 0:
+                    now = time.time()
+                    initial_kbs = [
+                        ("kb-1", "Core System Context", "Documentation", "System architecture & assistant configuration", 142, "Synced", now, now),
+                        ("kb-2", "User Preferences & Profile", "Personalization", "Saved preferences, coding standards, and tools", 68, "Synced", now, now),
+                        ("kb-3", "Project Workspace Index", "Codebase", "Indexed files, dependencies, and git repositories", 320, "Synced", now, now),
+                    ]
+                    db.executemany(
+                        "INSERT INTO knowledge_bases (id, name, type, desc, memories, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        initial_kbs
+                    )
+            except Exception as e:
+                logger.debug(f"Could not seed initial knowledge bases: {e}")
+
+            # Seed default memories if empty
+            try:
+                cursor = db.execute("SELECT COUNT(*) FROM memories")
+                if cursor.fetchone()[0] == 0:
+                    now = time.time()
+                    initial_mems = [
+                        ("User Tech Stack Preference", "React 19, Vite, Vanilla CSS, Python FastAPI, SQLite WAL, NVIDIA NIM", "Preference", now, now),
+                        ("Project Architecture Context", "RETEH Personal Assistant with local SQLite trigram FTS5 memory and multi-channel gateways", "Context", now, now),
+                        ("Resume & Bio Highlights", "Full-stack AI developer with LangChain, PyTorch, and distributed autonomous agents experience", "Document", now, now),
+                    ]
+                    db.executemany(
+                        "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                        initial_mems
+                    )
+            except Exception as e:
+                logger.debug(f"Could not seed initial memories: {e}")
 
             # Initialize FTS5 Trigram Virtual Table
             try:

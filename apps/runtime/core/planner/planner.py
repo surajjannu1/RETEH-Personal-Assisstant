@@ -97,6 +97,15 @@ class Planner:
         ]):
             return RequestIntent.ACTION_REQUIRED
 
+        # 9. Google Workspace Actions (Gmail, Calendar, Drive)
+        if any(k in msg_lower for k in [
+            "send an email", "send email", "send a mail", "send mail", "draft an email",
+            "check my emails", "check emails", "unread emails", "check inbox", "my inbox",
+            "schedule a meeting", "schedule meeting", "create calendar event", "add to calendar",
+            "schedule an event", "calendar event", "search google drive", "search drive"
+        ]):
+            return RequestIntent.ACTION_REQUIRED
+
         # General Conversational Queries
         return RequestIntent.INFORMATIONAL
 
@@ -137,6 +146,18 @@ class Planner:
                 steps.append(TaskStep(
                     step_id=1,
                     description=f"Autonomous GitHub action for: {message}",
+                    target_agent="agent_loop",
+                    permission_required=False
+                ))
+
+            # C. Google Workspace Actions (Gmail & Calendar) -> Direct to AgentLoop
+            elif any(k in msg_lower for k in [
+                "send an email", "send email", "send mail", "unread emails", "check my emails", "check inbox",
+                "schedule a meeting", "schedule meeting", "calendar event", "create calendar event"
+            ]):
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Autonomous Google Workspace action for: {message}",
                     target_agent="agent_loop",
                     permission_required=False
                 ))

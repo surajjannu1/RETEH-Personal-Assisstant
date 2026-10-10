@@ -24,6 +24,33 @@ class TelegramChannel(BaseChannel):
         self._poll_task: Optional[asyncio.Task] = None
         self._last_update_id = 0
 
+    def configure(self, token: Optional[str] = None):
+        """Update Telegram bot token dynamically"""
+        if token is not None:
+            self.token = token.strip()
+            self.api_base = f"https://api.telegram.org/bot{self.token}" if self.token else ""
+            self.enabled = bool(self.token)
+
+    async def process_incoming_update(self, update: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Process inbound Telegram update (from webhook or manual trigger)"""
+        msg = update.get("message", {})
+        text = msg.get("text", "")
+        chat = msg.get("chat", {})
+        chat_id = str(chat.get("id", ""))
+        sender = msg.get("from", {}).get("username", "user")
+
+        if text and chat_id:
+            answer = await self.handle_incoming(sender, text, chat_id)
+            if answer:
+                await self.send_message(chat_id, answer)
+            return {
+                "chat_id": chat_id,
+                "sender": sender,
+                "query": text,
+                "response": answer
+            }
+        return None
+
     async def start(self):
         if not self.enabled or not self.token:
             logger.info("TelegramChannel disabled (no TELEGRAM_BOT_TOKEN configured).")
