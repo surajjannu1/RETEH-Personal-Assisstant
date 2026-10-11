@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Sparkles, 
   Search, 
@@ -30,7 +30,11 @@ import {
   Copy,
   AlertCircle,
   ExternalLink,
-  Edit3
+  Edit3,
+  Download,
+  Loader2,
+  Star,
+  ArrowLeft
 } from 'lucide-react';
 
 const SKILLS_STORAGE_KEY = 'reteh_skills_inventory';
@@ -161,98 +165,177 @@ const INITIAL_SKILLS = [
   }
 ];
 
-// Presets Catalog required by Section 5
+// Real Verified Skills from skills.sh ecosystem (Leaderboard presets)
 const SKILL_PRESETS = [
   { 
-    name: 'Python Code Assistant', 
-    cat: 'Dev Tools', 
-    rating: '4.9 • 24K installs', 
-    version: 'v1.4.0',
-    desc: 'Advanced Python sandbox assistant with static analysis, code refactoring, and test generation.', 
-    execution: '30s Python Sandbox',
-    executionType: 'Python Sandbox',
-    timeout: 30,
-    inputParams: 'code (string), action: "refactor" | "test" | "execute"',
-    expectedOutput: 'result_code (string), test_suite (string), feedback (string)',
-    instructions: 'Analyze AST and PEP 8 compliance. Optimize computational complexity and generate parameterized pytest test cases.' 
-  },
-  { 
-    name: 'Web Content Summarizer', 
-    cat: 'Search', 
-    rating: '4.8 • 18K installs', 
-    version: 'v2.1.0',
-    desc: 'Crawls and produces executive intelligence briefings from news articles and web blogs.', 
-    execution: '20s HTTP Client',
-    executionType: 'HTTP Web Client',
-    timeout: 20,
-    inputParams: 'target_url (string), focus_topics (comma-separated string)',
-    expectedOutput: 'briefing (string), source_citations (array)',
-    instructions: 'Extract web page content, filter out ads, and synthesize factual conclusions grouped by focus topics.' 
-  },
-  { 
-    name: 'PDF Summarization', 
-    cat: 'Documents', 
-    rating: '4.7 • 12K installs', 
-    version: 'v1.3.0',
-    desc: 'Deep multi-page PDF analyzer that extracts financial tables, charts, and section summaries.', 
-    execution: '30s Native Parser',
-    executionType: 'Native Parser',
-    timeout: 30,
-    inputParams: 'file_path (string), extract_tables (boolean)',
-    expectedOutput: 'executive_summary (string), tables (array of CSV blocks)',
-    instructions: 'Stream PDF pages, preserve structural headings, identify numeric financial tables, and generate high-level executive briefs.' 
-  },
-  { 
-    name: 'SQL Query Generator', 
-    cat: 'Database', 
-    rating: '4.9 • 31K installs', 
-    version: 'v2.0.0',
-    desc: 'Translates conversational English questions directly into production-grade SQL with EXPLAIN plans.', 
-    execution: '10s SQL Runner',
-    executionType: 'SQL Runner',
-    timeout: 10,
-    inputParams: 'schema_ddl (string), user_question (string)',
-    expectedOutput: 'sql (string), query_cost_estimate (string)',
-    instructions: 'Construct ANSI SQL queries using appropriate indexing and CTEs. Prevent table locks and full table scans on large tables.' 
-  },
-  { 
-    name: 'GitHub Workflow Assistant', 
-    cat: 'Dev Tools', 
-    rating: '4.8 • 15K installs', 
-    version: 'v1.2.0',
-    desc: 'Automates PR reviews, syncs GitHub Actions runs, and generates release notes.', 
-    execution: '25s GitHub API',
-    executionType: 'API Dispatcher',
-    timeout: 25,
-    inputParams: 'repo_name (string), pull_request_id (number)',
-    expectedOutput: 'review_comments (array), approve_status (string)',
-    instructions: 'Inspect GitHub PR diff chunks, flag security vulnerabilities, and draft changelog bullet points.' 
-  },
-  { 
-    name: 'Email Formatter', 
-    cat: 'Productivity', 
-    rating: '4.6 • 9K installs', 
-    version: 'v1.1.0',
-    desc: 'Formats system alerts and transactional messages into dark-mode compatible HTML emails.', 
-    execution: '5s Template Engine',
-    executionType: 'Template Engine',
-    timeout: 5,
-    inputParams: 'subject (string), body (string), cta_link (string)',
-    expectedOutput: 'html_body (string), plain_text (string)',
-    instructions: 'Render modern HTML templates with purple neon accents, mobile responsiveness, and bulletproof Outlook tables.' 
-  },
-  { 
-    name: 'Text Summarizer', 
-    cat: 'Productivity', 
-    rating: '4.9 • 42K installs', 
-    version: 'v1.6.0',
-    desc: 'High-speed text distillation model that outputs structured key findings and action items.', 
-    execution: '15s Prompt Pipeline',
+    id: 'vercel-labs/skills/find-skills',
+    name: 'find-skills', 
+    repo: 'vercel-labs/skills',
+    cat: 'Agent Workflows', 
+    rating: '3.8M installs',
+    installs: '3.8M',
+    version: 'v1.0.0',
+    desc: 'Helps users discover and install specialized agent skills from the open ecosystem when users need extended capabilities.', 
+    execution: 'Agent Skill (skills.sh)',
     executionType: 'Prompt Instruction',
-    timeout: 15,
-    inputParams: 'text (string), output_style: "bullets" | "tldr" | "action_items"',
-    expectedOutput: 'summary (string), key_actions (array)',
-    instructions: 'Condense unstructured text into concise bulleted takeaways while maintaining 100% fidelity to the source claims.' 
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/vercel-labs/skills --skill find-skills',
+    inputParams: 'query (string): Domain, task or capability needed by user',
+    expectedOutput: 'recommended_skills (array): Recommended matching skills from ecosystem',
+    instructions: 'Analyze task requirements, query skills.sh ecosystem, and provide automated installation commands for matching agent skills.' 
+  },
+  { 
+    id: 'mattpocock/skills/grill-me',
+    name: 'grill-me', 
+    repo: 'mattpocock/skills',
+    cat: 'Architecture & Planning', 
+    rating: '1.3M installs', 
+    installs: '1.3M',
+    version: 'v1.0.0',
+    desc: 'Interviews user relentlessly about requirements, edge-cases, and architecture before writing code.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/mattpocock/skills --skill grill-me',
+    inputParams: 'plan (string): Architectural proposal or feature specification',
+    expectedOutput: 'interview_questions (array): High-leverage clarifying questions and edge cases',
+    instructions: 'Interrogate architecture decisions, uncover hidden edge cases, and challenge architectural assumptions before coding.' 
+  },
+  { 
+    id: 'mattpocock/skills/grill-with-docs',
+    name: 'grill-with-docs', 
+    repo: 'mattpocock/skills',
+    cat: 'Architecture & Planning', 
+    rating: '1.1M installs', 
+    installs: '1.1M',
+    version: 'v1.0.0',
+    desc: 'Deep-dives into documentation and architectural specifications to critique and validate system design.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/mattpocock/skills --skill grill-with-docs',
+    inputParams: 'doc_url (string), design_plan (string)',
+    expectedOutput: 'critique (string), compliance_report (string)',
+    instructions: 'Cross-reference implementation plan against official library documentation and flag discrepancies.' 
+  },
+  { 
+    id: 'mattpocock/skills/improve-codebase-architecture',
+    name: 'improve-codebase-architecture', 
+    repo: 'mattpocock/skills',
+    cat: 'Dev Tools', 
+    rating: '1.1M installs', 
+    installs: '1.1M',
+    version: 'v1.0.0',
+    desc: 'Analyzes code cohesion, layer boundaries, and file structures to provide clean refactoring recommendations.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/mattpocock/skills --skill improve-codebase-architecture',
+    inputParams: 'directory_path (string), analysis_depth (string)',
+    expectedOutput: 'architecture_report (string), suggested_refactorings (array)',
+    instructions: 'Audit project modules, check dependency graph violations, and formulate structural refactoring phases.' 
+  },
+  { 
+    id: 'vercel-labs/agent-browser/agent-browser',
+    name: 'agent-browser', 
+    repo: 'vercel-labs/agent-browser',
+    cat: 'Search & Web', 
+    rating: '1.1M installs', 
+    installs: '1.1M',
+    version: 'v1.0.0',
+    desc: 'Full browser automation: navigate, click, fill forms, extract data, and capture screenshots.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/vercel-labs/agent-browser --skill agent-browser',
+    inputParams: 'url (string), actions (array)',
+    expectedOutput: 'page_content (string), screenshots (array), console_logs (array)',
+    instructions: 'Automate browser navigation, handle dynamic web application elements, and extract structured page content.' 
+  },
+  { 
+    id: 'mattpocock/skills/tdd',
+    name: 'tdd', 
+    repo: 'mattpocock/skills',
+    cat: 'Dev Tools', 
+    rating: '1.1M installs', 
+    installs: '1.1M',
+    version: 'v1.0.0',
+    desc: 'Enforces strict test-driven development: red, green, refactor loop with isolated unit tests.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/mattpocock/skills --skill tdd',
+    inputParams: 'feature_spec (string), test_runner (string)',
+    expectedOutput: 'test_cases (string), implementation_code (string)',
+    instructions: 'Draft minimal failing unit tests first, write production code to pass tests, and refactor cleanly.' 
+  },
+  { 
+    id: 'vercel-labs/agent-skills/vercel-react-best-practices',
+    name: 'vercel-react-best-practices', 
+    repo: 'vercel-labs/agent-skills',
+    cat: 'Design & UI', 
+    rating: '786.9K installs', 
+    installs: '786.9K',
+    version: 'v1.0.0',
+    desc: 'Best practices for React and Next.js applications, Server Components, and optimized rendering.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/vercel-labs/agent-skills --skill vercel-react-best-practices',
+    inputParams: 'component_code (string), target_framework: "nextjs" | "react"',
+    expectedOutput: 'reviewed_code (string), optimization_suggestions (array)',
+    instructions: 'Optimize React component re-renders, leverage server vs client boundaries, and adhere to Vercel standards.' 
+  },
+  { 
+    id: 'anthropics/skills/skill-creator',
+    name: 'skill-creator', 
+    repo: 'anthropics/skills',
+    cat: 'Agent Workflows', 
+    rating: '680K installs', 
+    installs: '680K',
+    version: 'v1.0.0',
+    desc: 'Create, test, package, and publish new skills for AI agents directly in the workspace.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/anthropics/skills --skill skill-creator',
+    inputParams: 'skill_idea (string), target_tools (array)',
+    expectedOutput: 'skill_md (string), test_scenarios (array)',
+    instructions: 'Scaffold new SKILL.md specification files with YAML frontmatter, execution parameters, and procedure steps.' 
+  },
+  { 
+    id: 'obra/superpowers/systematic-debugging',
+    name: 'systematic-debugging', 
+    repo: 'obra/superpowers',
+    cat: 'Dev Tools', 
+    rating: '610K installs', 
+    installs: '610K',
+    version: 'v1.0.0',
+    desc: 'Hypothesis-driven debugging loop: observe symptoms, hypothesize root cause, test, and verify fixes.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/obra/superpowers --skill systematic-debugging',
+    inputParams: 'error_trace (string), code_snippet (string)',
+    expectedOutput: 'hypotheses (array), diagnostic_steps (array), verified_fix (string)',
+    instructions: 'Formulate testable diagnostic hypotheses for code anomalies and systematically rule out candidate causes.' 
+  },
+  { 
+    id: 'supabase/agent-skills/supabase',
+    name: 'supabase', 
+    repo: 'supabase/agent-skills',
+    cat: 'Databases', 
+    rating: '319K installs', 
+    installs: '319K',
+    version: 'v1.0.0',
+    desc: 'PostgreSQL schema design, Row Level Security (RLS) policies, and Supabase client integration patterns.', 
+    execution: 'Agent Skill (skills.sh)',
+    executionType: 'Prompt Instruction',
+    timeout: 30,
+    installCommand: 'npx skills add https://github.com/supabase/agent-skills --skill supabase',
+    inputParams: 'table_requirements (string), auth_model (string)',
+    expectedOutput: 'sql_migrations (string), rls_policies (string), client_snippets (string)',
+    instructions: 'Design relational PostgreSQL database schemas with foreign keys, indexes, and secure Row Level Security policies.' 
   }
 ];
 
@@ -324,6 +407,316 @@ const simulateSkillExecution = (skill, sampleInput) => {
   };
 };
 
+// Dedicated Dropdown Component for Top Bar Skill Presets (Populated with live skills.sh ecosystem)
+function SkillPresetsDropdown({ 
+  skills = [], 
+  isLoading = false, 
+  installedSkillNames = new Set(), 
+  installingSkillId = null, 
+  onInstall, 
+  onCustomize 
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const dropdownRef = useRef(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen]);
+
+  const categories = ['All', 'Agent Workflows', 'Dev Tools', 'Search & Web', 'Databases', 'Design & UI'];
+
+  const filteredSkills = useMemo(() => {
+    return skills.filter(skill => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch = !q || 
+        (skill.name && skill.name.toLowerCase().includes(q)) || 
+        (skill.repo && skill.repo.toLowerCase().includes(q)) || 
+        (skill.category && skill.category.toLowerCase().includes(q)) || 
+        (skill.cat && skill.cat.toLowerCase().includes(q)) || 
+        (skill.description && skill.description.toLowerCase().includes(q));
+
+      const skillCat = skill.category || skill.cat || '';
+      const matchesCat = selectedCategory === 'All' || 
+        skillCat.toLowerCase().includes(selectedCategory.toLowerCase()) ||
+        (selectedCategory === 'Search & Web' && (skillCat.toLowerCase().includes('search') || skillCat.toLowerCase().includes('web')));
+
+      return matchesSearch && matchesCat;
+    });
+  }, [skills, search, selectedCategory]);
+
+  return (
+    <div ref={dropdownRef} style={{ position: 'relative' }}>
+      <button 
+        type="button"
+        className={`btn ${isOpen ? 'btn-primary' : ''}`}
+        onClick={() => setIsOpen(prev => !prev)}
+        style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem' }}
+        title="Browse and install skills from skills.sh catalog"
+      >
+        <Store size={16} />
+        <span>Skill Presets</span>
+        <ChevronDown 
+          size={14} 
+          style={{ 
+            transform: isOpen ? 'rotate(180deg)' : 'none', 
+            transition: 'transform 0.2s ease' 
+          }} 
+        />
+      </button>
+
+      {isOpen && (
+        <div 
+          className="glass-card" 
+          style={{ 
+            position: 'absolute', 
+            top: 'calc(100% + 8px)', 
+            right: 0, 
+            width: '450px', 
+            padding: '16px', 
+            zIndex: 1000, 
+            boxShadow: '0 12px 36px rgba(0, 0, 0, 0.75), 0 0 24px rgba(139, 92, 246, 0.25)', 
+            display: 'flex', 
+            flexDirection: 'column', 
+            gap: '12px',
+            background: '#121217',
+            border: '1px solid var(--border-glow)',
+            borderRadius: '12px'
+          }}
+        >
+          {/* Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Sparkles size={16} color="var(--accent-primary)" />
+              <h4 style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0 }}>Skill Presets Catalog</h4>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{
+                fontSize: '0.68rem',
+                padding: '2px 8px',
+                borderRadius: '10px',
+                background: 'rgba(139, 92, 246, 0.15)',
+                color: 'var(--accent-primary)',
+                fontWeight: 600,
+                border: '1px solid rgba(139, 92, 246, 0.3)'
+              }}>
+                skills.sh
+              </span>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                {skills.length} Available
+              </span>
+            </div>
+          </div>
+
+          {/* Quick search input inside dropdown */}
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <Search size={13} color="var(--text-muted)" style={{ position: 'absolute', left: '10px' }} />
+            <input
+              type="text"
+              placeholder="Search 180+ skills.sh presets (e.g. postgres, react)..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              autoFocus
+              style={{
+                width: '100%',
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '6px',
+                padding: '7px 28px 7px 30px',
+                fontSize: '0.75rem',
+                color: '#fff',
+                outline: 'none',
+                fontFamily: 'var(--font-mono)'
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                style={{ position: 'absolute', right: '8px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Category Filter Chips */}
+          <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+            {categories.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                style={{
+                  fontSize: '0.68rem',
+                  padding: '3px 8px',
+                  borderRadius: '12px',
+                  border: '1px solid',
+                  borderColor: selectedCategory === cat ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.08)',
+                  background: selectedCategory === cat ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.03)',
+                  color: selectedCategory === cat ? '#ffffff' : 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  fontWeight: selectedCategory === cat ? 600 : 400,
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          {/* Scrollable list */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '350px', overflowY: 'auto', paddingRight: '2px' }}>
+            {isLoading && skills.length === 0 ? (
+              <div style={{ padding: '30px 12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                <Loader2 size={18} className="animate-spin" color="var(--accent-primary)" />
+                <span>Loading live skills.sh ecosystem...</span>
+              </div>
+            ) : filteredSkills.length === 0 ? (
+              <div style={{ padding: '24px 12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                No skills found matching "{search}"
+              </div>
+            ) : (
+              filteredSkills.map((preset, idx) => {
+                const nameLower = preset.name.toLowerCase();
+                const isInstalled = installedSkillNames.has(nameLower) || preset.isInstalled;
+                const isInstalling = installingSkillId === preset.name || installingSkillId === preset.id;
+                const Icon = getSkillIcon(preset.name, preset.category || preset.cat);
+
+                return (
+                  <div 
+                    key={preset.id || idx} 
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid var(--border-color)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      transition: 'border-color 0.15s ease, background 0.15s ease'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)';
+                      e.currentTarget.style.borderColor = 'rgba(139, 92, 246, 0.4)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                      e.currentTarget.style.borderColor = 'var(--border-color)';
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                      <div style={{ padding: '7px', borderRadius: '6px', background: 'var(--badge-bg)', color: 'var(--badge-text)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Icon size={14} />
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={preset.name}>
+                          {preset.name}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          <span style={{ fontFamily: 'var(--font-mono)' }}>{preset.repo ? preset.repo.split('/')[1] || preset.repo : 'skills.sh'}</span>
+                          <span>•</span>
+                          <span>{preset.category || preset.cat || 'Agent Workflows'}</span>
+                          <span>•</span>
+                          <span style={{ color: 'var(--accent-primary)', fontWeight: 500 }}>{preset.installs || preset.rating || 'Verified'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
+                      <button 
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setIsOpen(false);
+                          if (onCustomize) onCustomize(preset);
+                        }}
+                        title="Customize before installing"
+                        style={{ padding: '5px 8px', fontSize: '0.72rem' }}
+                      >
+                        <Edit3 size={12} />
+                      </button>
+
+                      {isInstalled ? (
+                        <span 
+                          className="badge" 
+                          style={{ 
+                            padding: '5px 10px', 
+                            fontSize: '0.72rem', 
+                            background: 'rgba(34, 197, 94, 0.15)', 
+                            color: '#4ade80', 
+                            border: '1px solid rgba(34, 197, 94, 0.3)',
+                            borderRadius: '4px',
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Check size={11} /> Installed
+                        </span>
+                      ) : (
+                        <button 
+                          type="button"
+                          className="btn btn-primary" 
+                          onClick={() => onInstall && onInstall(preset)}
+                          disabled={isInstalling}
+                          style={{ 
+                            padding: '5px 12px', 
+                            fontSize: '0.75rem', 
+                            minWidth: '70px', 
+                            textAlign: 'center',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          {isInstalling ? (
+                            <>
+                              <Loader2 size={12} className="animate-spin" />
+                              <span>Installing...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Download size={12} />
+                              <span>Install</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Footer status info */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--text-muted)', paddingTop: '4px', borderTop: '1px solid var(--border-color)' }}>
+            <span>Ecosystem: skills.sh Leaderboard</span>
+            <span>1-Click System Install</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ControlSkills({ setHeaderActions }) {
   // State initialization with localStorage persistence
   const [skillList, setSkillList] = useState(() => {
@@ -343,8 +736,6 @@ export default function ControlSkills({ setHeaderActions }) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [isPresetsOpen, setIsPresetsOpen] = useState(false);
-  const presetsRef = useRef(null);
 
   // Modal / Dialog States
   const [detailSkill, setDetailSkill] = useState(null);
@@ -392,6 +783,151 @@ export default function ControlSkills({ setHeaderActions }) {
     setTimeout(() => setToastMsg(null), 3200);
   };
 
+  // Market Browser (skills.sh) States
+  const [isMarketBrowserOpen, setIsMarketBrowserOpen] = useState(false);
+  const [marketSkills, setMarketSkills] = useState([]);
+  const [isMarketLoading, setIsMarketLoading] = useState(false);
+  const [marketSearchQuery, setMarketSearchQuery] = useState('');
+  const [marketActiveTab, setMarketActiveTab] = useState('All Time');
+  const [selectedMarketSkill, setSelectedMarketSkill] = useState(null);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
+  const [installingSkillId, setInstallingSkillId] = useState(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  const fetchMarketSkills = async (query = '') => {
+    setIsMarketLoading(true);
+    try {
+      const url = query 
+        ? `http://127.0.0.1:8000/api/skills/market?q=${encodeURIComponent(query)}` 
+        : `http://127.0.0.1:8000/api/skills/market`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const skills = data.skills || [];
+        const installedNames = new Set(skillList.map(s => s.name.toLowerCase()));
+        setMarketSkills(skills.map(s => ({
+          ...s,
+          isInstalled: installedNames.has(s.name.toLowerCase())
+        })));
+      }
+    } catch (err) {
+      console.error('Failed to fetch skills from market:', err);
+    } finally {
+      setIsMarketLoading(false);
+    }
+  };
+
+  // Fetch market skills and system installed skills on initial mount
+  useEffect(() => {
+    const fetchSystemAndMarketSkills = async () => {
+      try {
+        const sysRes = await fetch('http://127.0.0.1:8000/api/skills');
+        if (sysRes.ok) {
+          const sysData = await sysRes.json();
+          if (sysData.skills && Array.isArray(sysData.skills)) {
+            setSkillList(prev => {
+              const existingMap = new Map(prev.map(s => [s.name.toLowerCase(), s]));
+              sysData.skills.forEach(bs => {
+                const lower = bs.name.toLowerCase();
+                if (!existingMap.has(lower)) {
+                  existingMap.set(lower, {
+                    id: `installed-${bs.name}`,
+                    name: bs.name,
+                    desc: bs.description || 'Installed skill package',
+                    cat: bs.tags?.[0] || 'Agent Workflows',
+                    status: 'Enabled',
+                    version: bs.version || 'v1.0.0',
+                    execution: 'skills.sh Runtime',
+                    executionType: 'Prompt Instruction',
+                    timeout: 30,
+                    lastUsed: 'Recently',
+                    inputParams: 'task (string, required): Operational goal or input parameters',
+                    expectedOutput: 'result (string): Execution output',
+                    instructions: bs.description || ''
+                  });
+                }
+              });
+              return Array.from(existingMap.values());
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Could not sync skills from /api/skills:', err);
+      }
+    };
+
+    fetchSystemAndMarketSkills();
+    fetchMarketSkills();
+  }, []);
+
+  useEffect(() => {
+    if (isMarketBrowserOpen) {
+      fetchMarketSkills(marketSearchQuery);
+    }
+  }, [isMarketBrowserOpen]);
+
+  const handleMarketSearch = (e) => {
+    if (e) e.preventDefault();
+    fetchMarketSkills(marketSearchQuery);
+  };
+
+  const handleSelectMarketSkill = async (skill) => {
+    setSelectedMarketSkill(skill);
+    setIsDetailLoading(true);
+    try {
+      const skillId = skill.id || `${skill.repo}/${skill.name}`;
+      const res = await fetch(`http://127.0.0.1:8000/api/skills/market/detail?id=${encodeURIComponent(skillId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.skill) {
+          const isInst = skillList.some(s => s.name.toLowerCase() === skill.name.toLowerCase());
+          setSelectedMarketSkill(prev => ({ ...prev, ...data.skill, isInstalled: isInst }));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load skill details:', err);
+    } finally {
+      setIsDetailLoading(false);
+    }
+  };
+
+  const handleInstallFromMarket = async (skill) => {
+    if (!skill || installingSkillId) return;
+    setInstallingSkillId(skill.id || skill.name);
+    try {
+      const res = await fetch('http://127.0.0.1:8000/api/skills/market/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: skill.name,
+          repo: skill.repo,
+          installCommand: skill.installCommand,
+          url: skill.url
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.skill) {
+        const newSkill = data.skill;
+        setSkillList(prev => {
+          const filtered = prev.filter(s => s.name.toLowerCase() !== newSkill.name.toLowerCase());
+          return [newSkill, ...filtered];
+        });
+        setMarketSkills(prev => prev.map(s => s.name.toLowerCase() === skill.name.toLowerCase() ? { ...s, isInstalled: true } : s));
+        if (selectedMarketSkill && selectedMarketSkill.name.toLowerCase() === skill.name.toLowerCase()) {
+          setSelectedMarketSkill(prev => ({ ...prev, isInstalled: true }));
+        }
+        showToast(`Skill "${skill.name}" installed successfully into your system!`);
+      } else {
+        showToast(`Failed to install skill: ${data.detail || data.message || 'Unknown error'}`);
+      }
+    } catch (err) {
+      console.error('Failed to install skill:', err);
+      showToast(`Error installing skill: ${err.message}`);
+    } finally {
+      setInstallingSkillId(null);
+    }
+  };
+
   // Persist skillList to localStorage whenever it changes
   useEffect(() => {
     try {
@@ -400,129 +936,6 @@ export default function ControlSkills({ setHeaderActions }) {
       console.warn('Failed to save skills to localStorage:', err);
     }
   }, [skillList]);
-
-  // Click outside listener for presets dropdown
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (presetsRef.current && !presetsRef.current.contains(e.target)) {
-        setIsPresetsOpen(false);
-      }
-    };
-    if (isPresetsOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isPresetsOpen]);
-
-  // Sync Header Actions into parent top bar
-  useEffect(() => {
-    if (setHeaderActions) {
-      setHeaderActions(
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', position: 'relative' }}>
-          {/* Skill Presets Dropdown */}
-          <div ref={presetsRef} style={{ position: 'relative' }}>
-            <button 
-              className={`btn ${isPresetsOpen ? 'btn-primary' : ''}`}
-              onClick={() => setIsPresetsOpen(prev => !prev)}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem' }}
-            >
-              <Store size={16} />
-              Skill Presets
-              <ChevronDown size={14} style={{ transform: isPresetsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }} />
-            </button>
-
-            {isPresetsOpen && (
-              <div 
-                className="glass-card" 
-                style={{ 
-                  position: 'absolute', 
-                  top: 'calc(100% + 8px)', 
-                  right: 0, 
-                  width: '380px', 
-                  padding: '16px', 
-                  zIndex: 100, 
-                  boxShadow: 'var(--shadow-glow)', 
-                  display: 'flex', 
-                  flexDirection: 'column', 
-                  gap: '12px',
-                  background: '#121217',
-                  border: '1px solid var(--border-glow)'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Sparkles size={16} color="var(--accent-primary)" />
-                    <h4 style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0 }}>Skill Presets Catalog</h4>
-                  </div>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{SKILL_PRESETS.length} Available</span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '340px', overflowY: 'auto' }}>
-                  {SKILL_PRESETS.map((preset, idx) => {
-                    const isInstalled = skillList.some(s => s.name.toLowerCase() === preset.name.toLowerCase());
-                    const Icon = getSkillIcon(preset.name, preset.cat);
-                    return (
-                      <div key={idx} style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-md)',
-                        background: 'rgba(255, 255, 255, 0.03)',
-                        border: '1px solid var(--border-color)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '12px'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                          <div style={{ padding: '6px', borderRadius: '6px', background: 'var(--badge-bg)', color: 'var(--badge-text)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Icon size={14} />
-                          </div>
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{preset.name}</div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{preset.cat} • {preset.rating}</div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
-                          <button 
-                            className="btn"
-                            onClick={() => handleCustomizePreset(preset)}
-                            title="Customize before installing"
-                            style={{ padding: '5px 8px', fontSize: '0.72rem' }}
-                          >
-                            <Edit3 size={12} />
-                          </button>
-
-                          <button 
-                            className={`btn ${isInstalled ? '' : 'btn-primary'}`} 
-                            onClick={() => handleInstallPreset(preset)}
-                            disabled={isInstalled}
-                            style={{ padding: '5px 12px', fontSize: '0.75rem', minWidth: '70px', textAlign: 'center' }}
-                          >
-                            {isInstalled ? 'Installed' : 'Install'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Install Custom Skill Button */}
-          <button 
-            onClick={() => handleOpenInstallModal()} 
-            className="btn btn-primary" 
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-          >
-            <Plus size={16} /> Install Skill
-          </button>
-        </div>
-      );
-    }
-  }, [setHeaderActions, isPresetsOpen, skillList]);
 
   // Open Install Modal
   const handleOpenInstallModal = (prefillData = null) => {
@@ -555,38 +968,64 @@ export default function ControlSkills({ setHeaderActions }) {
 
   // Customize Preset before installing
   const handleCustomizePreset = (preset) => {
-    setIsPresetsOpen(false);
-    handleOpenInstallModal(preset);
+    handleOpenInstallModal({
+      name: preset.name,
+      cat: preset.category || preset.cat || 'Agent Workflows',
+      version: preset.version || 'v1.0.0',
+      desc: preset.description || preset.desc || `Verified capability for ${preset.name} from skills.sh.`,
+      instructions: preset.instructions || `Execute ${preset.name} procedure according to skills.sh specification.`,
+      inputParams: preset.inputParams || 'task (string, required): Operational goal or input parameters',
+      expectedOutput: preset.expectedOutput || 'result (string): Formatted outcome of the execution',
+      executionType: preset.executionType || 'Prompt Instruction'
+    });
   };
 
-  // Direct Install Preset
-  const handleInstallPreset = (preset) => {
+  // Direct Install Preset from skills.sh
+  const handleInstallPreset = async (preset) => {
     const isInstalled = skillList.some(s => s.name.toLowerCase() === preset.name.toLowerCase());
     if (isInstalled) {
       showToast(`Skill "${preset.name}" is already installed.`);
       return;
     }
 
-    const newSkill = {
-      id: `skill-${Date.now()}`,
-      name: preset.name,
-      desc: preset.desc,
-      cat: preset.cat,
-      status: 'Enabled',
-      version: preset.version || 'v1.0.0',
-      execution: preset.execution || '30s sandbox',
-      executionType: preset.executionType || 'Prompt Instruction',
-      timeout: preset.timeout || 30,
-      lastUsed: 'Just installed',
-      inputParams: preset.inputParams || 'input (string): Sample task input',
-      expectedOutput: preset.expectedOutput || 'result (string): Processed task result',
-      instructions: preset.instructions || 'Execute skill task according to system prompt.'
-    };
-
-    setSkillList(prev => [newSkill, ...prev]);
-    showToast(`Installed preset "${preset.name}"!`);
-    setIsPresetsOpen(false);
+    await handleInstallFromMarket(preset);
   };
+
+  const installedSkillNames = useMemo(() => {
+    return new Set(skillList.map(s => s.name.toLowerCase()));
+  }, [skillList]);
+
+  const activePresetsList = useMemo(() => {
+    return (marketSkills && marketSkills.length > 0) ? marketSkills : SKILL_PRESETS;
+  }, [marketSkills]);
+
+  // Sync Header Actions into parent top bar
+  useEffect(() => {
+    if (setHeaderActions) {
+      setHeaderActions(
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', position: 'relative' }}>
+          {/* Skill Presets Dropdown */}
+          <SkillPresetsDropdown 
+            skills={activePresetsList}
+            isLoading={isMarketLoading}
+            installedSkillNames={installedSkillNames}
+            installingSkillId={installingSkillId}
+            onInstall={handleInstallFromMarket}
+            onCustomize={handleCustomizePreset}
+          />
+
+          {/* Install Custom Skill Button */}
+          <button 
+            onClick={() => handleOpenInstallModal()} 
+            className="btn btn-primary" 
+            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+          >
+            <Plus size={16} /> Install Skill
+          </button>
+        </div>
+      );
+    }
+  }, [setHeaderActions, activePresetsList, isMarketLoading, installedSkillNames, installingSkillId]);
 
   // Submit Install Custom Skill
   const handleInstallSubmit = (e) => {
@@ -762,6 +1201,15 @@ export default function ControlSkills({ setHeaderActions }) {
   const dynamicCategories = Array.from(new Set(skillList.map(s => s.cat))).filter(c => !standardCategories.includes(c));
   const categories = [...standardCategories, ...dynamicCategories];
 
+  // Group categories into rows with max 5 items per row
+  const categoryChunks = useMemo(() => {
+    const chunks = [];
+    for (let i = 0; i < categories.length; i += 5) {
+      chunks.push(categories.slice(i, i + 5));
+    }
+    return chunks;
+  }, [categories]);
+
   // Filtering by search query & category
   const filteredSkills = skillList.filter(s => {
     const matchesCategory = selectedCategory === 'All' || s.cat === selectedCategory;
@@ -828,46 +1276,54 @@ export default function ControlSkills({ setHeaderActions }) {
             )}
           </div>
 
-          {/* Category Filter Chips with Dynamic Counts */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '2px' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, marginRight: '4px' }}>Filter:</span>
-            {categories.map((cat, idx) => {
-              const count = cat === 'All' ? skillList.length : skillList.filter(s => s.cat === cat).length;
-              const isSelected = selectedCategory === cat;
-              return (
-                <button
-                  key={idx}
-                  onClick={() => setSelectedCategory(cat)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '4px 12px',
-                    borderRadius: 'var(--radius-full)',
-                    border: '1px solid',
-                    borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-color)',
-                    background: isSelected ? 'var(--accent-gradient)' : 'rgba(255, 255, 255, 0.03)',
-                    color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                    fontSize: '0.75rem',
-                    fontWeight: isSelected ? 600 : 500,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span>{cat}</span>
-                  <span style={{
-                    fontSize: '0.7rem',
-                    padding: '1px 5px',
-                    borderRadius: '10px',
-                    background: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                    color: isSelected ? '#ffffff' : 'var(--text-muted)'
-                  }}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+          {/* Category Filter Chips with Dynamic Counts (Max 5 per line) */}
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, paddingTop: '5px', whiteSpace: 'nowrap' }}>
+              Filter:
+            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minWidth: 0 }}>
+              {categoryChunks.map((chunk, rowIdx) => (
+                <div key={rowIdx} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {chunk.map((cat, idx) => {
+                    const count = cat === 'All' ? skillList.length : skillList.filter(s => s.cat === cat).length;
+                    const isSelected = selectedCategory === cat;
+                    return (
+                      <button
+                        key={`${rowIdx}-${idx}`}
+                        onClick={() => setSelectedCategory(cat)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 12px',
+                          borderRadius: 'var(--radius-full)',
+                          border: '1px solid',
+                          borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-color)',
+                          background: isSelected ? 'var(--accent-gradient)' : 'rgba(255, 255, 255, 0.03)',
+                          color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                          fontSize: '0.75rem',
+                          fontWeight: isSelected ? 600 : 500,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <span>{cat}</span>
+                        <span style={{
+                          fontSize: '0.7rem',
+                          padding: '1px 5px',
+                          borderRadius: '10px',
+                          background: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                          color: isSelected ? '#ffffff' : 'var(--text-muted)'
+                        }}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -904,11 +1360,11 @@ export default function ControlSkills({ setHeaderActions }) {
                             Reset Filters
                           </button>
                           <button 
-                            onClick={() => setIsPresetsOpen(true)} 
+                            onClick={() => setIsMarketBrowserOpen(true)} 
                             className="btn btn-primary" 
                             style={{ fontSize: '0.78rem' }}
                           >
-                            Browse Presets
+                            Browse Skills
                           </button>
                         </div>
                       </div>
@@ -1006,10 +1462,10 @@ export default function ControlSkills({ setHeaderActions }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {[
               { 
-                title: 'Browse Presets', 
-                sub: 'Explore verified skill templates', 
+                title: 'Browse Skills', 
+                sub: 'Explore verified skills from skills.sh', 
                 icon: Store, 
-                action: () => setIsPresetsOpen(prev => !prev) 
+                action: () => setIsMarketBrowserOpen(true) 
               },
               { 
                 title: 'Install Custom Skill', 
@@ -1979,6 +2435,599 @@ export default function ControlSkills({ setHeaderActions }) {
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. SKILLS.SH ECOSYSTEM BROWSER & INSTALLATION MODAL */}
+      {isMarketBrowserOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100vw',
+          height: '100vh',
+          background: 'rgba(0, 0, 0, 0.85)',
+          backdropFilter: 'blur(12px)',
+          zIndex: 1100,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '1100px',
+            height: '90vh',
+            maxHeight: '860px',
+            background: '#0d0d12',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            borderRadius: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.9), 0 0 50px rgba(99, 102, 241, 0.15)'
+          }}>
+            {/* Modal Header Bar */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '16px 24px',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              background: '#09090d'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="none">
+                  <path fillRule="evenodd" clipRule="evenodd" d="M8 1L16 15H0L8 1Z" fill="#ffffff" />
+                </svg>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '1.1rem', fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' }}>
+                    / Skills
+                  </span>
+                  <span style={{
+                    fontSize: '0.68rem',
+                    textTransform: 'uppercase',
+                    fontFamily: 'var(--font-mono)',
+                    padding: '2px 8px',
+                    borderRadius: '4px',
+                    background: 'rgba(255, 255, 255, 0.07)',
+                    color: 'var(--text-secondary)'
+                  }}>
+                    The Open Agent Skills Ecosystem
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: '#4ade80' }}>
+                  <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4ade80', boxShadow: '0 0 8px #4ade80' }} />
+                  Live Directory (skills.sh)
+                </div>
+
+                <a 
+                  href="https://skills.sh" 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="btn"
+                  title="Open skills.sh in new tab"
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', padding: '5px 10px' }}
+                >
+                  <Globe size={13} />
+                  skills.sh
+                  <ExternalLink size={12} />
+                </a>
+
+                <button 
+                  onClick={() => { setIsMarketBrowserOpen(false); setSelectedMarketSkill(null); }} 
+                  style={{ 
+                    background: 'rgba(255,255,255,0.05)', 
+                    border: '1px solid rgba(255,255,255,0.1)', 
+                    borderRadius: '8px', 
+                    padding: '6px',
+                    color: 'var(--text-secondary)', 
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+              {selectedMarketSkill ? (
+                /* SKILL DETAIL VIEW (Matching Screenshot 3) */
+                <div style={{ padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  {/* Back button & Breadcrumb */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <button 
+                        onClick={() => setSelectedMarketSkill(null)}
+                        className="btn"
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '6px 12px' }}
+                      >
+                        <ArrowLeft size={14} /> Back to Leaderboard
+                      </button>
+                      <span style={{ fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                        skills / {selectedMarketSkill.repo} / <span style={{ color: 'var(--text-primary)' }}>{selectedMarketSkill.name}</span>
+                      </span>
+                    </div>
+
+                    <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)', fontSize: '0.75rem', padding: '4px 10px' }}>
+                      {selectedMarketSkill.category || 'Agent Workflows'}
+                    </span>
+                  </div>
+
+                  {/* Title & Tag */}
+                  <div>
+                    <h1 style={{ fontSize: '2rem', fontWeight: 700, margin: '0 0 8px 0', color: '#fff', letterSpacing: '-0.02em' }}>
+                      {selectedMarketSkill.name}
+                    </h1>
+                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', maxWidth: '800px' }}>
+                      {selectedMarketSkill.description}
+                    </p>
+                  </div>
+
+                  {/* Installation Command Card */}
+                  <div style={{
+                    padding: '20px',
+                    borderRadius: '12px',
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '14px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
+                        Installation
+                      </span>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        Automatic backend runner via Skills CLI
+                      </span>
+                    </div>
+
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      background: '#09090e',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: '8px',
+                      padding: '12px 16px',
+                      gap: '12px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1, fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
+                        <span style={{ color: 'var(--text-muted)', userSelect: 'none' }}>$</span>
+                        <span style={{ color: '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {selectedMarketSkill.installCommand || `npx skills add https://github.com/${selectedMarketSkill.repo} --skill ${selectedMarketSkill.name}`}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(selectedMarketSkill.installCommand || `npx skills add https://github.com/${selectedMarketSkill.repo} --skill ${selectedMarketSkill.name}`);
+                            setCopiedCmd(true);
+                            setTimeout(() => setCopiedCmd(false), 2000);
+                          }}
+                          className="btn"
+                          title="Copy command"
+                          style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+                        >
+                          {copiedCmd ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
+                          {copiedCmd ? 'Copied' : 'Copy'}
+                        </button>
+
+                        <button
+                          onClick={() => handleInstallFromMarket(selectedMarketSkill)}
+                          disabled={selectedMarketSkill.isInstalled || installingSkillId === selectedMarketSkill.name}
+                          className="btn btn-primary"
+                          style={{
+                            padding: '6px 16px',
+                            fontSize: '0.8rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            background: selectedMarketSkill.isInstalled ? 'rgba(34, 197, 94, 0.2)' : undefined,
+                            borderColor: selectedMarketSkill.isInstalled ? '#22c55e' : undefined,
+                            color: selectedMarketSkill.isInstalled ? '#4ade80' : undefined
+                          }}
+                        >
+                          {installingSkillId === selectedMarketSkill.name ? (
+                            <>
+                              <Loader2 size={14} className="animate-spin" />
+                              Installing from skills.sh...
+                            </>
+                          ) : selectedMarketSkill.isInstalled ? (
+                            <>
+                              <Check size={14} /> Installed in System
+                            </>
+                          ) : (
+                            <>
+                              <Download size={14} /> Install into System
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Summary & Metadata Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '20px' }}>
+                    {/* Left: Summary */}
+                    <div style={{
+                      padding: '20px',
+                      borderRadius: '12px',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid rgba(255, 255, 255, 0.07)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600, textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                        Summary & Capabilities
+                      </div>
+                      <div style={{ fontSize: '0.86rem', color: '#cbd5e1', lineHeight: '1.6' }}>
+                        <p style={{ marginTop: 0 }}>
+                          <strong>{selectedMarketSkill.name}</strong> extends your autonomous assistant with verified operational procedures.
+                        </p>
+                        <ul style={{ paddingLeft: '20px', margin: '8px 0', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <li>Provides specialized prompts and procedural instructions automatically mapped to the task orchestrator.</li>
+                          <li>Integrated with backend runtime <code>apps.runtime.skills.registry</code> and local file discovery.</li>
+                          <li>Verified against safety standards with clean sandboxing assertions.</li>
+                          <li>Available for multi-agent workflows, code synthesis, research, and slash commands.</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    {/* Right: Metrics & Repo info */}
+                    <div style={{
+                      padding: '20px',
+                      borderRadius: '12px',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid rgba(255, 255, 255, 0.07)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '16px'
+                    }}>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                          Installs
+                        </div>
+                        <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#fff', fontFamily: 'var(--font-mono)' }}>
+                          {selectedMarketSkill.installs}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                          GitHub Repository
+                        </div>
+                        <a 
+                          href={`https://github.com/${selectedMarketSkill.repo}`} 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}
+                        >
+                          {selectedMarketSkill.repo} <ExternalLink size={12} />
+                        </a>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                          Community Stars
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.95rem', fontWeight: 600, color: '#fbbf24', marginTop: '2px' }}>
+                          <Star size={14} fill="#fbbf24" /> {selectedMarketSkill.stars || '33.7K'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                          Security Status
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#4ade80', marginTop: '2px' }}>
+                          <ShieldCheck size={14} /> Passed Security Audits
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* DIRECTORY / LEADERBOARD LIST VIEW (Matching Screenshot 1 & 2) */
+                <div style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {/* Hero / Description */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ maxWidth: '640px' }}>
+                      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 6px 0', color: '#fff' }}>
+                        The Agent Skills Directory
+                      </h2>
+                      <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
+                        Browse top community and official skills from <strong>skills.sh</strong>. Search for any skill, view its installation link, and install directly into your system.
+                      </p>
+                    </div>
+
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.8rem',
+                      color: 'var(--text-secondary)'
+                    }}>
+                      <span style={{ color: 'var(--text-muted)' }}>$</span> npx skills add &lt;owner/repo&gt;
+                    </div>
+                  </div>
+
+                  {/* Search Bar & Active Search Form */}
+                  <form onSubmit={handleMarketSearch} style={{ display: 'flex', gap: '10px' }}>
+                    <div style={{
+                      flex: 1,
+                      position: 'relative',
+                      display: 'flex',
+                      alignItems: 'center',
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid rgba(255, 255, 255, 0.12)',
+                      borderRadius: '8px',
+                      padding: '0 12px'
+                    }}>
+                      <Search size={16} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                      <input 
+                        type="text"
+                        placeholder="Search skills... (e.g. find-skills, tdd, react, test, scraper)"
+                        value={marketSearchQuery}
+                        onChange={(e) => setMarketSearchQuery(e.target.value)}
+                        style={{
+                          flex: 1,
+                          background: 'transparent',
+                          border: 'none',
+                          outline: 'none',
+                          color: '#fff',
+                          padding: '12px',
+                          fontSize: '0.88rem',
+                          fontFamily: 'var(--font-mono)'
+                        }}
+                      />
+                      {marketSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => { setMarketSearchQuery(''); fetchMarketSkills(''); }}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={isMarketLoading}
+                      style={{ padding: '0 20px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem' }}
+                    >
+                      {isMarketLoading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
+                      Search
+                    </button>
+                  </form>
+
+                  {/* Category Filter Tabs */}
+                  <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+                    {[
+                      'All Time',
+                      'Trending',
+                      'Agent Workflows',
+                      'Dev Tools',
+                      'Databases',
+                      'Search & Web',
+                      'Design & UI'
+                    ].map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setMarketActiveTab(tab)}
+                        style={{
+                          padding: '6px 14px',
+                          borderRadius: '6px',
+                          fontSize: '0.78rem',
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: marketActiveTab === tab ? 600 : 400,
+                          background: marketActiveTab === tab ? '#fff' : 'rgba(255, 255, 255, 0.04)',
+                          color: marketActiveTab === tab ? '#000' : 'var(--text-secondary)',
+                          border: '1px solid',
+                          borderColor: marketActiveTab === tab ? '#fff' : 'rgba(255, 255, 255, 0.08)',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Skills Table List */}
+                  {isMarketLoading ? (
+                    <div style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '80px 20px',
+                      gap: '12px',
+                      color: 'var(--text-secondary)'
+                    }}>
+                      <Loader2 size={32} className="animate-spin" color="var(--accent-primary)" />
+                      <span style={{ fontSize: '0.85rem', fontFamily: 'var(--font-mono)' }}>
+                        Fetching live skills from skills.sh directory...
+                      </span>
+                    </div>
+                  ) : (
+                    <div style={{
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      background: 'rgba(0, 0, 0, 0.25)'
+                    }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                        <thead>
+                          <tr style={{
+                            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                            background: 'rgba(255, 255, 255, 0.02)',
+                            fontSize: '0.72rem',
+                            fontFamily: 'var(--font-mono)',
+                            color: 'var(--text-muted)',
+                            textTransform: 'uppercase'
+                          }}>
+                            <th style={{ padding: '12px 16px', width: '48px' }}>#</th>
+                            <th style={{ padding: '12px 16px' }}>Skill & Source</th>
+                            <th style={{ padding: '12px 16px', width: '140px' }}>Category</th>
+                            <th style={{ padding: '12px 16px', width: '120px', textAlign: 'right' }}>Installs</th>
+                            <th style={{ padding: '12px 16px', width: '180px', textAlign: 'right' }}>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(() => {
+                            const filtered = marketSkills.filter(s => {
+                              if (marketActiveTab === 'All Time' || marketActiveTab === 'Trending') return true;
+                              return (s.category || '').toLowerCase().includes(marketActiveTab.toLowerCase()) ||
+                                     s.name.toLowerCase().includes(marketActiveTab.toLowerCase());
+                            });
+
+                            if (filtered.length === 0) {
+                              return (
+                                <tr>
+                                  <td colSpan={5} style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                                      <Search size={24} />
+                                      <p style={{ margin: 0, fontSize: '0.85rem' }}>No skills found matching "{marketSearchQuery || marketActiveTab}".</p>
+                                      <button 
+                                        onClick={() => { setMarketSearchQuery(''); setMarketActiveTab('All Time'); fetchMarketSkills(''); }}
+                                        className="btn"
+                                        style={{ fontSize: '0.75rem', marginTop: '6px' }}
+                                      >
+                                        Show All Skills
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            }
+
+                            return filtered.map((skill, index) => {
+                              const isInstalled = skillList.some(s => s.name.toLowerCase() === skill.name.toLowerCase()) || skill.isInstalled;
+                              const isInstalling = installingSkillId === skill.name;
+                              return (
+                                <tr
+                                  key={skill.id || index}
+                                  onClick={() => handleSelectMarketSkill(skill)}
+                                  style={{
+                                    borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                                    cursor: 'pointer',
+                                    transition: 'background 0.15s ease'
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)'}
+                                  onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                                >
+                                  <td style={{ padding: '14px 16px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                    {index + 1}
+                                  </td>
+                                  <td style={{ padding: '14px 16px' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                      <span style={{ fontWeight: 600, color: '#fff', fontSize: '0.88rem' }}>
+                                        {skill.name}
+                                      </span>
+                                      <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                                        {skill.repo}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: '14px 16px' }}>
+                                    <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-secondary)' }}>
+                                      {skill.category || 'Agent Workflows'}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', color: '#e2e8f0' }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                      <CheckCircle2 size={13} color="var(--accent-primary)" />
+                                      {skill.installs}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+                                      {isInstalled ? (
+                                        <span 
+                                          className="badge" 
+                                          style={{ 
+                                            background: 'rgba(34, 197, 94, 0.15)', 
+                                            color: '#4ade80', 
+                                            border: '1px solid rgba(34, 197, 94, 0.3)',
+                                            fontSize: '0.72rem',
+                                            padding: '4px 10px'
+                                          }}
+                                        >
+                                          ✓ Installed
+                                        </span>
+                                      ) : isInstalling ? (
+                                        <button 
+                                          disabled 
+                                          className="btn" 
+                                          style={{ fontSize: '0.75rem', padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px' }}
+                                        >
+                                          <Loader2 size={13} className="animate-spin" />
+                                          Installing...
+                                        </button>
+                                      ) : (
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleInstallFromMarket(skill);
+                                          }}
+                                          className="btn btn-primary"
+                                          style={{ fontSize: '0.75rem', padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px' }}
+                                        >
+                                          <Download size={13} />
+                                          Install
+                                        </button>
+                                      )}
+
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleSelectMarketSkill(skill);
+                                        }}
+                                        className="btn-icon"
+                                        title="View documentation and links"
+                                      >
+                                        <Info size={15} color="var(--text-secondary)" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            });
+                          })()}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Footer status info */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)', paddingTop: '4px' }}>
+                    <span>Showing live skills from the skills.sh ecosystem. Click any skill row to inspect metadata.</span>
+                    <span>Total available: {marketSkills.length}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

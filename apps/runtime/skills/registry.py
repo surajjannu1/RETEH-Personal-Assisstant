@@ -29,6 +29,7 @@ class SkillRegistry:
         # Default workspace is at repo root / workspace / skills
         repo_root = base_dir.parents[2]
         self.workspace_dir = workspace_dir or (repo_root / "workspace" / "skills")
+        self.agents_dir = repo_root / ".agents" / "skills"
         self._skills: Dict[str, Skill] = {}
         self.reload()
 
@@ -69,6 +70,19 @@ class SkillRegistry:
                                 self._skills[skill.name.lower()] = skill
                         except Exception as e:
                             logger.error(f"Failed to load workspace skill at {skill_path}: {e}")
+
+        # 3. Scan .agents/skills (ecosystem skills installed via skills.sh)
+        if hasattr(self, "agents_dir") and self.agents_dir.exists():
+            for root, _, files in os.walk(self.agents_dir):
+                for f in files:
+                    if f.lower() == "skill.md":
+                        skill_path = Path(root) / f
+                        try:
+                            skill = SkillParser.parse_file(skill_path, is_builtin=False)
+                            if not skill.platforms or current_platform in [p.lower() for p in skill.platforms]:
+                                self._skills[skill.name.lower()] = skill
+                        except Exception as e:
+                            logger.error(f"Failed to load agent ecosystem skill at {skill_path}: {e}")
 
         logger.info(f"SkillRegistry loaded {len(self._skills)} active skills.")
 
