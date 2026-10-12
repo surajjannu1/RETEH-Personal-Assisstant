@@ -13,23 +13,24 @@ class ModelRouter:
         # 1. Resolve by explicit model name mapping if provided
         if model_name:
             resolved = self.registry.resolve_provider_by_model(model_name)
-            if resolved:
+            if resolved and await resolved.is_available():
                 return resolved
 
-        # 2. Resolve by explicit provider name if specified
+        # 2. Resolve by explicit provider name if specified and available
         target = preferred_provider or settings.default_provider
-        provider = self.registry.get_provider(target)
-        if provider:
-            return provider
+        if target and target.lower() not in ["auto", "none", ""]:
+            provider = self.registry.get_provider(target)
+            if provider and await provider.is_available():
+                return provider
 
-        # 3. Fallback search through available active providers
+        # 3. Fallback search through available active providers with valid credentials
         for p_name in self.registry.list_providers():
             prov = self.registry.get_provider(p_name)
             if prov and await prov.is_available():
                 return prov
 
         # 4. Fallback default
-        return self.registry.get_provider("cloud_api") or self.registry.get_provider("openai")
+        return self.registry.get_provider("nvidia") or self.registry.get_provider("cloud_api") or self.registry.get_provider("openai")
 
     async def route_and_generate(
         self,

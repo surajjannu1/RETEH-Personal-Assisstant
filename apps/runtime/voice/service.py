@@ -24,6 +24,20 @@ CURATED_VOICES = [
         "recommended": True
     },
     {
+        "id": "en-IN-NeerjaNeural",
+        "name": "Neerja (Indian English / Expressive)",
+        "gender": "Female",
+        "locale": "en-IN",
+        "recommended": True
+    },
+    {
+        "id": "en-IN-PrabhatNeural",
+        "name": "Prabhat (Indian English / Confident)",
+        "gender": "Male",
+        "locale": "en-IN",
+        "recommended": False
+    },
+    {
         "id": "en-US-GuyNeural",
         "name": "Guy (Professional / Confident)",
         "gender": "Male",
@@ -33,6 +47,13 @@ CURATED_VOICES = [
     {
         "id": "en-US-AriaNeural",
         "name": "Aria (Expressive / Bright)",
+        "gender": "Female",
+        "locale": "en-US",
+        "recommended": False
+    },
+    {
+        "id": "en-US-AvaNeural",
+        "name": "Ava (Dynamic / Clear)",
         "gender": "Female",
         "locale": "en-US",
         "recommended": False
@@ -49,6 +70,13 @@ CURATED_VOICES = [
         "name": "Sonia (British / Clear)",
         "gender": "Female",
         "locale": "en-GB",
+        "recommended": False
+    },
+    {
+        "id": "en-AU-NatashaNeural",
+        "name": "Natasha (Australian / Friendly)",
+        "gender": "Female",
+        "locale": "en-AU",
         "recommended": False
     }
 ]

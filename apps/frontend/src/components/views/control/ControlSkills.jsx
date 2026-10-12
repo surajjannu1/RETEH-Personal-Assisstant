@@ -1227,7 +1227,7 @@ export default function ControlSkills({ setHeaderActions }) {
   });
 
   return (
-    <div style={{ display: 'flex', gap: '24px' }}>
+    <div style={{ display: 'flex', gap: '24px', flex: 1, minHeight: 0, height: '100%', overflow: 'hidden' }}>
       {/* Toast Notification */}
       {toastMsg && (
         <div style={{
@@ -1253,9 +1253,9 @@ export default function ControlSkills({ setHeaderActions }) {
       )}
 
       {/* Main Table Column */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', minHeight: 0, height: '100%', overflow: 'hidden' }}>
         {/* Search Bar & Category Filter Pills */}
-        <div className="glass-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="glass-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Search size={16} color="var(--text-muted)" />
             <input
@@ -1328,8 +1328,8 @@ export default function ControlSkills({ setHeaderActions }) {
         </div>
 
         {/* Skills Table Box */}
-        <div className="glass-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ maxHeight: '480px', overflowY: 'auto', overflowX: 'hidden' }}>
+        <div className="glass-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem', tableLayout: 'fixed' }}>
               <thead>
                 <tr style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
@@ -1456,8 +1456,8 @@ export default function ControlSkills({ setHeaderActions }) {
       </div>
 
       {/* Right Actions Column */}
-      <div style={{ width: '320px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div className="glass-card" style={{ padding: '20px', flex: 1 }}>
+      <div style={{ width: '320px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto' }}>
+        <div className="glass-card" style={{ padding: '20px' }}>
           <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {[

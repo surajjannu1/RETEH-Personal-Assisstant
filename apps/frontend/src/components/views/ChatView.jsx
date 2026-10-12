@@ -1287,41 +1287,104 @@ export default function ChatView() {
   const currentAudioRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  const handleToggleSpeak = async (msgId, text) => {
-    if (speakingMsgId === msgId) {
-      if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
-        currentAudioRef.current = null;
-      }
-      setSpeakingMsgId(null);
-      return;
-    }
-
+  const stopAllSpeech = () => {
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
       currentAudioRef.current = null;
     }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  };
 
+  useEffect(() => {
+    return () => {
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const handleToggleSpeak = async (msgId, text) => {
+    if (speakingMsgId === msgId) {
+      stopAllSpeech();
+      return;
+    }
+
+    stopAllSpeech();
     setSpeakingMsgId(msgId);
+
+    const cleanSpeechText = (text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/#+\s*/g, '')
+      .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Retrieve user-selected neural voice & speed preferences from Settings
+    let voiceToUse = 'en-US-ChristopherNeural';
+    let rateToUse = '+0%';
+    let volumeToUse = 0.85;
     try {
-      const audioUrl = await generateSpeechUrl(text);
+      const stored = localStorage.getItem('reteh_voice_settings');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.selectedVoice) voiceToUse = parsed.selectedVoice;
+        if (parsed.speechSpeed) {
+          const pct = Math.round((Number(parsed.speechSpeed) - 1) * 100);
+          rateToUse = pct >= 0 ? `+${pct}%` : `${pct}%`;
+        }
+        if (parsed.volume !== undefined) {
+          volumeToUse = Math.max(0, Math.min(1.0, Number(parsed.volume) / 100));
+        }
+      }
+    } catch {}
+
+    const fallbackBrowserSpeech = () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(cleanSpeechText || text);
+        utterance.rate = 1.0;
+        utterance.volume = volumeToUse;
+        utterance.onend = () => setSpeakingMsgId(null);
+        utterance.onerror = () => setSpeakingMsgId(null);
+        window.speechSynthesis.speak(utterance);
+      } else {
+        setSpeakingMsgId(null);
+      }
+    };
+
+    try {
+      const audioUrl = await generateSpeechUrl(cleanSpeechText || text, voiceToUse, rateToUse);
       if (audioUrl) {
         const audio = new Audio(audioUrl);
+        audio.volume = volumeToUse;
         currentAudioRef.current = audio;
         audio.onended = () => {
           setSpeakingMsgId(null);
           currentAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
         };
         audio.onerror = () => {
-          setSpeakingMsgId(null);
-          currentAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+          fallbackBrowserSpeech();
         };
-        audio.play().catch(() => setSpeakingMsgId(null));
+        audio.play().catch(() => {
+          fallbackBrowserSpeech();
+        });
       } else {
-        setSpeakingMsgId(null);
+        fallbackBrowserSpeech();
       }
-    } catch (e) {
-      setSpeakingMsgId(null);
+    } catch {
+      fallbackBrowserSpeech();
     }
   };
 

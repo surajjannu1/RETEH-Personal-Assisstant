@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap } from 'lucide-react';
 import { fetchSystemStatus, fetchMemory } from '../../services/api';
 
+const SHOW_PLUGINS_FOOTER = false;
+
 export default function FooterStatus() {
   const canvasRef = useRef(null);
   const footerRef = useRef(null);
@@ -170,52 +172,54 @@ export default function FooterStatus() {
           )}
         </div>
 
-        {/* Plugins Pill */}
-        <div style={{ position: 'relative' }}>
-          <div 
-            onClick={() => setActivePill(prev => prev === 'plugins' ? null : 'plugins')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-full)',
-              background: 'rgba(139, 92, 246, 0.1)',
-              border: '1px solid rgba(139, 92, 246, 0.2)',
-              color: '#c084fc',
-              cursor: 'pointer'
-            }}
-          >
-            <Layers size={12} />
-            <span>3 Plugins Active</span>
-            <ChevronDown size={12} style={{ transform: activePill === 'plugins' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-          </div>
-
-          {activePill === 'plugins' && (
-            <div className="glass-card" style={{
-              position: 'absolute',
-              bottom: 'calc(100% + 8px)',
-              right: 0,
-              width: '240px',
-              padding: '14px',
-              zIndex: 50,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              boxShadow: 'var(--shadow-glow)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#c084fc' }}>
-                <Zap size={16} />
-                <span>Active Plugins</span>
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <div>• Web Search (v2.3.1)</div>
-                <div>• Code Interpreter (v1.8.0)</div>
-                <div>• PDF Reader (v1.4.2)</div>
-              </div>
+        {/* Plugins Pill (Hidden while plugins feature is disabled) */}
+        {SHOW_PLUGINS_FOOTER && (
+          <div style={{ position: 'relative' }}>
+            <div 
+              onClick={() => setActivePill(prev => prev === 'plugins' ? null : 'plugins')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '2px 8px',
+                borderRadius: 'var(--radius-full)',
+                background: 'rgba(139, 92, 246, 0.1)',
+                border: '1px solid rgba(139, 92, 246, 0.2)',
+                color: '#c084fc',
+                cursor: 'pointer'
+              }}
+            >
+              <Layers size={12} />
+              <span>3 Plugins Active</span>
+              <ChevronDown size={12} style={{ transform: activePill === 'plugins' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
             </div>
-          )}
-        </div>
+
+            {activePill === 'plugins' && (
+              <div className="glass-card" style={{
+                position: 'absolute',
+                bottom: 'calc(100% + 8px)',
+                right: 0,
+                width: '240px',
+                padding: '14px',
+                zIndex: 50,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                boxShadow: 'var(--shadow-glow)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#c084fc' }}>
+                  <Zap size={16} />
+                  <span>Active Plugins</span>
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div>• Web Search (v2.3.1)</div>
+                  <div>• Code Interpreter (v1.8.0)</div>
+                  <div>• PDF Reader (v1.4.2)</div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Memory Pill */}
         <div style={{ position: 'relative' }}>

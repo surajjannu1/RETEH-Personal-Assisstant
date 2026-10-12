@@ -195,12 +195,12 @@ export async function fetchVoices() {
   return fetchApi('/voice/voices');
 }
 
-export async function generateSpeechUrl(text, voice = 'en-US-ChristopherNeural') {
+export async function generateSpeechUrl(text, voice = 'en-US-ChristopherNeural', rate = '+0%', pitch = '+0Hz') {
   try {
     const res = await fetch('/api/voice/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice }),
+      body: JSON.stringify({ text, voice, rate, pitch }),
     });
     if (!res.ok) throw new Error('Speech synthesis error');
     const blob = await res.blob();
