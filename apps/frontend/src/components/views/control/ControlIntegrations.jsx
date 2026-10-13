@@ -626,9 +626,17 @@ export default function ControlIntegrations() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ 
+      display: 'flex', 
+      flexDirection: 'column', 
+      gap: '16px', 
+      flex: 1, 
+      minHeight: 0, 
+      height: '100%', 
+      overflow: 'hidden' 
+    }}>
       {/* Subheader */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
         <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Integrations & Channels</h2>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Manage third-party tools and Omni-Channel gateways</span>
@@ -657,9 +665,17 @@ export default function ControlIntegrations() {
       </div>
 
       {/* Integrations Filter Bar + Table */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={{ 
+        display: 'flex', 
+        flexDirection: 'column', 
+        gap: '14px', 
+        flex: 1, 
+        minHeight: 0, 
+        height: '100%', 
+        overflow: 'hidden' 
+      }}>
           {/* Sub-tabs Nav & Filter Controls */}
-          <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
             {/* Tabs */}
             <div style={{ display: 'flex', gap: '16px' }}>
               {[
@@ -709,19 +725,39 @@ export default function ControlIntegrations() {
             </div>
           </div>
 
-          {/* Integrations Table */}
-          <div className="glass-card" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Integration</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Category</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Status</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Last Synced</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Usage (24h)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
+          {/* Integrations Table Box */}
+          <div className="glass-card" style={{ 
+            overflow: 'hidden', 
+            display: 'flex', 
+            flexDirection: 'column', 
+            flex: 1, 
+            minHeight: 0 
+          }}>
+            <div style={{ 
+              flex: 1, 
+              minHeight: 0, 
+              overflowY: 'auto', 
+              overflowX: 'hidden', 
+              overscrollBehavior: 'contain' 
+            }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <thead>
+                  <tr style={{ 
+                    position: 'sticky', 
+                    top: 0, 
+                    zIndex: 2, 
+                    background: 'var(--bg-card)', 
+                    borderBottom: '1px solid var(--border-color)', 
+                    color: 'var(--text-muted)' 
+                  }}>
+                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Integration</th>
+                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Category</th>
+                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Status</th>
+                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Last Synced</th>
+                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Usage (24h)</th>
+                    <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
               <tbody>
                 {filteredIntegrations.map((item) => {
                   const Icon = item.icon;
@@ -869,34 +905,8 @@ export default function ControlIntegrations() {
                 })}
               </tbody>
             </table>
-
-            {/* Table Footer Pagination */}
-            <div style={{ 
-              padding: '12px 16px', 
-              borderTop: '1px solid var(--border-color)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'space-between',
-              fontSize: '0.75rem',
-              color: 'var(--text-muted)'
-            }}>
-              <div>Showing {filteredIntegrations.length} of {integrations.length} integrations</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <button className="btn-icon" style={{ padding: '4px' }} disabled>
-                  <ChevronLeft size={14} />
-                </button>
-                <button className="badge badge-purple" style={{ padding: '4px 8px', cursor: 'pointer' }}>
-                  1
-                </button>
-                <button className="btn-icon" style={{ padding: '4px 8px', fontSize: '0.75rem' }}>
-                  2
-                </button>
-                <button className="btn-icon" style={{ padding: '4px' }}>
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
           </div>
+        </div>
       </div>
 
       {/* Broadcast Alert Modal */}

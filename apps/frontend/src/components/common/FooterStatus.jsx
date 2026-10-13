@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap } from 'lucide-react';
+import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap, Mic, MicOff, Sparkles } from 'lucide-react';
 import { fetchSystemStatus, fetchMemory } from '../../services/api';
+import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
 
 const SHOW_PLUGINS_FOOTER = false;
 
 export default function FooterStatus() {
   const canvasRef = useRef(null);
   const footerRef = useRef(null);
+  const voiceAssistant = useVoiceAssistant();
   const [activePill, setActivePill] = useState(null); // 'ollama' | 'plugins' | 'memory' | null
   const [sysStatus, setSysStatus] = useState({
     cpu: 15,
@@ -115,8 +117,68 @@ export default function FooterStatus() {
         zIndex: 10
       }}
     >
-      {/* Left status */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} />
+      {/* Left status: Hey RETEH Voice Pill */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {voiceAssistant && (
+          <div 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 9px',
+              borderRadius: 'var(--radius-full)',
+              background: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? 'rgba(139, 92, 246, 0.12)' : 'rgba(236, 72, 153, 0.22)') 
+                : 'rgba(255, 255, 255, 0.04)',
+              border: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? '1px solid rgba(139, 92, 246, 0.3)' : '1px solid rgba(236, 72, 153, 0.55)')
+                : '1px solid var(--border-color)',
+              color: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? '#c084fc' : '#f472b6') 
+                : 'var(--text-muted)',
+              fontSize: '0.72rem',
+              fontWeight: 500,
+              transition: 'all 0.2s ease',
+              userSelect: 'none'
+            }}
+          >
+            <span 
+              onClick={(e) => {
+                e.stopPropagation();
+                voiceAssistant.toggleListening();
+              }}
+              title={voiceAssistant.isListening ? 'Click dot to pause listening' : 'Click to enable listening'}
+              style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', padding: '2px' }}
+            >
+              {voiceAssistant.isListening ? (
+                <span style={{ 
+                  width: '6px', 
+                  height: '6px', 
+                  borderRadius: '50%', 
+                  backgroundColor: voiceAssistant.voiceStatus === 'idle' ? '#a855f7' : '#ec4899',
+                  boxShadow: voiceAssistant.voiceStatus === 'idle' ? '0 0 6px #a855f7' : '0 0 10px #ec4899',
+                  animation: 'pulse 1.5s infinite' 
+                }} />
+              ) : (
+                <MicOff size={11} />
+              )}
+            </span>
+            <span 
+              onClick={() => {
+                if (!voiceAssistant.isListening) {
+                  voiceAssistant.toggleListening();
+                } else {
+                  voiceAssistant.triggerWakeWord();
+                }
+              }}
+              title="Click to awaken RETEH & test hotword"
+              style={{ cursor: 'pointer' }}
+            >
+              {voiceAssistant.wakeWordPhrase || 'Hey RETEH'}: {voiceAssistant.isListening ? (voiceAssistant.voiceStatus === 'idle' ? 'Listening' : 'Active') : 'Off'}
+            </span>
+          </div>
+        )}
+      </div>
 
       {/* Audio Wave Visualizer Center */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

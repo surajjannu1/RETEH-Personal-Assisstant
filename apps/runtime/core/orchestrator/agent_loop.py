@@ -153,6 +153,20 @@ class AgentLoop:
             if tool_calls:
                 break
 
+        # 5. Natural prose fallback for explicit tool mentions (e.g. "I will use github.create_repo to create...")
+        if not tool_calls:
+            if "github.create_repo" in text or "create_repo" in text:
+                m_repo = re.search(r'(?:repository|repo)\s+[`\'"]?([a-zA-Z0-9_\-\.]+)[`\'"]?', text, re.IGNORECASE)
+                if m_repo:
+                    candidate_name = m_repo.group(1).strip("`'\".,")
+                    if candidate_name.lower() not in ["the", "a", "my", "this", "new", "github", "location", "server", "interface"]:
+                        is_priv = "private" in text.lower() and "public" not in text.lower()
+                        tool_calls.append(ToolCallItem(
+                            tool_name="github.create_repo",
+                            arguments={"name": candidate_name, "private": is_priv},
+                            raw_text=text
+                        ))
+
         return tool_calls
 
     def build_system_prompt_with_tools(self, base_system_prompt: str = "", user_goal: str = "") -> str:
@@ -162,20 +176,20 @@ class AgentLoop:
             f"\n\n{tools_guide}\n\n"
             "### Tool Invocation Protocol:\n"
             "You have access to the tools above to investigate, browse, inspect images, and execute files/commands.\n"
-            "When you need to use a tool to gather information or perform an action, format your call using ONE of these formats:\n"
+            "CRITICAL: If an action is required, NEVER say 'I will use the tool...' or describe doing it in English prose. You MUST immediately invoke the tool by outputting:\n"
             "<tool_call>\n"
             '{"name": "<tool_name>", "arguments": {<arguments>}}\n'
             "</tool_call>\n\n"
-            "OR\n"
-            "```tool_call\n"
-            '{"tool": "<tool_name>", "args": {<arguments>}}\n'
-            "```\n\n"
             "IMPORTANT:\n"
-            "- When the user asks you to create or author a skill, call `skill.create` to create and persist the SKILL.md file in the workspace. Do NOT just provide conversational instructions; call the tool to perform the action.\n"
-            "- When the user asks you to create or edit files, invoke the appropriate file or patch tools.\n"
+            "- When the user asks you to create a GitHub repository, call `github.create_repo` with the repo name (e.g. `{\"name\": \"bot_pakku\", \"private\": false}`).\n"
+            "- When the user asks to add or create a file in a GitHub repo (such as a README.md), call `github.create_file` with the repo name, file path, and contents.\n"
+            "- NEVER fake or claim to have created a GitHub repository or file locally in `./workspace` without actually calling `github.create_repo` or `github.create_file`. Remote GitHub repositories live on GitHub.com, NOT local folders.\n"
+            "- If a tool returns an error or permission limitation, report the exact error and resolution steps honestly to the user.\n"
+            "- When the user asks you to create or author a skill, call `skill.create` to create and persist the SKILL.md file in the workspace.\n"
+            "- When the user asks you to create or edit files locally, invoke the appropriate file or patch tools.\n"
             "- When you receive tool observations, evaluate them carefully.\n"
             "- You can execute multiple tools in sequence across turns to complete complex tasks.\n"
-            "- When you have completed the task or have all needed information, respond with your final answer to the user WITHOUT any tool call tags.\n"
+            "- Only when the tools have run and you have the final result should you respond to the user without tool call tags.\n"
         )
         combined = (base_system_prompt or "") + instructions
         if user_goal:

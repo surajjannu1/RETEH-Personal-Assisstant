@@ -4,7 +4,9 @@ import FooterStatus from './components/common/FooterStatus';
 import CommandPaletteModal from './components/common/CommandPaletteModal';
 import NewWorkflowModal from './components/common/NewWorkflowModal';
 import { Menu } from 'lucide-react';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import { ThemeProvider } from './context/ThemeContext';
+import { VoiceAssistantProvider, VoiceAssistantHUD } from './context/VoiceAssistantContext';
 import { createWorkflow } from './services/api';
 
 import HomeView from './components/views/HomeView';
@@ -80,6 +82,17 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Automatically switch to chat view when a voice task is triggered via "Hey RETEH"
+  useEffect(() => {
+    const handleVoiceTask = (e) => {
+      if (e.detail && e.detail.task) {
+        setActiveTab('chat');
+      }
+    };
+    window.addEventListener('reteh-voice-task', handleVoiceTask);
+    return () => window.removeEventListener('reteh-voice-task', handleVoiceTask);
+  }, []);
+
   const navigateTo = (tab, sub = 'overview', actionState = null) => {
     setActiveTab(tab);
     setSubTab(sub);
@@ -125,72 +138,77 @@ export default function App() {
   };
 
   return (
-    <ThemeProvider>
-      <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', backgroundColor: 'var(--bg-dark)' }}>
-        <Sidebar 
-          activeTab={activeTab} 
-          setActiveTab={setActiveTab} 
-          subTab={subTab} 
-          setSubTab={setSubTab}
-          isCollapsed={isSidebarCollapsed}
-          setIsCollapsed={setIsSidebarCollapsed}
-          isMobileOpen={isMobileSidebarOpen}
-          onCloseMobile={() => setIsMobileSidebarOpen(false)}
-          onOpenCommandPalette={() => setIsCommandOpen(true)}
-        />
+    <ErrorBoundary>
+      <ThemeProvider>
+        <VoiceAssistantProvider>
+          <VoiceAssistantHUD />
+          <div style={{ display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', backgroundColor: 'var(--bg-dark)' }}>
+          <Sidebar 
+            activeTab={activeTab} 
+            setActiveTab={setActiveTab} 
+            subTab={subTab} 
+            setSubTab={setSubTab}
+            isCollapsed={isSidebarCollapsed}
+            setIsCollapsed={setIsSidebarCollapsed}
+            isMobileOpen={isMobileSidebarOpen}
+            onCloseMobile={() => setIsMobileSidebarOpen(false)}
+            onOpenCommandPalette={() => setIsCommandOpen(true)}
+          />
 
-        {/* Main App Content Layout */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
-          {/* Mobile hamburger button (hidden on desktop) */}
-          <button 
-            onClick={() => setIsMobileSidebarOpen(prev => !prev)}
-            className="show-on-mobile btn-icon"
-            style={{
-              position: 'absolute',
-              top: '12px',
-              left: '12px',
-              zIndex: 30,
-              background: 'rgba(13, 15, 26, 0.85)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '8px',
-              padding: '6px',
-              backdropFilter: 'blur(10px)'
+          {/* Main App Content Layout */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
+            {/* Mobile hamburger button (hidden on desktop) */}
+            <button 
+              onClick={() => setIsMobileSidebarOpen(prev => !prev)}
+              className="show-on-mobile btn-icon"
+              style={{
+                position: 'absolute',
+                top: '12px',
+                left: '12px',
+                zIndex: 30,
+                background: 'rgba(13, 15, 26, 0.85)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '8px',
+                padding: '6px',
+                backdropFilter: 'blur(10px)'
+              }}
+              title="Toggle Navigation"
+            >
+              <Menu size={18} color="var(--text-primary)" />
+            </button>
+
+            {/* View Renderer Body */}
+            <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+              {renderCurrentView()}
+            </main>
+
+            {/* Footer Status Bar */}
+            <FooterStatus />
+          </div>
+
+          {/* Interactive Modals */}
+          <CommandPaletteModal 
+            isOpen={isCommandOpen} 
+            onClose={() => setIsCommandOpen(false)}
+            onNavigate={navigateTo}
+          />
+
+          <NewWorkflowModal
+            isOpen={isWorkflowOpen}
+            initialData={workflowModalData}
+            onClose={() => {
+              setIsWorkflowOpen(false);
+              setWorkflowModalData(null);
             }}
-            title="Toggle Navigation"
-          >
-            <Menu size={18} color="var(--text-primary)" />
-          </button>
-
-          {/* View Renderer Body */}
-          <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-            {renderCurrentView()}
-          </main>
-
-          {/* Footer Status Bar */}
-          <FooterStatus />
+            onCreate={async (newWf) => {
+              await createWorkflow(newWf);
+              navigateTo('workflows');
+            }}
+          />
         </div>
-
-        {/* Interactive Modals */}
-        <CommandPaletteModal 
-          isOpen={isCommandOpen} 
-          onClose={() => setIsCommandOpen(false)}
-          onNavigate={navigateTo}
-        />
-
-        <NewWorkflowModal
-          isOpen={isWorkflowOpen}
-          initialData={workflowModalData}
-          onClose={() => {
-            setIsWorkflowOpen(false);
-            setWorkflowModalData(null);
-          }}
-          onCreate={async (newWf) => {
-            await createWorkflow(newWf);
-            navigateTo('workflows');
-          }}
-        />
-      </div>
-    </ThemeProvider>
+        </VoiceAssistantProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }
 

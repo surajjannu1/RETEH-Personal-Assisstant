@@ -1962,18 +1962,18 @@ export default function ChatView() {
     }, 50);
   };
 
-  const handleSend = async (e) => {
+  const handleSend = async (e, overrideText = null, isVoice = false) => {
     e?.preventDefault();
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
-    if (!inputMsg.trim() && !attachedFile) return;
+    const userTyped = (overrideText !== null ? overrideText : inputMsg).trim();
+    if (!userTyped && !attachedFile) return;
 
     // If AI is currently thinking/processing, put the message into queue!
     if (isThinking) {
       const currentAttachment = attachedFile;
       setAttachedFile(null);
-      const userTyped = inputMsg.trim();
       const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
       const queuedItem = {
         id: `queue_${Date.now()}`,
@@ -1996,7 +1996,6 @@ export default function ChatView() {
     const currentAttachment = attachedFile;
     setAttachedFile(null);
 
-    const userTyped = inputMsg.trim();
     const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
     const userTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMessage = {
@@ -2071,6 +2070,10 @@ export default function ChatView() {
 
       setMessages(prev => [...(Array.isArray(prev) ? prev : []), aiMessage]);
 
+      if (isVoice) {
+        handleToggleSpeak(aiMessage.id, aiMessage.text);
+      }
+
       // Refresh conversation list from backend
       const res = await fetchConversations();
       if (res && Array.isArray(res.conversations)) {
@@ -2083,6 +2086,29 @@ export default function ChatView() {
       isSendingRef.current = false;
     }
   };
+
+  // Handle voice tasks triggered via "Hey RETEH" wake word
+  useEffect(() => {
+    const handleVoiceTaskEvent = (e) => {
+      const task = e.detail?.task;
+      if (task) {
+        sessionStorage.removeItem('reteh_pending_voice_task');
+        handleSend(null, task, true);
+      }
+    };
+
+    // Check for any pending voice task stored before ChatView mounted
+    const pendingTask = sessionStorage.getItem('reteh_pending_voice_task');
+    if (pendingTask) {
+      sessionStorage.removeItem('reteh_pending_voice_task');
+      setTimeout(() => {
+        handleSend(null, pendingTask, true);
+      }, 150);
+    }
+
+    window.addEventListener('reteh-voice-task', handleVoiceTaskEvent);
+    return () => window.removeEventListener('reteh-voice-task', handleVoiceTaskEvent);
+  }, [activeConvId, selectedModel, webSearchActive, taskModeActive, activeProject, attachedFile]);
 
   const copyRawText = () => {
     if (!currentDoc || !currentDoc.rawText) return;

@@ -27,13 +27,13 @@ export default function ControlCenterView({ subTab, setSubTab }) {
     }
   };
 
-  const isInventory = subTab === 'inventory' || subTab === 'plugins';
+  const isConstrained = subTab === 'inventory' || subTab === 'plugins' || subTab === 'integrations';
 
   return (
     <div style={{ 
       flex: 1, 
       padding: '24px', 
-      overflowY: isInventory ? 'hidden' : 'auto', 
+      overflowY: isConstrained ? 'hidden' : 'auto', 
       overflowX: 'hidden',
       display: 'flex', 
       flexDirection: 'column', 

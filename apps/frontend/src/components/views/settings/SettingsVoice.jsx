@@ -19,6 +19,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { fetchSettings, updateSettings, fetchVoices, generateSpeechUrl } from '../../../services/api';
+import { useVoiceAssistant } from '../../../context/VoiceAssistantContext';
 
 const FALLBACK_VOICES = [
   { id: 'en-US-ChristopherNeural', name: 'Christopher (Natural / Calm)', gender: 'Male', locale: 'en-US', recommended: true },
@@ -34,6 +35,8 @@ const FALLBACK_VOICES = [
 ];
 
 export default function SettingsVoice() {
+  const voiceAssistant = useVoiceAssistant();
+
   // Voice Output states
   const [voiceProvider, setVoiceProvider] = useState('Edge-TTS');
   const [availableVoices, setAvailableVoices] = useState(FALLBACK_VOICES);
@@ -299,51 +302,58 @@ export default function SettingsVoice() {
 
   const handleSave = async () => {
     setIsSaving(true);
-    const settingsPayload = {
-      voiceProvider,
-      selectedVoice,
-      speakingStyle,
-      speechSpeed,
-      volume,
-      inputDevice,
-      inputSensitivity,
-      autoListen,
-      noiseSuppression,
-      wakeWordText,
-      interruptReteh,
-      autoStopResponse,
-      activityTimeout,
-      preferredLanguage,
-      responseFormat
-    };
-
-    // 1. Cache to localStorage for instant client-side retrieval across all views
     try {
-      localStorage.setItem('reteh_voice_settings', JSON.stringify(settingsPayload));
-      window.dispatchEvent(new CustomEvent('reteh-voice-updated', { detail: settingsPayload }));
-    } catch {}
+      const settingsPayload = {
+        voiceProvider,
+        selectedVoice,
+        speakingStyle,
+        speechSpeed,
+        volume,
+        inputDevice,
+        inputSensitivity,
+        autoListen,
+        noiseSuppression,
+        wakeWordText,
+        interruptReteh,
+        autoStopResponse,
+        activityTimeout,
+        preferredLanguage,
+        responseFormat
+      };
 
-    // 2. Persist to backend storage
-    try {
-      await updateSettings({
-        voice: {
-          voiceProvider,
-          selectedVoice,
-          speechSpeed,
-          volume,
-          speakingStyle,
-          wakeWord: wakeWordText,
-          voiceInputEnabled: autoListen,
-          ttsEnabled: true
-        }
-      });
+      // 1. Cache to localStorage for instant client-side retrieval across all views
+      try {
+        localStorage.setItem('reteh_voice_settings', JSON.stringify(settingsPayload));
+        window.dispatchEvent(new CustomEvent('reteh-voice-updated', { detail: settingsPayload }));
+      } catch (e) {
+        console.warn('LocalStorage save error:', e);
+      }
+
+      // 2. Persist to backend storage
+      try {
+        await updateSettings({
+          voice: {
+            voiceProvider,
+            selectedVoice,
+            speechSpeed,
+            volume,
+            speakingStyle,
+            wakeWord: wakeWordText,
+            voiceInputEnabled: autoListen,
+            ttsEnabled: true
+          }
+        });
+      } catch (err) {
+        console.warn('Backend settings update warning:', err);
+      }
+
+      setSavedMessage(true);
+      setTimeout(() => setSavedMessage(false), 3500);
     } catch (err) {
-      console.warn('Backend settings update warning:', err);
+      console.error('Save voice preferences error:', err);
+    } finally {
+      setIsSaving(false);
     }
-
-    setIsSaving(false);
-    setSavedMessage(true);
-    setTimeout(() => setSavedMessage(false), 3000);
   };
 
   const handleDeleteHistory = (id) => {
@@ -489,7 +499,15 @@ export default function SettingsVoice() {
                 value={selectedVoice}
                 onChange={e => {
                   stopAudio();
-                  setSelectedVoice(e.target.value);
+                  const newVoice = e.target.value;
+                  setSelectedVoice(newVoice);
+                  try {
+                    const stored = localStorage.getItem('reteh_voice_settings');
+                    const parsed = stored ? JSON.parse(stored) : {};
+                    parsed.selectedVoice = newVoice;
+                    localStorage.setItem('reteh_voice_settings', JSON.stringify(parsed));
+                    window.dispatchEvent(new CustomEvent('reteh-voice-updated', { detail: parsed }));
+                  } catch {}
                 }}
                 style={{
                   width: '100%',
@@ -721,26 +739,59 @@ export default function SettingsVoice() {
             </div>
 
             <div>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '5px', display: 'block', fontWeight: 500 }}>
-                Wake Word Hotphrase
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>
+                  Wake Word Hotphrase
+                </label>
+                {voiceAssistant && (
+                  <button
+                    type="button"
+                    onClick={voiceAssistant.triggerWakeWord}
+                    style={{
+                      background: 'rgba(139, 92, 246, 0.15)',
+                      border: '1px solid rgba(139, 92, 246, 0.35)',
+                      color: '#c084fc',
+                      padding: '2px 8px',
+                      borderRadius: 'var(--radius-full)',
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                    title="Simulate saying the hotword to activate RETEH"
+                  >
+                    <Sparkles size={11} /> Test Hotword
+                  </button>
+                )}
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)' }}>
                 <input
                   type="text"
                   value={wakeWordText}
-                  onChange={e => setWakeWordText(e.target.value)}
+                  onChange={e => {
+                    setWakeWordText(e.target.value);
+                    if (voiceAssistant) voiceAssistant.setWakeWordPhrase(e.target.value);
+                  }}
                   style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-primary)', fontSize: '0.85rem' }}
                 />
                 <Edit3 size={14} color="var(--text-muted)" />
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '3px' }}>Keyword phrase to automatically awaken RETEH.</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                Keyword phrase to automatically awaken RETEH (e.g. "Hey RETEH").
+              </div>
             </div>
 
             {/* Audio Waveform visualizer canvas */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>
                 <span>Mic Stream Visualizer</span>
-                <span>{isPlayingPreview ? 'Audio Active' : 'Idle Listening'}</span>
+                <span style={{ color: voiceAssistant?.isListening ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 500 }}>
+                  {voiceAssistant?.isListening 
+                    ? (voiceAssistant.voiceStatus === 'idle' ? `Listening for "${wakeWordText}"` : 'Voice Active') 
+                    : 'Idle Listening (Paused)'}
+                </span>
               </div>
               <div style={{ height: '38px', width: '100%', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 8px' }}>
                 <canvas ref={canvasRef} width={280} height={32} style={{ width: '100%', height: '100%' }} />
@@ -962,7 +1013,25 @@ export default function SettingsVoice() {
           Reset to Defaults
         </button>
 
-        <div style={{ display: 'flex', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {savedMessage && (
+            <span style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              fontSize: '0.82rem', 
+              color: '#34d399', 
+              fontWeight: 500,
+              padding: '4px 10px',
+              borderRadius: '6px',
+              background: 'rgba(52, 211, 153, 0.1)',
+              border: '1px solid rgba(52, 211, 153, 0.25)',
+              animation: 'fadeIn 0.2s ease'
+            }}>
+              <Check size={14} color="#34d399" />
+              Preferences Saved Successfully
+            </span>
+          )}
           <button type="button" className="btn" onClick={handleReset} style={{ fontSize: '0.85rem' }}>
             Discard Changes
           </button>
@@ -974,7 +1043,7 @@ export default function SettingsVoice() {
             style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-            Save Voice Preferences
+            {isSaving ? 'Saving...' : 'Save Voice Preferences'}
           </button>
         </div>
       </div>

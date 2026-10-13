@@ -227,6 +227,148 @@ class GitHubClient:
                 for r in repos
             ]
 
+    async def create_repository(
+        self,
+        name: str,
+        description: str = "",
+        private: bool = False,
+        auto_init: bool = True
+    ) -> Dict[str, Any]:
+        """Create a new GitHub repository for the authenticated user."""
+        token = self.get_token()
+        clean_name = name.strip()
+        user_login = (self._user_data or {}).get("login") or "user"
+
+        if not token and not self.probe_cli_token():
+            raise ValueError("GitHub integration is not connected. Please connect your GitHub account in Control Center ➔ Integrations.")
+
+        # Strategy 1: Try GitHub REST API
+        if token:
+            headers = self._get_headers(token)
+            payload = {
+                "name": clean_name,
+                "description": description.strip(),
+                "private": bool(private),
+                "auto_init": bool(auto_init)
+            }
+            try:
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    res = await client.post(
+                        f"{GITHUB_API_BASE}/user/repos",
+                        headers=headers,
+                        json=payload
+                    )
+                    if res.status_code in (200, 201):
+                        r = res.json()
+                        return {
+                            "id": r.get("id"),
+                            "name": r.get("name"),
+                            "full_name": r.get("full_name"),
+                            "private": r.get("private"),
+                            "html_url": r.get("html_url"),
+                            "clone_url": r.get("clone_url"),
+                            "description": r.get("description"),
+                            "default_branch": r.get("default_branch", "main")
+                        }
+                    elif res.status_code == 422:
+                        raise ValueError(f"Repository '{clean_name}' already exists or has an invalid name on your GitHub account.")
+                    elif res.status_code == 403 and "Resource not accessible by personal access token" in res.text:
+                        # Fine-grained PAT limitation detected; fall through to Strategy 2 or explanatory error
+                        logger.warning("REST API create repo hit Fine-Grained PAT restriction, attempting gh CLI...")
+            except ValueError:
+                raise
+            except Exception as e:
+                logger.warning(f"REST API create repo encountered error: {e}")
+
+        # Strategy 2: Try GitHub CLI (`gh repo create`)
+        try:
+            vis_flag = "--private" if private else "--public"
+            cmd = ["gh", "repo", "create", clean_name, vis_flag]
+            if description:
+                cmd.extend(["--description", description])
+            if auto_init:
+                cmd.append("--add-readme")
+
+            env = dict(os.environ)
+            cli_res = subprocess.run(cmd, env=env, capture_output=True, text=True, shell=True)
+            if cli_res.returncode == 0:
+                html_url = f"https://github.com/{user_login}/{clean_name}"
+                return {
+                    "name": clean_name,
+                    "full_name": f"{user_login}/{clean_name}",
+                    "private": bool(private),
+                    "html_url": html_url,
+                    "clone_url": f"https://github.com/{user_login}/{clean_name}.git",
+                    "default_branch": "main"
+                }
+        except Exception as cli_err:
+            logger.warning(f"gh CLI create repo failed: {cli_err}")
+
+        # If both fail due to fine-grained PAT scopes:
+        if token and token.startswith("github_pat_"):
+            raise ValueError(
+                f"GitHub rejected repo creation: Your connected token is a Fine-Grained Personal Access Token (`{token[:15]}...`). "
+                "GitHub platform rules strictly forbid Fine-Grained PATs on personal accounts from creating new repositories.\n\n"
+                "[!] To fix this and allow RETEH to create repositories:\n"
+                "1. Go to https://github.com/settings/tokens (Personal access tokens -> Tokens classic).\n"
+                "2. Generate a Classic Token with the 'repo' scope checked ('ghp_...').\n"
+                "3. In RETEH, go to Control Center -> Integrations -> GitHub, paste your classic token and click Connect!\n"
+                "Or run 'gh auth login' in your terminal to authenticate GitHub CLI with web browser OAuth."
+            )
+        else:
+            raise ValueError(f"Failed to create repository '{clean_name}' on GitHub. Please check your token's 'repo' permissions.")
+
+    async def create_or_update_file(
+        self,
+        repo: str,
+        path: str,
+        content: str,
+        commit_message: str = ""
+    ) -> Dict[str, Any]:
+        """Create or update a file in a GitHub repository."""
+        import base64
+        token = self.get_token()
+        if not token:
+            raise ValueError("GitHub integration is not connected.")
+
+        target_repo = repo.strip()
+        if "/" not in target_repo:
+            user_login = (self._user_data or {}).get("login") or "harshithshetty4"
+            target_repo = f"{user_login}/{target_repo}"
+
+        headers = self._get_headers(token)
+        clean_path = path.lstrip("/")
+        file_url = f"{GITHUB_API_BASE}/repos/{target_repo}/contents/{clean_path}"
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            sha = None
+            try:
+                get_res = await client.get(file_url, headers=headers)
+                if get_res.status_code == 200:
+                    sha = get_res.json().get("sha")
+            except Exception:
+                pass
+
+            encoded = base64.b64encode(content.encode("utf-8")).decode("utf-8")
+            body: Dict[str, Any] = {
+                "message": commit_message or f"Add {clean_path}",
+                "content": encoded
+            }
+            if sha:
+                body["sha"] = sha
+
+            put_res = await client.put(file_url, headers=headers, json=body)
+            if put_res.status_code not in (200, 201):
+                raise ValueError(f"Failed to create/update file '{clean_path}' in '{target_repo}': {put_res.text}")
+
+            out = put_res.json()
+            return {
+                "path": clean_path,
+                "html_url": out.get("content", {}).get("html_url"),
+                "sha": out.get("content", {}).get("sha"),
+                "commit": out.get("commit", {}).get("sha")
+            }
+
     async def list_issues(self, repo: str, state: str = "open") -> List[Dict[str, Any]]:
         """List issues for a repository (owner/repo)."""
         token = self.get_token()

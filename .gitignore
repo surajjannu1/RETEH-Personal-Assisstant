@@ -33,6 +33,7 @@ Thumbs.db
 scratch/
 .agents/
 .junie/
+.local/
 GEMINI.md
 gemini.md
 
