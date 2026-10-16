@@ -23,7 +23,8 @@ import {
   AlertCircle,
   Eye,
   Code2,
-  FolderGit2
+  FolderGit2,
+  ChevronDown
 } from 'lucide-react';
 import {
   getProjectById,
@@ -112,6 +113,30 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
 
   const canManage = () => true;
 
+  const normalizeProjectStatus = (status) => {
+    if (!status) return 'Planning';
+    const s = String(status).trim().toLowerCase();
+    if (s === 'completed' || s === 'done') return 'Completed';
+    if (s === 'in progress' || s === 'in-progress' || s === 'progress') return 'In Progress';
+    if (s === 'review' || s === 'in review') return 'Review';
+    if (s === 'planning' || s === 'plan') return 'Planning';
+    return status;
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    if (!project || !canManage()) return;
+    const normalized = normalizeProjectStatus(newStatus);
+    const updatedPayload = {
+      ...project,
+      status: normalized,
+      ...(normalized === 'Completed' && (project.progress || 0) < 100 ? { progress: 100 } : {})
+    };
+    const res = await updateProject(project.id, updatedPayload);
+    if (res?.project) {
+      setProject(res.project);
+    }
+  };
+
   const handleToggleTask = async (taskId) => {
     if (!project || !canManage()) return;
     const currentTasks = project.taskList || [];
@@ -124,8 +149,18 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
     const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
     const tasksSummary = `${completed} / ${total}`;
 
+    let nextStatus = project.status;
+    if (total > 0 && completed === total) {
+      nextStatus = 'Completed';
+    } else if (completed > 0 && completed < total) {
+      nextStatus = 'In Progress';
+    } else if (completed === 0 && total > 0 && normalizeProjectStatus(project.status) === 'Completed') {
+      nextStatus = 'Planning';
+    }
+
     const res = await updateProject(project.id, {
       ...project,
+      status: nextStatus,
       taskList: nextTasks,
       progress,
       tasks: tasksSummary
@@ -536,9 +571,55 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 700 }}>{project.name}</h1>
-                <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.15)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.3)', padding: '2px 10px', borderRadius: '999px', fontSize: '0.75rem' }}>
-                  • {project.status}
-                </span>
+                {(() => {
+                  const currentStatus = normalizeProjectStatus(project.status);
+                  const palette = {
+                    'In Progress': { bg: 'rgba(99, 102, 241, 0.15)', text: '#818cf8', border: 'rgba(99, 102, 241, 0.35)' },
+                    'Review': { bg: 'rgba(245, 158, 11, 0.15)', text: '#fbbf24', border: 'rgba(245, 158, 11, 0.35)' },
+                    'Planning': { bg: 'rgba(148, 163, 184, 0.15)', text: '#cbd5e1', border: 'rgba(148, 163, 184, 0.35)' },
+                    'Completed': { bg: 'rgba(16, 185, 129, 0.15)', text: '#34d399', border: 'rgba(16, 185, 129, 0.35)' },
+                  };
+                  const statusStyle = palette[currentStatus] || palette['Planning'];
+                  return (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', position: 'relative' }} title="Click to change project status">
+                      <select
+                        value={currentStatus}
+                        onChange={(e) => handleStatusChange(e.target.value)}
+                        aria-label="Change project status"
+                        style={{
+                          appearance: 'none',
+                          WebkitAppearance: 'none',
+                          MozAppearance: 'none',
+                          background: statusStyle.bg,
+                          color: statusStyle.text,
+                          border: `1px solid ${statusStyle.border}`,
+                          padding: '4px 26px 4px 12px',
+                          borderRadius: '999px',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          outline: 'none',
+                          transition: 'all 0.2s ease',
+                        }}
+                      >
+                        <option value="Planning" style={{ background: '#0f172a', color: '#cbd5e1' }}>• Planning</option>
+                        <option value="In Progress" style={{ background: '#0f172a', color: '#818cf8' }}>• In Progress</option>
+                        <option value="Review" style={{ background: '#0f172a', color: '#fbbf24' }}>• Review</option>
+                        <option value="Completed" style={{ background: '#0f172a', color: '#34d399' }}>• Completed</option>
+                      </select>
+                      <ChevronDown 
+                        size={12} 
+                        style={{ 
+                          position: 'absolute', 
+                          right: '8px', 
+                          pointerEvents: 'none', 
+                          color: statusStyle.text,
+                          opacity: 0.85
+                        }} 
+                      />
+                    </div>
+                  );
+                })()}
               </div>
               <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                 {project.description || project.desc || 'No description provided.'}
@@ -829,7 +910,7 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
                     type="text"
                     value={newCollaboratorEmail}
                     onChange={(e) => setNewCollaboratorEmail(e.target.value)}
-                    placeholder="Add member (e.g. reeja@gmail.com or reeja:viewer)..."
+                    placeholder="Add member (e.g. Reena-2005 or username:role)..."
                     style={{ flex: 1, padding: '7px 10px', borderRadius: '6px', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', fontSize: '0.82rem' }}
                   />
                   <select
@@ -938,11 +1019,11 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
                                 fontSize: '0.82rem'
                               }}
                             >
-                              <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{m.email}</span>
+                              <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{m.username || m.email}</span>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <select
                                   value={(m.role || 'viewer').toLowerCase()}
-                                  onChange={(e) => handleUpdateCollaboratorRole(m.email, e.target.value)}
+                                  onChange={(e) => handleUpdateCollaboratorRole(m.username || m.email, e.target.value)}
                                   disabled={isUpdatingCollaborator}
                                   style={{
                                     padding: '3px 8px',
@@ -961,11 +1042,11 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
                                 </select>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteCollaborator(m.email)}
+                                  onClick={() => handleDeleteCollaborator(m.username || m.email)}
                                   disabled={isUpdatingCollaborator}
                                   className="btn-icon"
-                                  title={`Remove ${m.email}`}
-                                  aria-label={`Remove ${m.email}`}
+                                  title={`Remove ${m.username || m.email}`}
+                                  aria-label={`Remove ${m.username || m.email}`}
                                   style={{
                                     padding: '4px 6px',
                                     color: '#ef4444',

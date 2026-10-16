@@ -26,6 +26,7 @@ class CreateRepoRequest(BaseModel):
     description: Optional[str] = ""
     private: Optional[bool] = False
     auto_init: Optional[bool] = True
+    token: Optional[str] = None
 
 
 class CreateFileRequest(BaseModel):
@@ -84,7 +85,8 @@ async def create_repository(payload: CreateRepoRequest):
             name=payload.name,
             description=payload.description or "",
             private=bool(payload.private),
-            auto_init=bool(payload.auto_init if payload.auto_init is not None else True)
+            auto_init=bool(payload.auto_init if payload.auto_init is not None else True),
+            token=payload.token
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

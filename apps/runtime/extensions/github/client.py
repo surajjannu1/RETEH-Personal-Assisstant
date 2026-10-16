@@ -20,6 +20,42 @@ AUTH_CONFIG_FILE = Path(__file__).resolve().parents[4] / "workspace" / "github_a
 GITHUB_API_BASE = "https://api.github.com"
 
 
+def get_host_git_config() -> Dict[str, str]:
+    """Retrieve host git user configuration (user.name and user.email) if available."""
+    user_name = ""
+    user_email = ""
+    try:
+        res = subprocess.run(
+            ["git", "config", "--get", "user.name"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            shell=True
+        )
+        if res.returncode == 0:
+            user_name = res.stdout.strip()
+    except Exception:
+        pass
+
+    try:
+        res = subprocess.run(
+            ["git", "config", "--get", "user.email"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            shell=True
+        )
+        if res.returncode == 0:
+            user_email = res.stdout.strip()
+    except Exception:
+        pass
+
+    return {
+        "user_name": user_name or "Reena-2005",
+        "user_email": user_email
+    }
+
+
 class GitHubClient:
     """Manages GitHub authentication and REST API interactions."""
 
@@ -154,13 +190,16 @@ class GitHubClient:
 
     async def get_status(self) -> Dict[str, Any]:
         """Get live connection status."""
+        host_git = get_host_git_config()
         active_token = self.get_token()
         if not active_token:
             has_cli = bool(self.probe_cli_token())
             return {
                 "connected": False,
                 "cli_available": has_cli,
-                "user": None
+                "user": None,
+                "host_git_username": host_git["user_name"],
+                "host_git_email": host_git["user_email"]
             }
 
         # If user data is already cached, check rate limit or verify quickly
@@ -182,7 +221,9 @@ class GitHubClient:
                     return {
                         "connected": True,
                         "cli_available": bool(self.probe_cli_token()),
-                        "user": clean_user
+                        "user": clean_user,
+                        "host_git_username": host_git["user_name"],
+                        "host_git_email": host_git["user_email"]
                     }
         except Exception as exc:
             logger.warning("GitHub live status ping failed: %s", exc)
@@ -190,7 +231,9 @@ class GitHubClient:
         return {
             "connected": bool(self._user_data),
             "cli_available": bool(self.probe_cli_token()),
-            "user": self._user_data
+            "user": self._user_data,
+            "host_git_username": host_git["user_name"],
+            "host_git_email": host_git["user_email"]
         }
 
     async def list_repositories(self, limit: int = 30) -> List[Dict[str, Any]]:
@@ -232,10 +275,11 @@ class GitHubClient:
         name: str,
         description: str = "",
         private: bool = False,
-        auto_init: bool = True
+        auto_init: bool = True,
+        token: Optional[str] = None
     ) -> Dict[str, Any]:
         """Create a new GitHub repository for the authenticated user."""
-        token = self.get_token()
+        token = token or self.get_token()
         clean_name = name.strip()
         user_login = (self._user_data or {}).get("login") or "user"
 
@@ -453,6 +497,64 @@ class GitHubClient:
                 }
                 for p in pulls
             ]
+
+    async def create_repository(
+        self,
+        name: str,
+        description: str = "",
+        private: bool = False,
+        auto_init: bool = True,
+        token: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Create a new GitHub repository under the authenticated user account.
+        """
+        active_token = token or self.get_token()
+        if not active_token:
+            raise ValueError("GitHub Personal Access Token is required to create a remote repository.")
+
+        clean_name = name.strip().replace(" ", "-")
+        headers = self._get_headers(active_token)
+        payload = {
+            "name": clean_name,
+            "description": description,
+            "private": private,
+            "auto_init": auto_init
+        }
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.post(
+                f"{GITHUB_API_BASE}/user/repos",
+                headers=headers,
+                json=payload
+            )
+            if res.status_code == 422:
+                err_data = res.json()
+                msg = err_data.get("message", "Validation Failed")
+                errors = err_data.get("errors", [])
+                details = ", ".join(e.get("message", "") for e in errors if isinstance(e, dict))
+                raise ValueError(f"GitHub repository error: {msg}. {details}".strip())
+            elif res.status_code not in (200, 201):
+                raise ValueError(f"Failed to create GitHub repository ({res.status_code}): {res.text}")
+
+            repo = res.json()
+            if token and not self._token:
+                try:
+                    await self.verify_and_connect(token)
+                except Exception:
+                    pass
+
+            return {
+                "id": repo.get("id"),
+                "name": repo.get("name"),
+                "full_name": repo.get("full_name"),
+                "html_url": repo.get("html_url"),
+                "clone_url": repo.get("clone_url"),
+                "ssh_url": repo.get("ssh_url"),
+                "private": repo.get("private", private),
+                "description": repo.get("description", description),
+                "default_branch": repo.get("default_branch", "main")
+            }
 
 
 # Global singleton instance

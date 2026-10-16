@@ -8,30 +8,32 @@ import {
   downloadProjectAttachment, 
   deleteProjectAttachment
 } from '../../services/api';
+import { getGitStatus } from '../../services/projectService';
 import { exportProjectToPdf } from '../../utils/projectPdfExport';
 import { 
   Folder, 
   Search, 
   Plus, 
-  SlidersHorizontal,
-  LayoutGrid,
-  List,
-  Trash2,
-  X,
-  Check,
-  Star,
-  Archive,
-  RotateCcw,
-  Edit3,
-  Sparkles,
-  Download,
-  Kanban,
-  FileText,
-  Loader2,
-  ChevronRight,
-  ChevronLeft,
-  ExternalLink,
-  Activity
+  SlidersHorizontal, 
+  LayoutGrid, 
+  List, 
+  Trash2, 
+  X, 
+  Check, 
+  Star, 
+  Archive, 
+  RotateCcw, 
+  Edit3, 
+  Sparkles, 
+  Download, 
+  Kanban, 
+  FileText, 
+  Loader2, 
+  ChevronRight, 
+  ChevronLeft, 
+  Activity,
+  FolderGit2,
+  GitBranch
 } from 'lucide-react';
 
 export default function ProjectsView({ currentUser, onOpenProject }) {
@@ -58,28 +60,34 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState(null);
-  const [deletingProjectId, setDeletingProjectId] = useState(null);
+  const [gitStatus, setGitStatus] = useState({ hostGitUsername: 'Reena-2005', hostGitEmail: '', githubConnected: false });
   const [projectForm, setProjectForm] = useState({
     name: '',
     desc: '',
-    owner: currentUser?.email || '',
+    owner: 'Reena-2005',
+    gitUsername: 'Reena-2005',
+    createGithubRepo: true,
+    githubToken: '',
+    isPrivateRepo: false,
     dueDate: 'Next Month',
     status: 'In Progress',
     progress: '0',
     tasks: '0 / 5',
-    members: currentUser?.email || '',
-    memberRoles: currentUser?.email ? `${currentUser.email}:admin` : ''
+    members: 'Reena-2005',
+    memberRoles: 'Reena-2005:admin'
   });
   const [editForm, setEditForm] = useState({
     name: '',
     desc: '',
-    owner: currentUser?.email || '',
+    owner: 'Reena-2005',
+    gitUsername: 'Reena-2005',
+    githubRepoUrl: '',
     dueDate: 'Next Month',
     status: 'In Progress',
     progress: '0',
     tasks: '0 / 5',
-    members: currentUser?.email || '',
-    memberRoles: currentUser?.email ? `${currentUser.email}:admin` : ''
+    members: 'Reena-2005',
+    memberRoles: 'Reena-2005:admin'
   });
   const [stats, setStats] = useState([
     { label: 'Total Projects', val: '0', sub: 'Active' },
@@ -87,6 +95,21 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     { label: 'In Progress', val: '0', sub: 'Current' },
     { label: 'Completed', val: '0', sub: 'Total' },
   ]);
+
+  useEffect(() => {
+    getGitStatus().then(res => {
+      if (res && res.hostGitUsername) {
+        setGitStatus(res);
+        setProjectForm(prev => ({
+          ...prev,
+          owner: prev.owner === 'Reena-2005' ? res.hostGitUsername : prev.owner,
+          gitUsername: prev.gitUsername === 'Reena-2005' ? res.hostGitUsername : prev.gitUsername,
+          members: prev.members === 'Reena-2005' ? res.hostGitUsername : prev.members,
+          memberRoles: prev.memberRoles === 'Reena-2005:admin' ? `${res.hostGitUsername}:admin` : prev.memberRoles
+        }));
+      }
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -99,11 +122,30 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
           setSelectedProjectId(previous => res.projects.some(project => project.id === previous) ? previous : (res.projects[0]?.id ?? null));
         }
         if (res.stats) setStats(res.stats);
-        setActivityFeed(Array.isArray(res.activity) ? res.activity.slice(0, 5) : []);
+        if (Array.isArray(res.activity)) {
+          const deduped = [];
+          res.activity.forEach(item => {
+            const last = deduped[deduped.length - 1];
+            if (!last || last.project !== item.project || last.detail !== item.detail) {
+              deduped.push(item);
+            }
+          });
+          setActivityFeed(deduped.slice(0, 5));
+        }
       }
     }
     loadData();
   }, [ownerFilter, currentUser?.email]);
+
+  const normalizeProjectStatus = (status) => {
+    if (!status) return 'Planning';
+    const s = String(status).trim().toLowerCase();
+    if (s === 'completed' || s === 'done') return 'Completed';
+    if (s === 'in progress' || s === 'in-progress' || s === 'progress') return 'In Progress';
+    if (s === 'review' || s === 'in review') return 'Review';
+    if (s === 'planning' || s === 'plan') return 'Planning';
+    return status;
+  };
 
   const isProjectArchived = (p) => p.archived === true || p.archived === 1 || p.archived === '1' || String(p.archived).toLowerCase() === 'true';
 
@@ -113,8 +155,8 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     setStats([
       { label: 'Total Projects', val: `${activeProjects.length}`, sub: 'Active' },
       { label: 'Active Tasks', val: `${activeProjects.reduce((count, project) => count + (projectTaskMap[project.id] || []).filter(task => !task.done).length, 0)}`, sub: 'Pending' },
-      { label: 'In Progress', val: `${activeProjects.filter(p => p.status === 'In Progress').length}`, sub: 'Current' },
-      { label: 'Completed', val: `${activeProjects.filter(p => p.status === 'Completed').length}`, sub: 'Total' },
+      { label: 'In Progress', val: `${activeProjects.filter(p => normalizeProjectStatus(p.status) === 'In Progress').length}`, sub: 'Current' },
+      { label: 'Completed', val: `${activeProjects.filter(p => normalizeProjectStatus(p.status) === 'Completed').length}`, sub: 'Total' },
     ]);
   }, [projects, projectTaskMap]);
 
@@ -123,7 +165,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     return ['admin', 'editor', 'viewer'].includes(normalized) ? normalized : 'viewer';
   };
 
-  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const USERNAME_OR_EMAIL_REGEX = /^[a-zA-Z0-9_.-]+(@[a-zA-Z0-9_.-]+\.[a-zA-Z0-9_-]+)?$/;
 
   const parseMemberRoleInput = (rawInput, fallbackOwner = '') => {
     const entries = [];
@@ -133,24 +175,24 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       .filter(Boolean);
 
     values.forEach((entry) => {
-      const [emailPart, rolePart] = entry.split(':').map(part => part.trim());
-      const email = emailPart || entry;
-      if (!email || !EMAIL_REGEX.test(email)) return;
+      const [userPart, rolePart] = entry.split(':').map(part => part.trim());
+      const username = userPart || entry;
+      if (!username || !USERNAME_OR_EMAIL_REGEX.test(username)) return;
       const role = rolePart ? normalizeRole(rolePart) : 'viewer';
-      entries.push({ email, role });
+      entries.push({ email: username, username, role });
     });
 
-    if (fallbackOwner && EMAIL_REGEX.test(fallbackOwner)) {
-      const ownerEntry = entries.find(item => item.email.toLowerCase() === fallbackOwner.toLowerCase());
+    if (fallbackOwner && USERNAME_OR_EMAIL_REGEX.test(fallbackOwner)) {
+      const ownerEntry = entries.find(item => (item.username || item.email).toLowerCase() === fallbackOwner.toLowerCase());
       if (ownerEntry) ownerEntry.role = 'admin';
-      else entries.push({ email: fallbackOwner, role: 'admin' });
+      else entries.push({ email: fallbackOwner, username: fallbackOwner, role: 'admin' });
     }
 
-    const memberList = entries.map(item => item.email);
-    const uniqueMembers = memberList.filter((email, index) => memberList.findIndex(item => item.toLowerCase() === email.toLowerCase()) === index);
-    const uniqueRoles = uniqueMembers.map((email) => {
-      const match = entries.find(item => item.email.toLowerCase() === email.toLowerCase());
-      return { email, role: match ? match.role : 'viewer' };
+    const memberList = entries.map(item => item.username || item.email);
+    const uniqueMembers = memberList.filter((m, index) => memberList.findIndex(item => item.toLowerCase() === m.toLowerCase()) === index);
+    const uniqueRoles = uniqueMembers.map((m) => {
+      const match = entries.find(item => (item.username || item.email).toLowerCase() === m.toLowerCase());
+      return { email: m, username: m, role: match ? match.role : 'viewer' };
     });
 
     return {
@@ -163,15 +205,15 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const values = String(rawInput || '').split(',').map(value => value.trim()).filter(Boolean);
     if (values.length === 0) return true;
     return values.every((entry) => {
-      const [email, role, extra] = entry.split(':').map(part => part.trim());
-      return !extra && Boolean(email) && EMAIL_REGEX.test(email) && (!role || ['admin', 'editor', 'viewer'].includes(role.toLowerCase()));
+      const [username, role, extra] = entry.split(':').map(part => part.trim());
+      return !extra && Boolean(username) && USERNAME_OR_EMAIL_REGEX.test(username) && (!role || ['admin', 'editor', 'viewer'].includes(role.toLowerCase()));
     });
   };
 
   const formatMemberRoleInput = (project) => {
     const rawRoles = Array.isArray(project?.memberRoles) ? project.memberRoles : [];
     if (rawRoles.length > 0) {
-      return rawRoles.map(item => `${item.email}:${item.role || 'viewer'}`).join(', ');
+      return rawRoles.map(item => `${item.username || item.email}:${item.role || 'viewer'}`).join(', ');
     }
 
     const members = Array.isArray(project?.members) ? project.members : [];
@@ -181,11 +223,12 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   const getProjectRoleForUser = (project, user) => {
     if (!project) return 'viewer';
     if (!user) return 'viewer';
-    const normalizedEmail = String(user.email || '').toLowerCase();
-    if (String(project.owner || '').toLowerCase() === normalizedEmail) return 'owner';
+    const normalizedUser = String(user.email || user.username || '').toLowerCase();
+    const ownerName = String(project.gitUsername || project.owner || '').toLowerCase();
+    if (ownerName === normalizedUser) return 'owner';
 
     const roleEntries = Array.isArray(project.memberRoles) ? project.memberRoles : [];
-    const match = roleEntries.find(entry => String(entry.email || '').toLowerCase() === normalizedEmail);
+    const match = roleEntries.find(entry => String(entry.username || entry.email || '').toLowerCase() === normalizedUser);
     if (match && match.role) return String(match.role).toLowerCase();
 
     if (user.role === 'admin') return 'admin';
@@ -214,16 +257,21 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   };
 
   const resetProjectForm = () => {
+    const defaultUser = gitStatus.hostGitUsername || 'Reena-2005';
     setProjectForm({
       name: '',
       desc: '',
-      owner: currentUser?.email || '',
+      owner: defaultUser,
+      gitUsername: defaultUser,
+      createGithubRepo: true,
+      githubToken: '',
+      isPrivateRepo: false,
       dueDate: 'Next Month',
       status: 'In Progress',
       progress: '0',
       tasks: '0 / 5',
-      members: currentUser?.email || '',
-      memberRoles: currentUser?.email ? `${currentUser.email}:admin` : ''
+      members: defaultUser,
+      memberRoles: `${defaultUser}:admin`
     });
   };
 
@@ -237,17 +285,21 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const name = projectForm.name.trim();
     if (!name) return;
 
-    const ownerName = projectForm.owner || '';
+    const gitUser = (projectForm.gitUsername || projectForm.owner || gitStatus.hostGitUsername || 'Reena-2005').trim();
     const collaboratorInput = projectForm.memberRoles || projectForm.members || '';
-    const parsedMembers = parseMemberRoleInput(collaboratorInput, ownerName);
+    const parsedMembers = parseMemberRoleInput(collaboratorInput, gitUser);
     if (collaboratorInput && !memberRoleInputIsValid(collaboratorInput)) {
-      setOperationError('Enter collaborators as valid email:role entries (admin, editor, or viewer).');
+      setOperationError('Enter collaborators as valid username:role entries (admin, editor, or viewer).');
       return;
     }
     const payload = {
       name,
       desc: projectForm.desc.trim() || 'New project',
-      owner: ownerName,
+      owner: gitUser,
+      gitUsername: gitUser,
+      createGithubRepo: Boolean(projectForm.createGithubRepo),
+      githubToken: projectForm.githubToken ? projectForm.githubToken.trim() : null,
+      isPrivateRepo: Boolean(projectForm.isPrivateRepo),
       dueDate: projectForm.dueDate || 'Next Month',
       status: projectForm.status || 'In Progress',
       members: parsedMembers.members,
@@ -260,7 +312,8 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     setProjects(prev => [res.project, ...prev]);
     setProjectTaskMap(prev => ({ ...prev, [res.project.id]: res.project.taskList || [] }));
     setSelectedProjectId(res.project.id);
-    pushActivity(res.project.name, 'created', 'Project created and ready for planning');
+    const repoText = res.project.githubRepoUrl ? ` linked to GitHub (${res.project.githubRepoUrl})` : '';
+    pushActivity(res.project.name, 'created', `Project created${repoText} and ready for planning`);
 
     setIsCreateModalOpen(false);
     resetProjectForm();
@@ -270,16 +323,19 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const project = projects.find(p => p.id === projectId);
     if (!project) return;
 
+    const defaultOwner = project.gitUsername || project.owner || 'Reena-2005';
     setEditingProjectId(projectId);
     setEditForm({
       name: project.name || '',
       desc: project.desc || '',
-      owner: project.owner || 'User',
+      owner: defaultOwner,
+      gitUsername: defaultOwner,
+      githubRepoUrl: project.githubRepoUrl || '',
       dueDate: project.dueDate || 'Next Month',
       status: project.status || 'In Progress',
       progress: String(project.progress || 0),
       tasks: project.tasks || '0 / 5',
-      members: Array.isArray(project.members) ? project.members.join(', ') : (project.owner || 'User'),
+      members: Array.isArray(project.members) ? project.members.join(', ') : defaultOwner,
       memberRoles: formatMemberRoleInput(project)
     });
     setIsEditModalOpen(true);
@@ -289,16 +345,19 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     e.preventDefault();
     if (!editingProjectId || !canManageProject(projects.find(p => p.id === editingProjectId))) return;
 
-    const ownerName = projects.find(p => p.id === editingProjectId)?.owner || currentUser?.email;
-    const parsedMembers = parseMemberRoleInput(editForm.memberRoles || editForm.members || ownerName, ownerName);
-    if (!memberRoleInputIsValid(editForm.memberRoles || editForm.members || ownerName)) {
-      setOperationError('Enter collaborators as valid email:role entries (admin, editor, or viewer).');
+    const currentProj = projects.find(p => p.id === editingProjectId);
+    const gitUser = (editForm.gitUsername || editForm.owner || currentProj?.gitUsername || currentProj?.owner || 'Reena-2005').trim();
+    const parsedMembers = parseMemberRoleInput(editForm.memberRoles || editForm.members || gitUser, gitUser);
+    if (!memberRoleInputIsValid(editForm.memberRoles || editForm.members || gitUser)) {
+      setOperationError('Enter collaborators as valid username:role entries (admin, editor, or viewer).');
       return;
     }
     const payload = {
       name: editForm.name.trim() || 'Untitled Project',
       desc: editForm.desc.trim() || 'Updated project',
-      owner: ownerName,
+      owner: gitUser,
+      gitUsername: gitUser,
+      githubRepoUrl: editForm.githubRepoUrl || '',
       dueDate: editForm.dueDate || 'Next Month',
       status: editForm.status || 'In Progress',
       members: parsedMembers.members,
@@ -317,13 +376,15 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     setEditForm({
       name: '',
       desc: '',
-      owner: currentUser?.email || '',
+      owner: '',
+      gitUsername: '',
+      githubRepoUrl: '',
       dueDate: 'Next Month',
       status: 'In Progress',
       progress: '0',
       tasks: '0 / 5',
-      members: currentUser?.email || '',
-      memberRoles: currentUser?.email ? `${currentUser.email}:admin` : ''
+      members: '',
+      memberRoles: ''
     });
   };
 
@@ -407,17 +468,22 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   };
 
   const pushActivity = (projectName, action, detail) => {
-    setActivityFeed(prev => [
-      {
-        id: `${projectName}-${action}-${Date.now()}`,
-        project: projectName,
-        action,
-        detail,
-        actor: currentUser?.email || 'You',
-        time: 'just now',
-      },
-      ...prev,
-    ].slice(0, 5));
+    setActivityFeed(prev => {
+      if (prev.length > 0 && prev[0].project === projectName && prev[0].detail === detail) {
+        return prev;
+      }
+      return [
+        {
+          id: `${projectName}-${action}-${Date.now()}`,
+          project: projectName,
+          action,
+          detail,
+          actor: currentUser?.email || 'You',
+          time: 'just now',
+        },
+        ...prev,
+      ].slice(0, 5);
+    });
   };
 
   useEffect(() => {
@@ -444,8 +510,18 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const totalCount = nextTasks.length;
     const computedProgress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
+    let nextStatus = project.status;
+    if (totalCount > 0 && completedCount === totalCount) {
+      nextStatus = 'Completed';
+    } else if (completedCount > 0 && completedCount < totalCount) {
+      nextStatus = 'In Progress';
+    } else if (completedCount === 0 && totalCount > 0 && normalizeProjectStatus(project.status) === 'Completed') {
+      nextStatus = 'Planning';
+    }
+
     const res = await updateProject(projectId, {
       ...project,
+      status: nextStatus,
       taskList: nextTasks,
       members: Array.isArray(project.members) ? project.members : [project.owner || 'User'],
       progress: computedProgress,
@@ -472,8 +548,14 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const totalCount = nextTasks.length;
     const computedProgress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
+    let nextStatus = project.status;
+    if (normalizeProjectStatus(project.status) === 'Completed' && completedCount < totalCount) {
+      nextStatus = 'In Progress';
+    }
+
     const res = await updateProject(projectId, {
       ...project,
+      status: nextStatus,
       taskList: nextTasks,
       members: Array.isArray(project.members) ? project.members : [project.owner || 'User'],
       progress: computedProgress,
@@ -510,10 +592,19 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   const changeProjectStatus = async (projectId, newStatus) => {
     const project = projects.find(p => p.id === projectId);
     if (!project || !canManageProject(project)) return;
-    const res = await updateProject(projectId, { ...project, status: newStatus });
+    const normalized = normalizeProjectStatus(newStatus);
+    const updatedPayload = {
+      ...project,
+      status: normalized,
+      ...(normalized === 'Completed' && (project.progress || 0) < 100 ? { progress: 100 } : {})
+    };
+    const res = await updateProject(projectId, updatedPayload);
     if (!res?.project) { setOperationError(`Could not update project status to ${newStatus}.`); return; }
     setProjects(prev => prev.map(p => p.id === projectId ? res.project : p));
-    pushActivity(project.name, 'status updated', `Status changed to ${newStatus}`);
+    if (res.project.taskList) {
+      setProjectTaskMap(prev => ({ ...prev, [projectId]: res.project.taskList }));
+    }
+    pushActivity(project.name, 'status updated', `Status changed to ${normalized}`);
   };
 
   const handleExportProjectSummary = (project) => {
@@ -620,7 +711,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const isStarred = p.starred === true || p.starred === 1 || p.starred === '1' || String(p.starred).toLowerCase() === 'true';
     const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesOwner = ownerFilter === 'All' || (p.owner || 'User') === ownerFilter;
-    const matchesStatus = statusFilter === 'All' || p.status === statusFilter;
+    const matchesStatus = statusFilter === 'All' || normalizeProjectStatus(p.status).toLowerCase() === statusFilter.toLowerCase();
     const matchesTab = activeSubTab === 'all' ? !isArchived
       : activeSubTab === 'starred' ? isStarred && !isArchived
       : activeSubTab === 'archived' ? isArchived
@@ -649,18 +740,54 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     setProjectAttachmentDraft('');
     setProjectAttachmentFile(null);
   }, [selectedProjectId, selectedProject?.id]);
+
+  const renderStatusBadge = (project) => {
+    const currentStatus = normalizeProjectStatus(project?.status);
+    const palette = {
+      'In Progress': { bg: 'rgba(99, 102, 241, 0.15)', text: '#818cf8', border: 'rgba(99, 102, 241, 0.35)' },
+      'Review': { bg: 'rgba(245, 158, 11, 0.15)', text: '#fbbf24', border: 'rgba(245, 158, 11, 0.35)' },
+      'Planning': { bg: 'rgba(148, 163, 184, 0.15)', text: '#cbd5e1', border: 'rgba(148, 163, 184, 0.35)' },
+      'Completed': { bg: 'rgba(16, 185, 129, 0.15)', text: '#34d399', border: 'rgba(16, 185, 129, 0.35)' },
+    };
+    const style = palette[currentStatus] || palette['Planning'];
+
+    return (
+      <span 
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          background: style.bg,
+          color: style.text,
+          border: `1px solid ${style.border}`,
+          padding: '4px 12px',
+          borderRadius: '999px',
+          fontSize: '0.75rem',
+          fontWeight: 600,
+          userSelect: 'none'
+        }}
+        title={`Status: ${currentStatus}`}
+      >
+        <span style={{ fontSize: '0.8rem', lineHeight: 1 }}>•</span>
+        <span>{currentStatus}</span>
+      </span>
+    );
+  };
+
   const getStatusBadge = (status) => {
-    switch (status) {
-      case 'In Progress':
-        return <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.15)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.3)' }}>• In Progress</span>;
-      case 'Review':
-        return <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.3)' }}>• Review</span>;
-      case 'Planning':
-        return <span className="badge" style={{ background: 'rgba(148, 163, 184, 0.15)', color: '#cbd5e1', border: '1px solid rgba(148, 163, 184, 0.3)' }}>• Planning</span>;
-      case 'Completed':
-      default:
-        return <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.3)' }}>• Completed</span>;
-    }
+    const currentStatus = normalizeProjectStatus(status);
+    const palette = {
+      'In Progress': { bg: 'rgba(99, 102, 241, 0.15)', text: '#818cf8', border: 'rgba(99, 102, 241, 0.35)' },
+      'Review': { bg: 'rgba(245, 158, 11, 0.15)', text: '#fbbf24', border: 'rgba(245, 158, 11, 0.35)' },
+      'Planning': { bg: 'rgba(148, 163, 184, 0.15)', text: '#cbd5e1', border: 'rgba(148, 163, 184, 0.35)' },
+      'Completed': { bg: 'rgba(16, 185, 129, 0.15)', text: '#34d399', border: 'rgba(16, 185, 129, 0.35)' },
+    };
+    const style = palette[currentStatus] || palette['Planning'];
+    return (
+      <span className="badge" style={{ background: style.bg, color: style.text, border: `1px solid ${style.border}` }}>
+        • {currentStatus}
+      </span>
+    );
   };
 
   return (
@@ -798,22 +925,27 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                               <Folder size={18} />
                             </div>
                             <div>
-                              <div 
-                                style={{ 
-                                  fontWeight: 600, 
-                                  color: 'var(--text-primary)',
-                                  transition: 'color 0.15s ease'
-                                }}
-                                onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent-indigo)'; }}
-                                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; }}
-                              >
-                                {p.name}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div 
+                                  style={{ 
+                                    fontWeight: 600, 
+                                    color: 'var(--text-primary)',
+                                    transition: 'color 0.15s ease'
+                                  }}
+                                  onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent-indigo)'; }}
+                                  onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; }}
+                                >
+                                  {p.name}
+                                </div>
                               </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{p.desc}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                {p.gitUsername ? <span style={{ color: 'var(--text-secondary)', marginRight: '6px' }}>@{p.gitUsername}</span> : null}
+                                {p.desc}
+                              </div>
                             </div>
                           </div>
                         </td>
-                        <td style={{ padding: '11px 16px' }}>{getStatusBadge(p.status)}</td>
+                        <td style={{ padding: '11px 16px' }}>{renderStatusBadge(p)}</td>
                         <td style={{ padding: '11px 16px', width: '160px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <div style={{ flex: 1, height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
@@ -888,7 +1020,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                     </div>
                     {project.starred && <Star size={15} fill="currentColor" color="var(--accent-indigo)" />}
                   </div>
-                  <div style={{ marginTop: 8 }}>{getStatusBadge(project.status)}</div>
+                  <div style={{ marginTop: 8 }}>{renderStatusBadge(project)}</div>
                   <div style={{ marginTop: 12, color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{project.tasks} tasks · {project.progress || 0}% complete</div>
                   <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
                     {canManageProject(project) && <>
@@ -1036,8 +1168,8 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       </div>
 
       {isDeleteModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => { setIsDeleteModalOpen(false); setDeletingProjectId(null); }}>
-          <div className="glass-card" style={{ width: '420px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px', border: '1px solid rgba(239, 68, 68, 0.4)' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', overflowY: 'auto' }} onClick={() => { setIsDeleteModalOpen(false); setDeletingProjectId(null); }}>
+          <div className="glass-card" style={{ width: '100%', maxWidth: '420px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px', border: '1px solid rgba(239, 68, 68, 0.4)', boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171' }}>
@@ -1063,95 +1195,180 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       )}
 
       {isCreateModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setIsCreateModalOpen(false)}>
-          <div className="glass-card" style={{ width: '520px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px', border: '1px solid rgba(99, 102, 241, 0.4)' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div 
+          style={{ 
+            position: 'fixed', 
+            inset: 0, 
+            background: 'rgba(0, 0, 0, 0.75)', 
+            backdropFilter: 'blur(8px)', 
+            zIndex: 100, 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto'
+          }} 
+          onClick={() => setIsCreateModalOpen(false)}
+        >
+          <div 
+            className="glass-card" 
+            style={{ 
+              width: '100%',
+              maxWidth: '520px', 
+              maxHeight: 'min(92vh, 680px)',
+              padding: '20px 24px', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '12px', 
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              boxSizing: 'border-box'
+            }} 
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--accent-indigo)' }}>
-                  <Folder size={20} />
+                <div style={{ padding: '7px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--accent-indigo)' }}>
+                  <Folder size={18} />
                 </div>
-                <h2 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Create Project</h2>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 600, margin: 0 }}>Create Project</h2>
               </div>
               <button type="button" className="btn-icon" onClick={() => setIsCreateModalOpen(false)}><X size={18} /></button>
             </div>
 
-            <form onSubmit={handleCreateProjectSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Project Name</label>
-                <input
-                  type="text"
-                  value={projectForm.name}
-                  onChange={(e) => setProjectForm(prev => ({ ...prev, name: e.target.value }))}
-                  placeholder="e.g. Mobile App Redesign"
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Description</label>
-                <textarea
-                  value={projectForm.desc}
-                  onChange={(e) => setProjectForm(prev => ({ ...prev, desc: e.target.value }))}
-                  placeholder="Describe the project goals and scope"
-                  rows={3}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none', resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+            {/* Modal Form with Scrollable Body & Sticky Footer */}
+            <form onSubmit={handleCreateProjectSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, overflowY: 'auto', paddingRight: '4px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Owner</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Project Name</label>
                   <input
                     type="text"
-                    value={projectForm.owner}
-                    readOnly
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    value={projectForm.name}
+                    onChange={(e) => setProjectForm(prev => ({ ...prev, name: e.target.value }))}
+                    placeholder="e.g. Mobile App Redesign"
+                    required
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Due Date</label>
-                  <input
-                    type="text"
-                    value={projectForm.dueDate}
-                    onChange={(e) => setProjectForm(prev => ({ ...prev, dueDate: e.target.value }))}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Description</label>
+                  <textarea
+                    value={projectForm.desc}
+                    onChange={(e) => setProjectForm(prev => ({ ...prev, desc: e.target.value }))}
+                    placeholder="Describe the project goals and scope"
+                    rows={2}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none', resize: 'vertical' }}
                   />
                 </div>
-              </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Status</label>
-                  <select
-                    value={projectForm.status}
-                    onChange={(e) => setProjectForm(prev => ({ ...prev, status: e.target.value }))}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                  >
-                    <option value="In Progress">In Progress</option>
-                    <option value="Review">Review</option>
-                    <option value="Planning">Planning</option>
-                    <option value="Completed">Completed</option>
-                  </select>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Git / GitHub Username</label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        value={projectForm.gitUsername || projectForm.owner}
+                        onChange={(e) => setProjectForm(prev => ({ ...prev, gitUsername: e.target.value, owner: e.target.value }))}
+                        placeholder="e.g. Reena-2005"
+                        required
+                        style={{ width: '100%', padding: '8px 12px 8px 32px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                      />
+                      <FolderGit2 size={15} style={{ position: 'absolute', left: '10px', color: 'var(--accent-indigo)' }} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Due Date</label>
+                    <input
+                      type="text"
+                      value={projectForm.dueDate}
+                      onChange={(e) => setProjectForm(prev => ({ ...prev, dueDate: e.target.value }))}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    />
+                  </div>
                 </div>
 
-                <div style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Progress follows completed tasks.</div>
+                {/* GitHub Repository Creation Box */}
+                <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.25)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <input
+                      type="checkbox"
+                      checked={projectForm.createGithubRepo}
+                      onChange={(e) => setProjectForm(prev => ({ ...prev, createGithubRepo: e.target.checked }))}
+                      style={{ width: '15px', height: '15px', accentColor: 'var(--accent-indigo)' }}
+                    />
+                    <span>Create repository on GitHub for this project</span>
+                  </label>
+                  {projectForm.createGithubRepo && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingLeft: '24px' }}>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                        Target: <strong style={{ color: 'var(--accent-indigo)' }}>github.com/{projectForm.gitUsername || projectForm.owner || 'Reena-2005'}/{projectForm.name ? projectForm.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') : 'project-name'}</strong>
+                      </div>
+                      <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                          <input
+                            type="radio"
+                            name="repoVisibility"
+                            checked={!projectForm.isPrivateRepo}
+                            onChange={() => setProjectForm(prev => ({ ...prev, isPrivateRepo: false }))}
+                          />
+                          Public
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                          <input
+                            type="radio"
+                            name="repoVisibility"
+                            checked={Boolean(projectForm.isPrivateRepo)}
+                            onChange={() => setProjectForm(prev => ({ ...prev, isPrivateRepo: true }))}
+                          />
+                          Private
+                        </label>
+                      </div>
+                      <input
+                        type="password"
+                        value={projectForm.githubToken}
+                        onChange={(e) => setProjectForm(prev => ({ ...prev, githubToken: e.target.value }))}
+                        placeholder="GitHub Personal Access Token (optional if already connected)"
+                        style={{ width: '100%', padding: '6px 10px', borderRadius: '6px', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', fontSize: '0.76rem', outline: 'none' }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Status</label>
+                    <select
+                      value={projectForm.status}
+                      onChange={(e) => setProjectForm(prev => ({ ...prev, status: e.target.value }))}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    >
+                      <option value="In Progress">In Progress</option>
+                      <option value="Review">Review</option>
+                      <option value="Planning">Planning</option>
+                      <option value="Completed">Completed</option>
+                    </select>
+                  </div>
+
+                  <div style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: '0.74rem' }}>Progress follows completed tasks.</div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Collaborators (username:role)</label>
+                  <input
+                    type="text"
+                    value={projectForm.memberRoles || projectForm.members}
+                    onChange={(e) => setProjectForm(prev => ({ ...prev, memberRoles: e.target.value, members: e.target.value }))}
+                    placeholder="Reena-2005:admin, contributor:editor, reviewer:viewer"
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                  />
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px' }}>Format: username:role or username (roles: admin, editor, or viewer)</div>
+                </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Collaborators (email:role)</label>
-                <input
-                  type="text"
-                  value={projectForm.memberRoles || projectForm.members}
-                  onChange={(e) => setProjectForm(prev => ({ ...prev, memberRoles: e.target.value, members: e.target.value }))}
-                  placeholder="user@example.com:admin, teammate@example.com:viewer"
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                />
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '6px' }}>Format: email:role (roles: admin, editor, or viewer)</div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              {/* Pinned Footer */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
                 <button type="button" className="btn" onClick={() => setIsCreateModalOpen(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">
                   <Check size={16} /> Create Project
@@ -1163,93 +1380,140 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       )}
 
       {isEditModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => { setIsEditModalOpen(false); setEditingProjectId(null); }}>
-          <div className="glass-card" style={{ width: '520px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px', border: '1px solid rgba(99, 102, 241, 0.4)' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div 
+          style={{ 
+            position: 'fixed', 
+            inset: 0, 
+            background: 'rgba(0, 0, 0, 0.75)', 
+            backdropFilter: 'blur(8px)', 
+            zIndex: 100, 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto'
+          }} 
+          onClick={() => { setIsEditModalOpen(false); setEditingProjectId(null); }}
+        >
+          <div 
+            className="glass-card" 
+            style={{ 
+              width: '100%',
+              maxWidth: '520px', 
+              maxHeight: 'min(92vh, 680px)',
+              padding: '20px 24px', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '12px', 
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              boxSizing: 'border-box'
+            }} 
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--accent-indigo)' }}>
-                  <Folder size={20} />
+                <div style={{ padding: '7px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--accent-indigo)' }}>
+                  <Folder size={18} />
                 </div>
-                <h2 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Edit Project</h2>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 600, margin: 0 }}>Edit Project</h2>
               </div>
               <button type="button" className="btn-icon" onClick={() => { setIsEditModalOpen(false); setEditingProjectId(null); }}><X size={18} /></button>
             </div>
 
-            <form onSubmit={handleSaveProjectEdit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Project Name</label>
-                <input
-                  type="text"
-                  value={editForm.name}
-                  onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Description</label>
-                <textarea
-                  value={editForm.desc}
-                  onChange={(e) => setEditForm(prev => ({ ...prev, desc: e.target.value }))}
-                  rows={3}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none', resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+            {/* Modal Form with Scrollable Body & Sticky Footer */}
+            <form onSubmit={handleSaveProjectEdit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, overflowY: 'auto', paddingRight: '4px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Owner</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Project Name</label>
                   <input
                     type="text"
-                    value={editForm.owner}
-                    readOnly
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    value={editForm.name}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
+                    required
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Due Date</label>
-                  <input
-                    type="text"
-                    value={editForm.dueDate}
-                    onChange={(e) => setEditForm(prev => ({ ...prev, dueDate: e.target.value }))}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Description</label>
+                  <textarea
+                    value={editForm.desc}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, desc: e.target.value }))}
+                    rows={2}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none', resize: 'vertical' }}
                   />
                 </div>
-              </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Status</label>
-                  <select
-                    value={editForm.status}
-                    onChange={(e) => setEditForm(prev => ({ ...prev, status: e.target.value }))}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                  >
-                    <option value="In Progress">In Progress</option>
-                    <option value="Review">Review</option>
-                    <option value="Planning">Planning</option>
-                    <option value="Completed">Completed</option>
-                  </select>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Git / GitHub Username</label>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        value={editForm.gitUsername || editForm.owner}
+                        onChange={(e) => setEditForm(prev => ({ ...prev, gitUsername: e.target.value, owner: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 12px 8px 32px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                      />
+                      <FolderGit2 size={15} style={{ position: 'absolute', left: '10px', color: 'var(--accent-indigo)' }} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Due Date</label>
+                    <input
+                      type="text"
+                      value={editForm.dueDate}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, dueDate: e.target.value }))}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    />
+                  </div>
                 </div>
 
-                <div style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Progress follows completed tasks.</div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>GitHub Repository URL</label>
+                  <input
+                    type="text"
+                    value={editForm.githubRepoUrl || ''}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, githubRepoUrl: e.target.value }))}
+                    placeholder="https://github.com/username/repository"
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Status</label>
+                    <select
+                      value={editForm.status}
+                      onChange={(e) => setEditForm(prev => ({ ...prev, status: e.target.value }))}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                    >
+                      <option value="In Progress">In Progress</option>
+                      <option value="Review">Review</option>
+                      <option value="Planning">Planning</option>
+                      <option value="Completed">Completed</option>
+                    </select>
+                  </div>
+
+                  <div style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: '0.74rem' }}>Progress follows completed tasks.</div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Collaborators (username:role)</label>
+                  <input
+                    type="text"
+                    value={editForm.memberRoles || editForm.members}
+                    onChange={(e) => setEditForm(prev => ({ ...prev, memberRoles: e.target.value, members: e.target.value }))}
+                    placeholder="Reena-2005:admin, contributor:editor, reviewer:viewer"
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
+                  />
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px' }}>Format: username:role or username (roles: admin, editor, or viewer)</div>
+                </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '6px' }}>Collaborators (email:role)</label>
-                <input
-                  type="text"
-                  value={editForm.memberRoles || editForm.members}
-                  onChange={(e) => setEditForm(prev => ({ ...prev, memberRoles: e.target.value, members: e.target.value }))}
-                  placeholder="user@example.com:admin, teammate@example.com:viewer"
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                />
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '6px' }}>Format: email:role (roles: admin, editor, or viewer)</div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              {/* Pinned Footer */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
                 <button type="button" className="btn" onClick={() => { setIsEditModalOpen(false); setEditingProjectId(null); }}>Cancel</button>
                 <button type="submit" className="btn btn-primary">
                   <Check size={16} /> Save Changes

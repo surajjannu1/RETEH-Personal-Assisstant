@@ -14,6 +14,7 @@ from apps.runtime.api.routes.skills import router as skills_router
 from apps.runtime.api.routes.github import router as github_router
 from apps.runtime.api.routes.google import router as google_router
 from apps.runtime.api.routes.channels import router as channels_router
+from apps.runtime.api.routes.notifications import router as notifications_router
 from apps.runtime.voice.router import router as voice_router
 
 api_router = APIRouter()
@@ -30,6 +31,7 @@ api_router.include_router(integrations_router)
 api_router.include_router(github_router)
 api_router.include_router(google_router)
 api_router.include_router(channels_router)
+api_router.include_router(notifications_router)
 api_router.include_router(settings_router)
 api_router.include_router(skills_router)
 api_router.include_router(voice_router)
