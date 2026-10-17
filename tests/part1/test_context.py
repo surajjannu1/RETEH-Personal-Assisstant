@@ -29,3 +29,27 @@ async def test_context_manager_assembly(tmp_path):
     assert context[0]["role"] == "system"
     assert context[1]["role"] == "user"
     assert context[1]["content"] == "Hello system"
+
+@pytest.mark.asyncio
+async def test_context_manager_auto_summarization_compaction(tmp_path):
+    db_file = tmp_path / "test_compact.db"
+    db = Database(db_path=db_file)
+    repo = MemoryRepository(db=db)
+    manager = ContextManager(memory=repo, max_active_history=4)
+
+    sess_id = "test_long_session"
+    for i in range(5):
+        await repo.save_message(sess_id, role="user", content=f"User request {i}: I prefer using TypeScript.")
+        await repo.save_message(sess_id, role="assistant", content=f"Assistant answer {i}: Implemented solution {i}.")
+
+    context = await manager.assemble_context_async(sess_id, new_user_message="Current active turn")
+    
+    # Verify that compaction summary block was created
+    summary_blocks = [m for m in context if "CONVERSATION COMPACTION SUMMARY" in m.get("content", "")]
+    assert len(summary_blocks) == 1
+    assert "Inquiries & Goals" in summary_blocks[0]["content"] or "TypeScript" in summary_blocks[0]["content"]
+
+    # Verify session summary was stored persistently in database
+    stored_summary = await repo.get_session_summary(sess_id)
+    assert stored_summary is not None
+    assert len(stored_summary) > 0

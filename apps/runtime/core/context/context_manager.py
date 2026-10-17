@@ -142,6 +142,49 @@ class ContextManager:
         result.extend(to_keep)
         return result
 
+    def compact_earlier_turns(self, older_turns: List[Dict[str, Any]], existing_summary: Optional[str] = None) -> str:
+        """
+        Extractive, high-density conversation compaction (Blueprint §2.2 & §7.2).
+        Compresses earlier conversation turns into a structured briefing without token bloat.
+        """
+        user_points = []
+        assistant_points = []
+        key_rules = []
+
+        for m in older_turns:
+            role = m.get("role", "user")
+            content = str(m.get("content", "")).strip()
+            if not content:
+                continue
+
+            # First clean out any code blocks or raw JSON for compact summary
+            clean_text = re.sub(r'```[\s\S]*?```', '[Code snippet]', content)
+            clean_text = re.sub(r'\s+', ' ', clean_text).strip()
+
+            if role == "user":
+                if any(k in clean_text.lower() for k in ["prefer", "always", "don't", "do not", "never", "only", "must", "using"]):
+                    key_rules.append(clean_text[:120])
+                else:
+                    user_points.append(clean_text[:110])
+            elif role == "assistant":
+                # Extract first meaningful statement or conclusion
+                sentences = re.split(r'(?<=[.!?])\s+', clean_text)
+                first_meaningful = next((s for s in sentences if len(s) > 15 and "Here's" not in s), clean_text[:100])
+                assistant_points.append(first_meaningful[:110])
+
+        summary_lines = []
+        if existing_summary:
+            summary_lines.append(f"Earlier Archive: {existing_summary[:300].strip()}...")
+
+        if user_points:
+            summary_lines.append(f"• Inquiries & Goals: {'; '.join(user_points[:5])}")
+        if assistant_points:
+            summary_lines.append(f"• Key Actions & Answers: {'; '.join(assistant_points[:4])}")
+        if key_rules:
+            summary_lines.append(f"• User Rules / Constraints Established: {'; '.join(key_rules[:3])}")
+
+        return "\n".join(summary_lines) if summary_lines else "General discussion and inquiries."
+
     async def assemble_context_async(
         self,
         session_id: str,
@@ -150,10 +193,25 @@ class ContextManager:
     ) -> List[Dict[str, Any]]:
         """Assembles rich context including system directives, curated MEMORY.md, and compacted history"""
         # Fetch conversation history from SQLite
-        db_messages = await self.memory.get_messages(session_id, limit=50)
+        db_messages = await self.memory.get_messages(session_id, limit=100)
 
         history_limit = max_messages or self.max_active_history
-        recent_messages = db_messages[-history_limit:] if len(db_messages) > history_limit else list(db_messages)
+        summary_block = None
+
+        if len(db_messages) > history_limit:
+            older_turns = list(db_messages[:-history_limit])
+            recent_messages = list(db_messages[-history_limit:])
+
+            existing_summary = await self.memory.get_session_summary(session_id)
+            compacted_summary = self.compact_earlier_turns(older_turns, existing_summary)
+            await self.memory.save_session_summary(session_id, compacted_summary)
+
+            summary_block = {
+                "role": "system",
+                "content": f"[CONVERSATION COMPACTION SUMMARY (Previous {len(older_turns)} turns)]:\n{compacted_summary}"
+            }
+        else:
+            recent_messages = list(db_messages)
 
         # Append new user message if provided
         if new_user_message:
@@ -212,6 +270,8 @@ class ContextManager:
                 logger.warning(f"Failed to inject hybrid search RAG chunks: {e}")
 
         context = [{"role": "system", "content": system_content}]
+        if summary_block:
+            context.append(summary_block)
         context.extend(recent_messages)
 
         # Apply auto-summarization if total context overflow occurs

@@ -2,7 +2,7 @@ import time
 import json
 import sqlite3
 import asyncio
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from apps.runtime.memory.database import db_instance, Database
 
 import re
@@ -49,6 +49,32 @@ class MemoryRepository:
 
     async def save_session(self, session_id: str, metadata: Dict[str, Any] | None = None):
         await asyncio.to_thread(self._save_session_sync, session_id, metadata)
+
+    def _save_session_summary_sync(self, session_id: str, summary: str):
+        self.db._init_db_sync()
+        now = time.time()
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.execute(
+                "INSERT INTO sessions (session_id, created_at, updated_at, summary) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET summary=?, updated_at=?",
+                (session_id, now, now, summary, summary, now)
+            )
+            conn.commit()
+
+    async def save_session_summary(self, session_id: str, summary: str):
+        await asyncio.to_thread(self._save_session_summary_sync, session_id, summary)
+
+    def _get_session_summary_sync(self, session_id: str) -> Optional[str]:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute("SELECT summary FROM sessions WHERE session_id = ?", (session_id,))
+            row = cursor.fetchone()
+            if row and row["summary"]:
+                return row["summary"]
+            return None
+
+    async def get_session_summary(self, session_id: str) -> Optional[str]:
+        return await asyncio.to_thread(self._get_session_summary_sync, session_id)
 
     def _save_message_sync(self, session_id: str, role: str, content: str, metadata: Dict[str, Any] | None = None):
         if role == "assistant" and ("Provider API Error" in content or "ReadTimeout" in content):

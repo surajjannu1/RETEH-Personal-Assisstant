@@ -32,6 +32,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
+  BookOpen,
+  ShieldCheck,
   X,
   MoreVertical,
   Pin,
@@ -517,17 +519,34 @@ function renderFormattedMessage(text, onOpenCanvas) {
 
 function SourcesSlideOverDrawer({ sourcesData, sourcesList, onClose }) {
   const [expandedGroupIdx, setExpandedGroupIdx] = useState(0);
+  const [copiedChunkId, setCopiedChunkId] = useState(null);
 
   if (!sourcesData && (!sourcesList || sourcesList.length === 0)) return null;
 
-  const queryGroups = sourcesData?.query_groups || [
+  const docCitations = (sourcesList || []).filter(s => 
+    s.type === 'document_chunk' || s.type === 'knowledge_base' || s.chunk_id || (!s.url && s.source)
+  );
+
+  const webCitations = (sourcesList || []).filter(s => 
+    s.type === 'web' || s.type === 'web_source' || s.url || s.domain
+  );
+
+  const queryGroups = sourcesData?.query_groups || (webCitations.length > 0 ? [
     {
-      query: "Searched web sources",
+      query: "Live Web Search Sources",
       type: "search",
-      count: sourcesList?.length || 0,
-      results: sourcesList || []
+      count: webCitations.length,
+      results: webCitations
     }
-  ];
+  ] : []);
+
+  const handleCopySnippet = (id, text) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      setCopiedChunkId(id);
+      setTimeout(() => setCopiedChunkId(null), 2000);
+    }
+  };
 
   return (
     <>
@@ -549,7 +568,8 @@ function SourcesSlideOverDrawer({ sourcesData, sourcesList, onClose }) {
         position: 'fixed',
         top: 0,
         right: 0,
-        width: '420px',
+        width: '450px',
+        maxWidth: '92vw',
         height: '100vh',
         background: '#09090b',
         borderLeft: '1px solid rgba(255, 255, 255, 0.1)',
@@ -570,7 +590,27 @@ function SourcesSlideOverDrawer({ sourcesData, sourcesList, onClose }) {
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
           background: '#0d0d11'
         }}>
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#fff' }}>Sources</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '8px',
+              background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.2), rgba(59, 130, 246, 0.15))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '1px solid rgba(168, 85, 247, 0.3)',
+              color: '#c084fc'
+            }}>
+              <BookOpen size={16} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, color: '#fff' }}>Cited Sources & Evidence</h3>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Blueprint §5.6 • Verified Knowledge Chunks & Web Context
+              </span>
+            </div>
+          </div>
           <button 
             onClick={onClose} 
             style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer', display: 'flex', padding: '4px' }}
@@ -581,111 +621,214 @@ function SourcesSlideOverDrawer({ sourcesData, sourcesList, onClose }) {
         </div>
 
         {/* Drawer Scrollable Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
           
-          {/* Thinking Sub-Header (Screenshot 1) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#e4e4e7', fontSize: '0.92rem', fontWeight: 600 }}>
-            <Sparkles size={18} color="#f59e0b" />
-            <span>Thinking about your request</span>
-          </div>
+          {/* Section 1: Indexed Document Chunks (if present) */}
+          {docCitations.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <ShieldCheck size={14} color="#10b981" />
+                  Knowledge Base Grounding ({docCitations.length})
+                </span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Local Indexed Files</span>
+              </div>
 
-          {/* Search Query Groups List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            {queryGroups.map((group, gIdx) => {
-              const isExpanded = expandedGroupIdx === gIdx;
-              const isOpenedPage = group.type === 'opened_page';
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {docCitations.map((doc, dIdx) => {
+                  const matchPct = doc.score ? Math.round(doc.score > 1 ? doc.score : doc.score * 100) : 85;
+                  const docKey = doc.chunk_id || `doc-${dIdx}`;
+                  const isCopied = copiedChunkId === docKey;
 
-              return (
-                <div key={gIdx} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  
-                  {/* Group Header Row (Screenshot 1) */}
-                  <div 
-                    onClick={() => setExpandedGroupIdx(isExpanded ? null : gIdx)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      cursor: 'pointer',
-                      padding: '8px 4px',
-                      borderRadius: '8px',
-                      userSelect: 'none',
-                      transition: 'background 0.15s ease'
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#9ca3af' }}>
-                        <Globe size={14} />
-                        <span>{isOpenedPage ? 'Opened page' : 'Searched web'}</span>
+                  return (
+                    <div 
+                      key={dIdx}
+                      style={{
+                        padding: '14px',
+                        borderRadius: '12px',
+                        background: 'rgba(255, 255, 255, 0.025)',
+                        border: '1px solid rgba(168, 85, 247, 0.25)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <FileText size={15} color="#c084fc" />
+                          <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                            {doc.title || doc.source || 'Document'}
+                          </span>
+                        </div>
+                        <span style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '6px',
+                          background: matchPct >= 75 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                          color: matchPct >= 75 ? '#34d399' : '#fbbf24',
+                          border: `1px solid ${matchPct >= 75 ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)'}`
+                        }}>
+                          {matchPct}% Match
+                        </span>
                       </div>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 600, color: '#f4f4f5', fontFamily: isOpenedPage ? 'var(--font-mono)' : 'inherit' }}>
-                        {group.query}
-                      </div>
-                    </div>
 
-                    {!isOpenedPage && group.count && (
-                      <span style={{
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                        color: '#9ca3af',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                        border: '1px solid rgba(255, 255, 255, 0.15)',
-                        background: 'rgba(255, 255, 255, 0.04)',
-                        fontFamily: 'var(--font-mono)'
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        <span>Partition: {doc.kb_name || 'Knowledge Base'}</span>
+                        {doc.chunk_id && <span>• Chunk #{doc.chunk_id}</span>}
+                      </div>
+
+                      {/* Snippet text */}
+                      <div style={{
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        background: 'rgba(0, 0, 0, 0.4)',
+                        border: '1px solid rgba(255, 255, 255, 0.06)',
+                        fontSize: '0.8rem',
+                        lineHeight: 1.5,
+                        color: 'var(--text-secondary)',
+                        fontFamily: 'inherit',
+                        maxHeight: '140px',
+                        overflowY: 'auto'
                       }}>
-                        {group.count}
-                      </span>
-                    )}
-                  </div>
+                        {doc.snippet || doc.full_content || 'Indexed chunk content.'}
+                      </div>
 
-                  {/* Expanded Rich Results Cards (Screenshot 2) */}
-                  {isExpanded && group.results && group.results.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingLeft: '8px' }}>
-                      {group.results.map((res, rIdx) => (
-                        <a
-                          key={rIdx}
-                          href={res.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2px' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySnippet(docKey, doc.full_content || doc.snippet || '')}
                           style={{
-                            padding: '12px 14px',
-                            borderRadius: '12px',
-                            background: '#121216',
-                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            background: 'rgba(255, 255, 255, 0.05)',
+                            border: '1px solid var(--border-color)',
+                            color: isCopied ? '#4ade80' : 'var(--text-muted)',
+                            fontSize: '0.72rem',
+                            cursor: 'pointer',
                             display: 'flex',
-                            flexDirection: 'column',
-                            gap: '6px',
-                            textDecoration: 'none',
-                            transition: 'border-color 0.15s ease, background 0.15s ease'
+                            alignItems: 'center',
+                            gap: '5px'
                           }}
-                          onMouseEnter={(e) => e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.4)'}
-                          onMouseLeave={(e) => e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)'}
                         >
-                          <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#f4f4f5', lineHeight: 1.4 }}>
-                            {res.title}
-                          </div>
-                          {res.snippet && (
-                            <div style={{ fontSize: '0.8rem', color: '#a1a1aa', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                              {res.snippet}
-                            </div>
-                          )}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                            <div style={{ width: '14px', height: '14px', borderRadius: '50%', background: '#3b82f6', display: 'flex', alignItems: 'center', justify: 'center', fontSize: '0.55rem', fontWeight: 700, color: '#fff' }}>
-                              {res.domain ? res.domain[0].toUpperCase() : 'W'}
-                            </div>
-                            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#71717a' }}>
-                              {res.domain || 'web source'}
-                            </span>
-                          </div>
-                        </a>
-                      ))}
+                          {isCopied ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{isCopied ? 'Copied' : 'Copy Excerpt'}</span>
+                        </button>
+                      </div>
                     </div>
-                  )}
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-                </div>
-              );
-            })}
-          </div>
+          {/* Section 2: Live Web Search Sources (if present) */}
+          {queryGroups.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Globe size={14} color="#60a5fa" />
+                  Live Web Sources ({webCitations.length})
+                </span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>External Search</span>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {queryGroups.map((group, gIdx) => {
+                  const isExpanded = expandedGroupIdx === gIdx;
+                  const isOpenedPage = group.type === 'opened_page';
+
+                  return (
+                    <div key={gIdx} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div 
+                        onClick={() => setExpandedGroupIdx(isExpanded ? null : gIdx)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: 'rgba(255, 255, 255, 0.02)',
+                          border: '1px solid var(--border-color)',
+                          userSelect: 'none',
+                          transition: 'background 0.15s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: '#9ca3af' }}>
+                            <Globe size={13} />
+                            <span>{isOpenedPage ? 'Opened page' : 'Searched web'}</span>
+                          </div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f4f4f5' }}>
+                            {group.query}
+                          </div>
+                        </div>
+
+                        {group.count && (
+                          <span style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            color: '#9ca3af',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid rgba(255, 255, 255, 0.15)',
+                            background: 'rgba(255, 255, 255, 0.04)'
+                          }}>
+                            {group.count}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Expanded Rich Results Cards */}
+                      {isExpanded && group.results && group.results.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingLeft: '4px' }}>
+                          {group.results.map((res, rIdx) => (
+                            <a
+                              key={rIdx}
+                              href={res.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                padding: '12px 14px',
+                                borderRadius: '10px',
+                                background: '#121216',
+                                border: '1px solid rgba(255, 255, 255, 0.08)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                                textDecoration: 'none',
+                                transition: 'border-color 0.15s ease, background 0.15s ease'
+                              }}
+                              onMouseEnter={(e) => e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.4)'}
+                              onMouseLeave={(e) => e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)'}
+                            >
+                              <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#f4f4f5', lineHeight: 1.4 }}>
+                                {res.title}
+                              </div>
+                              {res.snippet && (
+                                <div style={{ fontSize: '0.78rem', color: '#a1a1aa', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                  {res.snippet}
+                                </div>
+                              )}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                <div style={{ width: '14px', height: '14px', borderRadius: '50%', background: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.55rem', fontWeight: 700, color: '#fff' }}>
+                                  {res.domain ? res.domain[0].toUpperCase() : 'W'}
+                                </div>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#71717a' }}>
+                                  {res.domain || 'web source'}
+                                </span>
+                              </div>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
         </div>
       </div>
@@ -696,58 +839,105 @@ function SourcesSlideOverDrawer({ sourcesData, sourcesList, onClose }) {
 function WebSourcesBar({ sources, sourcesData, onOpenDrawer }) {
   if (!sources || !Array.isArray(sources) || sources.length === 0) return null;
 
-  return (
-    <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      {/* Sources Capsule Pill (ChatGPT / Grok style) */}
-      <div 
-        onClick={() => onOpenDrawer(sourcesData, sources)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '5px 14px',
-          borderRadius: '20px',
-          background: 'rgba(255, 255, 255, 0.05)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          cursor: 'pointer',
-          transition: 'all 0.2s ease',
-          userSelect: 'none',
-          maxWidth: 'fit-content'
-        }}
-        className="glass-card"
-        title="Click to open Sources drawer"
-      >
-        {/* Favicons / domain dots stack */}
-        <div style={{ display: 'flex', alignItems: 'center', marginLeft: '-2px' }}>
-          {sources.slice(0, 3).map((s, idx) => (
-            <div 
-              key={idx}
-              style={{
-                width: '18px',
-                height: '18px',
-                borderRadius: '50%',
-                background: idx === 0 ? '#10b981' : idx === 1 ? '#3b82f6' : '#8b5cf6',
-                border: '2px solid #121215',
-                marginLeft: idx > 0 ? '-6px' : '0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '0.6rem',
-                fontWeight: 700,
-                color: '#fff',
-                flexShrink: 0
-              }}
-            >
-              {s.domain ? s.domain[0].toUpperCase() : 'W'}
-            </div>
-          ))}
-        </div>
+  const docCitations = sources.filter(s => 
+    s.type === 'document_chunk' || s.type === 'knowledge_base' || s.chunk_id || (!s.url && s.source)
+  );
 
-        <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Globe size={13} />
-          {sources.length} {sources.length === 1 ? 'source' : 'sources'}
-        </span>
-      </div>
+  const webSources = sources.filter(s => 
+    s.type === 'web' || s.type === 'web_source' || s.url || s.domain
+  );
+
+  return (
+    <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+      {/* Knowledge Base Document Citations Pill */}
+      {docCitations.length > 0 && (
+        <div 
+          onClick={() => onOpenDrawer(sourcesData, sources)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '5px 14px',
+            borderRadius: '20px',
+            background: 'rgba(168, 85, 247, 0.08)',
+            border: '1px solid rgba(168, 85, 247, 0.3)',
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            userSelect: 'none'
+          }}
+          className="glass-card"
+          title="Click to view verified Knowledge Base citations"
+        >
+          <BookOpen size={13} color="#c084fc" />
+          <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#c084fc' }}>
+            {docCitations.length} {docCitations.length === 1 ? 'Document Citation' : 'Document Citations'}
+          </span>
+          {docCitations[0]?.score && (
+            <span style={{
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              padding: '1px 6px',
+              borderRadius: '6px',
+              background: 'rgba(16, 185, 129, 0.15)',
+              color: '#34d399',
+              border: '1px solid rgba(16, 185, 129, 0.3)'
+            }}>
+              {Math.round(docCitations[0].score > 1 ? docCitations[0].score : docCitations[0].score * 100)}% Match
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Live Web Sources Pill */}
+      {webSources.length > 0 && (
+        <div 
+          onClick={() => onOpenDrawer(sourcesData, sources)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '5px 14px',
+            borderRadius: '20px',
+            background: 'rgba(255, 255, 255, 0.05)',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            userSelect: 'none'
+          }}
+          className="glass-card"
+          title="Click to open Web Sources drawer"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', marginLeft: '-2px' }}>
+            {webSources.slice(0, 3).map((s, idx) => (
+              <div 
+                key={idx}
+                style={{
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  background: idx === 0 ? '#10b981' : idx === 1 ? '#3b82f6' : '#8b5cf6',
+                  border: '2px solid #121215',
+                  marginLeft: idx > 0 ? '-6px' : '0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '0.6rem',
+                  fontWeight: 700,
+                  color: '#fff',
+                  flexShrink: 0
+                }}
+              >
+                {s.domain ? s.domain[0].toUpperCase() : 'W'}
+              </div>
+            ))}
+          </div>
+
+          <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Globe size={13} />
+            {webSources.length} {webSources.length === 1 ? 'web source' : 'web sources'}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

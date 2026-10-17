@@ -871,18 +871,23 @@ class Orchestrator:
                 )
                 cleaned_response = grounding_check["verified_content"]
                 raw_resp["grounding"] = grounding_check
-                if grounding_check.get("citations") and not raw_resp.get("sources"):
-                    raw_resp["sources"] = grounding_check["citations"]
             except Exception:
-                pass
+                grounding_check = None
 
             # Save permanently to SQLite Memory
             await self.memory.save_message(session_id, role="user", content=message)
             await self.memory.save_message(session_id, role="assistant", content=cleaned_response)
 
-            # For simple questions, do not show websearches (sources pills/drawer) in UI even if live websearch was performed
+            # Combine Document Citations and Web Sources into sources array
+            doc_citations = grounding_check.get("citations", []) if grounding_check else []
+            all_sources = []
+            if doc_citations:
+                all_sources.extend(doc_citations)
             if web_sources and not is_simple_q:
-                raw_resp["sources"] = web_sources
+                all_sources.extend(web_sources)
+
+            if all_sources:
+                raw_resp["sources"] = all_sources
                 if sources_data:
                     raw_resp["sources_data"] = sources_data
             else:

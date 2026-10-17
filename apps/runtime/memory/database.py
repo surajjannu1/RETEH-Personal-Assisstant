@@ -30,9 +30,15 @@ class Database:
                 session_id TEXT PRIMARY KEY,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
+                summary TEXT,
                 metadata TEXT
             );
             """)
+
+            try:
+                db.execute("ALTER TABLE sessions ADD COLUMN summary TEXT;")
+            except Exception:
+                pass
 
             db.execute("""
             CREATE TABLE IF NOT EXISTS messages (

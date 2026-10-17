@@ -96,9 +96,12 @@ class GroundingVerifier:
                 citations.append({
                     "type": "document_chunk",
                     "source": fn,
+                    "title": fn,
                     "score": round(score, 3),
                     "chunk_id": chk.get("chunk_id", ""),
-                    "snippet": chk.get("snippet", chk.get("content", "")[:120])
+                    "snippet": chk.get("content", "")[:300],
+                    "full_content": chk.get("content", ""),
+                    "kb_name": chk.get("kb_name", "Knowledge Base")
                 })
 
         # Add web citations if present
