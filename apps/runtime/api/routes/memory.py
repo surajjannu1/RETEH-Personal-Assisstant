@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from apps.runtime.memory.repository import memory_repository
+from apps.runtime.memory.parser import doc_parser
 
 router = APIRouter(prefix="/api/memory", tags=["Memory"])
 
@@ -180,6 +181,41 @@ async def ingest_kb_document(kb_id: str, payload: DocumentIngestRequest):
         return {"status": "ingested", "document": res}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}")
+
+
+@router.post("/knowledge-bases/{kb_id}/upload")
+async def upload_kb_document(kb_id: str, file: UploadFile = File(...)):
+    """
+    Native PDF, DOCX, and Office Document Ingestion Endpoint (Blueprint §5.1):
+    Uploads raw PDF, DOCX, Markdown, or Code files, extracts clean text, runs Blueprint §3.9 chunking,
+    and stores dense vector embeddings and trigram full-text index.
+    """
+    try:
+        content_bytes = await file.read()
+        parsed = doc_parser.parse_file_bytes(file.filename, content_bytes)
+        text_content = parsed["text"]
+
+        if not text_content.strip():
+            raise HTTPException(status_code=400, detail="Document contains no extractable text.")
+
+        res = await memory_repository.ingest_document(
+            kb_id=kb_id,
+            filename=file.filename,
+            content=text_content,
+            file_type=parsed.get("file_type", "document")
+        )
+
+        return {
+            "status": "ingested",
+            "filename": file.filename,
+            "page_count": parsed.get("page_count", 1),
+            "char_count": parsed.get("char_count", len(text_content)),
+            "document": res
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to parse and ingest file: {e}")
 
 
 @router.get("/knowledge-bases/{kb_id}/documents")

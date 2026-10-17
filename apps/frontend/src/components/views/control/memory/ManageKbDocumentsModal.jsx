@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, UploadCloud, FileText, Trash2, CheckCircle, AlertCircle, RefreshCw, FileCode, Layers } from 'lucide-react';
-import { fetchKbDocuments, ingestKbDocument, deleteKbDocument } from '../../../../services/api';
+import { fetchKbDocuments, ingestKbDocument, uploadKbDocumentFile, deleteKbDocument } from '../../../../services/api';
 
 export default function ManageKbDocumentsModal({ isOpen, onClose, kb, onUpdated }) {
   const [documents, setDocuments] = useState([]);
@@ -51,17 +51,14 @@ export default function ManageKbDocumentsModal({ isOpen, onClose, kb, onUpdated 
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const content = await file.text();
-        if (content.trim()) {
-          const res = await ingestKbDocument(kb.id, file.name, content);
-          if (res?.document) {
-            ingestedCount++;
-            totalChunks += (res.document.total_chunks || 1);
-          }
+        const res = await uploadKbDocumentFile(kb.id, file);
+        if (res?.document) {
+          ingestedCount++;
+          totalChunks += (res.document.total_chunks || 1);
         }
       }
 
-      setSuccessMsg(`Successfully ingested ${ingestedCount} document(s) producing ${totalChunks} chunks (Blueprint §3.9).`);
+      setSuccessMsg(`Successfully parsed & ingested ${ingestedCount} document(s) producing ${totalChunks} chunks (Blueprint §3.9 & §5.1).`);
       await loadDocuments();
       if (onUpdated) onUpdated();
     } catch (err) {
@@ -278,7 +275,7 @@ export default function ManageKbDocumentsModal({ isOpen, onClose, kb, onUpdated 
                 id="kb-file-input"
                 type="file"
                 multiple
-                accept=".txt,.md,.markdown,.json,.py,.js,.html,.csv,.pdf"
+                accept=".pdf,.docx,.doc,.txt,.md,.markdown,.json,.py,.js,.html,.csv"
                 style={{ display: 'none' }}
                 onChange={(e) => handleFileUpload(e.target.files)}
               />
@@ -286,10 +283,10 @@ export default function ManageKbDocumentsModal({ isOpen, onClose, kb, onUpdated 
                 {isUploading ? <RefreshCw size={24} className="spin-animate" /> : <UploadCloud size={24} />}
               </div>
               <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                {isUploading ? 'Chunking & Generating Embeddings...' : 'Drop Markdown, TXT, or Code files here'}
+                {isUploading ? 'Parsing Document & Generating Embeddings...' : 'Drop PDF, Word (.docx), Markdown, or Code files here'}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Supports .md, .txt, .py, .js, .json • Automatic Blueprint §3.9 Chunking & Cosine Embeddings
+                Supports PDF, DOCX, Markdown, TXT, Code • Automatic Blueprint §5.1 Extraction, §3.9 Chunking & Cosine Embeddings
               </div>
             </div>
           ) : (

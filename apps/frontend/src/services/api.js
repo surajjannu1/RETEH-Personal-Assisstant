@@ -5,8 +5,9 @@ const API_BASE = '/api';
 export async function fetchApi(endpoint, options = {}) {
   try {
     const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const headers = {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...options.headers,
     };
@@ -485,6 +486,15 @@ export async function ingestKbDocument(kbId, filename, content, fileType = 'text
   return fetchApi(`/memory/knowledge-bases/${kbId}/documents`, {
     method: 'POST',
     body: JSON.stringify({ filename, content, file_type: fileType, filepath }),
+  });
+}
+
+export async function uploadKbDocumentFile(kbId, file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return fetchApi(`/memory/knowledge-bases/${kbId}/upload`, {
+    method: 'POST',
+    body: formData,
   });
 }
 
