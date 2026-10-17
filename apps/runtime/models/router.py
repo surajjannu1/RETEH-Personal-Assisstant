@@ -89,14 +89,14 @@ class ModelRouter:
         # 1. Resolve by explicit model name mapping if provided
         if model_name:
             resolved = self.registry.resolve_provider_by_model(model_name)
-            if resolved and resolved.provider_name not in skipped and self.circuit_breaker.can_attempt(resolved.provider_name) and await resolved.is_available():
+            if resolved and resolved.provider_name not in skipped and self.circuit_breaker.can_attempt(resolved.provider_name):
                 return resolved
 
         # 2. Resolve by explicit provider name if specified and available
         target = preferred_provider or settings.default_provider
         if target and target.lower() not in ["auto", "none", ""] and target not in skipped and self.circuit_breaker.can_attempt(target):
             provider = self.registry.get_provider(target)
-            if provider and await provider.is_available():
+            if provider:
                 return provider
 
         # 3. Fallback search through available active providers with healthy circuit
@@ -108,13 +108,13 @@ class ModelRouter:
                 return prov
 
         # 4. Fallback default (ignore skip if all else failed)
-        for fb_name in ["nvidia", "cloud_api", "openai", "ollama"]:
+        for fb_name in ["cloud_api", "openai", "ollama", "nvidia"]:
             if fb_name not in skipped:
                 fb_prov = self.registry.get_provider(fb_name)
                 if fb_prov:
                     return fb_prov
 
-        return self.registry.get_provider("nvidia") or self.registry.get_provider("cloud_api") or self.registry.get_provider("openai")
+        return self.registry.get_provider("cloud_api") or self.registry.get_provider("openai")
 
     async def route_and_generate(
         self,
