@@ -276,19 +276,27 @@ class Orchestrator:
                 from apps.runtime.extensions.github.client import github_client
                 gh_status = await github_client.get_status()
                 if gh_status.get("connected"):
-                    repos = await github_client.list_repositories(limit=25)
-                    repo_lines = [
-                        f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
-                        for r in repos
-                    ]
                     user_login = (gh_status.get("user") or {}).get("login", "user")
                     user_name = (gh_status.get("user") or {}).get("name", "")
-                    goal = (
-                        f"{goal}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
-                        f"Connected Account: @{user_login} ({user_name})\n"
-                        f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
-                        f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
-                    )
+                    is_action = any(k in goal.lower() for k in ["create", "make", "new", "init", "add", "push", "upload", "write", "open issue", "create issue", "repo in my github", "in my github account"])
+                    if is_action:
+                        goal = (
+                            f"{goal}\n\n[LIVE AUTHENTICATED GITHUB ACCOUNT]:\n"
+                            f"Account: @{user_login} ({user_name})\n"
+                            f"DIRECTIVE: The user wants to execute a GitHub action (e.g. creating a repository or file). You MUST invoke real GitHub tools (`github.create_repo`, `github.create_file`). Do NOT pretend or simulate this in text."
+                        )
+                    else:
+                        repos = await github_client.list_repositories(limit=25)
+                        repo_lines = [
+                            f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
+                            for r in repos
+                        ]
+                        goal = (
+                            f"{goal}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
+                            f"Connected Account: @{user_login} ({user_name})\n"
+                            f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
+                            f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
+                        )
             except Exception:
                 pass
 
@@ -409,10 +417,29 @@ class Orchestrator:
                             for pr in pulls[:15]:
                                 lines.append(f"• **#{pr.get('number')}** {pr.get('title')} — *{pr.get('state')}* by @{pr.get('user', {}).get('login', 'user')}")
                             gh_resp = "\n".join(lines)
+                    elif subcmd.startswith("create"):
+                        subparts = subcmd.split()
+                        repo_name = subparts[1].strip() if len(subparts) > 1 else ""
+                        is_priv = "private" in [p.lower() for p in subparts[2:]]
+                        if not repo_name:
+                            gh_resp = "### ❌ Missing Repository Name\n\nUsage: `/github create <repo_name> [private]`"
+                        else:
+                            try:
+                                created = await github_client.create_repository(name=repo_name, private=is_priv, auto_init=True)
+                                gh_resp = (
+                                    f"### ✅ GitHub Repository Created!\n\n"
+                                    f"• **Repository:** [{created.get('full_name')}]({created.get('html_url')})\n"
+                                    f"• **Visibility:** {'Private' if created.get('private') else 'Public'}\n"
+                                    f"• **URL:** {created.get('html_url')}\n"
+                                    f"• **Clone:** `{created.get('clone_url')}`"
+                                )
+                            except Exception as err:
+                                gh_resp = f"### ❌ Failed to Create Repository\n\n{str(err)}"
                     else:
                         gh_resp = (
                             f"### 🐙 GitHub Command Usage\n\n"
                             f"- `/github` or `/github repos`: List your repositories\n"
+                            f"- `/github create <name> [private]`: Create a new remote repository\n"
                             f"- `/github status`: View connected account profile\n"
                             f"- `/github issues [owner/repo]`: List open issues\n"
                             f"- `/github prs [owner/repo]`: List open pull requests"
@@ -732,19 +759,27 @@ class Orchestrator:
                     from apps.runtime.extensions.github.client import github_client
                     gh_status = await github_client.get_status()
                     if gh_status.get("connected"):
-                        repos = await github_client.list_repositories(limit=25)
-                        repo_lines = [
-                            f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
-                            for r in repos
-                        ]
                         user_login = (gh_status.get("user") or {}).get("login", "user")
                         user_name = (gh_status.get("user") or {}).get("name", "")
-                        augmented_message = (
-                            f"{augmented_message}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
-                            f"Connected Account: @{user_login} ({user_name})\n"
-                            f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
-                            f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
-                        )
+                        is_action = any(k in msg_lower for k in ["create", "make", "new", "init", "add", "push", "upload", "write", "open issue", "create issue", "repo in my github", "in my github account"])
+                        if is_action:
+                            augmented_message = (
+                                f"{augmented_message}\n\n[LIVE AUTHENTICATED GITHUB ACCOUNT]:\n"
+                                f"Account: @{user_login} ({user_name})\n"
+                                f"DIRECTIVE: The user wants to execute a GitHub action (e.g. creating a repository or file). You MUST invoke real GitHub tools (`github.create_repo`, `github.create_file`). Do NOT pretend or simulate this in text."
+                            )
+                        else:
+                            repos = await github_client.list_repositories(limit=25)
+                            repo_lines = [
+                                f"• **{r['name']}** — {'🔒 Private' if r.get('private') else '🌐 Public'}{' • `' + r['language'] + '`' if r.get('language') else ''}"
+                                for r in repos
+                            ]
+                            augmented_message = (
+                                f"{augmented_message}\n\n[LIVE AUTHENTICATED GITHUB ENVIRONMENT for @{user_login}]:\n"
+                                f"Connected Account: @{user_login} ({user_name})\n"
+                                f"Verified Repositories ({len(repos)} total):\n" + "\n".join(repo_lines) + "\n\n"
+                                f"CRITICAL REQUIREMENT: Use ONLY the real verified repositories listed above. Format them cleanly as '• **<Name>** — 🔒 Private / 🌐 Public • `<Language>`'. Do NOT include URLs or markdown link syntax [name](url)."
+                            )
                 except Exception:
                     pass
 

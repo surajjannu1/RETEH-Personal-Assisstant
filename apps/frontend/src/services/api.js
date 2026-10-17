@@ -206,6 +206,40 @@ export async function createSandbox(description, environment = 'Production') {
   });
 }
 
+export async function stopSandbox(sandboxId) {
+  return fetchApi(`/system/sandboxes/${sandboxId}/stop`, {
+    method: 'POST',
+  });
+}
+
+export async function deleteSandbox(sandboxId) {
+  return fetchApi(`/system/sandboxes/${sandboxId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createEnvironment(name, tag = '', version = 'v1.0.0') {
+  return fetchApi('/system/environments', {
+    method: 'POST',
+    body: JSON.stringify({ name, tag, version }),
+  });
+}
+
+export async function fetchSystemLogs(limit = 100, level = null, search = null) {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (level) params.set('level', level);
+  if (search) params.set('search', search);
+  const q = params.toString() ? `?${params.toString()}` : '';
+  return fetchApi(`/system/logs${q}`);
+}
+
+export async function clearSystemLogs() {
+  return fetchApi('/system/logs/clear', {
+    method: 'POST',
+  });
+}
+
 // Models API
 export async function fetchModels() {
   return fetchApi('/models');
@@ -284,12 +318,12 @@ export async function fetchVoices() {
   return fetchApi('/voice/voices');
 }
 
-export async function generateSpeechUrl(text, voice = 'en-US-ChristopherNeural') {
+export async function generateSpeechUrl(text, voice = 'en-US-ChristopherNeural', rate = '+0%', pitch = '+0Hz') {
   try {
     const res = await fetch('/api/voice/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice }),
+      body: JSON.stringify({ text, voice, rate, pitch }),
     });
     if (!res.ok) throw new Error('Speech synthesis error');
     const blob = await res.blob();
@@ -633,5 +667,47 @@ export async function simulateChannelMessage(channel, message, sender = 'user', 
   return fetchApi('/channels/simulate', {
     method: 'POST',
     body: JSON.stringify({ channel, message, sender, context_id: contextId }),
+  });
+}
+
+// Notifications API
+export async function fetchNotifications(limit = 50, type = null, unreadOnly = false) {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', limit);
+  if (type && type !== 'all') params.set('type', type);
+  if (unreadOnly) params.set('unread_only', 'true');
+  const query = params.toString();
+  return fetchApi(`/notifications${query ? `?${query}` : ''}`);
+}
+
+export async function markNotificationRead(id) {
+  return fetchApi(`/notifications/${id}/read`, {
+    method: 'POST',
+  });
+}
+
+export async function markAllNotificationsRead() {
+  return fetchApi('/notifications/mark-all-read', {
+    method: 'POST',
+  });
+}
+
+export async function deleteNotification(id) {
+  return fetchApi(`/notifications/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function clearNotifications(readOnly = true) {
+  return fetchApi('/notifications/clear', {
+    method: 'POST',
+    body: JSON.stringify({ read_only: readOnly }),
+  });
+}
+
+export async function triggerTestToast(title = 'RETEH AI Assistant', message = 'Native Windows desktop notification dispatched.') {
+  return fetchApi('/notifications/test-toast', {
+    method: 'POST',
+    body: JSON.stringify({ title, message }),
   });
 }

@@ -1,8 +1,11 @@
 import json
+import logging
 import mimetypes
 import os
+import re
 import shutil
 import sqlite3
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +16,7 @@ from typing import Optional, List
 
 from apps.runtime.auth import decode_access_token
 
+logger = logging.getLogger("ProjectsRoute")
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
 
@@ -49,12 +53,12 @@ def normalize_member_roles(raw_roles) -> List[dict]:
     for item in raw_roles:
         if not isinstance(item, dict):
             continue
-        email = str(item.get("email") or item.get("user") or item.get("member") or "").strip()
+        email = str(item.get("email") or item.get("username") or item.get("user") or item.get("member") or "").strip()
         role = str(item.get("role") or "viewer").strip().lower()
         if role not in {"admin", "editor", "viewer"}:
             role = "viewer"
         if email:
-            normalized.append({"email": email, "role": role})
+            normalized.append({"email": email, "username": email, "role": role})
     return normalized
 
 
@@ -69,7 +73,7 @@ def build_member_roles(members=None, member_roles=None, owner_email: Optional[st
 
     role_map = {}
     for item in normalize_member_roles(member_roles):
-        email = item["email"].strip()
+        email = (item.get("email") or item.get("username") or "").strip()
         if email and email.lower() != "user":
             if email.lower() not in seen:
                 member_list.append(email)
@@ -87,7 +91,7 @@ def build_member_roles(members=None, member_roles=None, owner_email: Optional[st
     for member in member_list:
         normalized_email = member.lower()
         role = (role_map.get(normalized_email) or ("admin" if normalized_email == (str(owner_email or "").lower()) else "viewer")).lower()
-        member_roles_output.append({"email": member, "role": role})
+        member_roles_output.append({"email": member, "username": member, "role": role})
     return member_list, member_roles_output
 
 
@@ -136,6 +140,11 @@ class ProjectCreate(BaseModel):
     desc: Optional[str] = None
     description: Optional[str] = None
     owner: Optional[str] = ""
+    gitUsername: Optional[str] = ""
+    githubRepoUrl: Optional[str] = ""
+    createGithubRepo: Optional[bool] = False
+    githubToken: Optional[str] = None
+    isPrivateRepo: Optional[bool] = False
     dueDate: Optional[str] = "Next Month"
     status: Optional[str] = "In Progress"
     progress: Optional[int] = 0
@@ -213,9 +222,9 @@ def init_db(conn: sqlite3.Connection | None = None) -> None:
     )
 
     existing_columns = [row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()]
-    for column_name in ["taskList", "notes", "deliverables", "brief", "attachments", "memberRoles", "starred", "archived", "workspacePath"]:
+    for column_name in ["taskList", "notes", "deliverables", "brief", "attachments", "memberRoles", "starred", "archived", "workspacePath", "gitUsername", "githubRepoUrl"]:
         if column_name not in existing_columns:
-            default_value = "''" if column_name in {"brief", "workspacePath"} else ("0" if column_name in {"starred", "archived"} else "'[]'")
+            default_value = "''" if column_name in {"brief", "workspacePath", "gitUsername", "githubRepoUrl"} else ("0" if column_name in {"starred", "archived"} else "'[]'")
             conn.execute(f"ALTER TABLE projects ADD COLUMN {column_name} TEXT DEFAULT {default_value}")
 
     conn.commit()
@@ -224,6 +233,13 @@ def init_db(conn: sqlite3.Connection | None = None) -> None:
 
 
 def record_project_activity(conn: sqlite3.Connection, project_id: int, project_name: str, action: str, detail: str, actor: Optional[str]) -> None:
+    last = conn.execute(
+        "SELECT action, detail FROM project_activity WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+        (project_id,)
+    ).fetchone()
+    if last and last["action"] == action and last["detail"] == detail:
+        return
+
     conn.execute(
         "INSERT INTO project_activity (project_id, project_name, action, detail, actor, time) VALUES (?, ?, ?, ?, ?, ?)",
         (project_id, project_name, action, detail, actor or "System", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
@@ -276,6 +292,10 @@ def serialize_project(row: sqlite3.Row) -> dict:
     created_at_val = row["startDate"] or "Today"
     updated_at_val = row["updated"] or "Just now"
     clean_owner = "" if str(row["owner"] or "").lower() == "user" else (row["owner"] or "")
+    git_username = (row["gitUsername"] if "gitUsername" in row.keys() and row["gitUsername"] else "") or ""
+    github_repo_url = (row["githubRepoUrl"] if "githubRepoUrl" in row.keys() and row["githubRepoUrl"] else "") or ""
+    if not git_username and clean_owner and "@" not in clean_owner:
+        git_username = clean_owner
 
     return {
         "id": row["id"],
@@ -285,7 +305,9 @@ def serialize_project(row: sqlite3.Row) -> dict:
         "status": row["status"] or "In Progress",
         "progress": row["progress"] or 0,
         "tasks": row["tasks"] or "0 / 5",
-        "owner": clean_owner,
+        "owner": git_username or clean_owner or "Reena-2005",
+        "gitUsername": git_username or clean_owner or "Reena-2005",
+        "githubRepoUrl": github_repo_url,
         "created_at": created_at_val,
         "updated_at": updated_at_val,
         "updated": updated_at_val,
@@ -332,8 +354,8 @@ async def get_projects(request: Request, owner: Optional[str] = None, member: Op
 
     projects = [serialize_project(row) for row in rows]
     active_projects = [p for p in projects if not p.get("archived")]
-    active_count = sum(1 for project in active_projects if project["status"] == "In Progress")
-    completed_count = sum(1 for project in active_projects if project["status"] == "Completed")
+    active_count = sum(1 for project in active_projects if str(project.get("status") or "").strip().lower() == "in progress")
+    completed_count = sum(1 for project in active_projects if str(project.get("status") or "").strip().lower() == "completed")
     pending_tasks = 0
     for project in active_projects:
         if project["tasks"] and "/" in project["tasks"]:
@@ -347,11 +369,26 @@ async def get_projects(request: Request, owner: Optional[str] = None, member: Op
         placeholders = ",".join("?" for _ in project_ids)
         activity_conn = get_db_connection()
         activity_rows = activity_conn.execute(
-            f"SELECT * FROM project_activity WHERE project_id IN ({placeholders}) ORDER BY id DESC LIMIT 30",
+            f"SELECT * FROM project_activity WHERE project_id IN ({placeholders}) ORDER BY id DESC LIMIT 50",
             project_ids,
         ).fetchall()
         activity_conn.close()
-        activity = [{"id": row["id"], "project": row["project_name"], "action": row["action"], "detail": row["detail"], "actor": row["actor"], "time": row["time"]} for row in activity_rows]
+
+        seen_activities = []
+        for row in activity_rows:
+            item = {
+                "id": row["id"],
+                "project": row["project_name"],
+                "action": row["action"],
+                "detail": row["detail"],
+                "actor": row["actor"],
+                "time": row["time"]
+            }
+            if not seen_activities or seen_activities[-1]["project"] != item["project"] or seen_activities[-1]["detail"] != item["detail"]:
+                seen_activities.append(item)
+            if len(seen_activities) >= 10:
+                break
+        activity = seen_activities
 
     return {
         "owner_filter": normalized_owner or (current_user["email"] if current_user else "all"),
@@ -364,6 +401,23 @@ async def get_projects(request: Request, owner: Optional[str] = None, member: Op
         ],
         "projects": projects,
         "activity": activity,
+    }
+
+
+@router.get("/git-status")
+async def get_projects_git_status():
+    """Retrieve host git user and GitHub integration status for project forms."""
+    from apps.runtime.extensions.github.client import github_client, get_host_git_config
+    host_cfg = get_host_git_config()
+    try:
+        gh_status = await github_client.get_status()
+    except Exception:
+        gh_status = {"connected": False, "user": None}
+    return {
+        "hostGitUsername": host_cfg.get("user_name") or "Reena-2005",
+        "hostGitEmail": host_cfg.get("user_email") or "",
+        "githubConnected": gh_status.get("connected", False),
+        "githubUser": gh_status.get("user")
     }
 
 
@@ -386,18 +440,25 @@ async def get_project(request: Request, project_id: int):
 
 @router.post("")
 async def create_project(request: Request, payload: ProjectCreate):
+    from apps.runtime.extensions.github.client import github_client, get_host_git_config
+    host_git = get_host_git_config()
+    host_git_user = host_git.get("user_name") or "Reena-2005"
+
     current_user = get_authenticated_user(request)
-    raw_owner = (current_user["email"] if current_user else payload.owner) or ""
-    owner = "" if raw_owner.lower() == "user" else raw_owner
+    git_username = (payload.gitUsername or "").strip()
+    if not git_username:
+        if payload.owner and "@" not in payload.owner and payload.owner.lower() != "user":
+            git_username = payload.owner.strip()
+        else:
+            git_username = host_git_user
+
+    owner = git_username or (current_user["email"] if current_user else payload.owner) or host_git_user
+    if str(owner).lower() == "user":
+        owner = git_username
+
     members = payload.members or ([owner] if owner else [])
     if not isinstance(members, list):
         members = [str(members)]
-
-    if current_user:
-        members = [str(member) for member in members]
-        if current_user["email"] not in members:
-            members.append(current_user["email"])
-        owner = current_user["email"]
 
     members = [str(m).strip() for m in members if str(m).strip() and str(m).strip().lower() != "user"]
     members, member_roles = build_member_roles(members, payload.memberRoles, owner)
@@ -413,11 +474,66 @@ async def create_project(request: Request, payload: ProjectCreate):
     notes = payload.notes or []
     deliverables = payload.deliverables or []
     attachments = payload.attachments or []
+
+    github_repo_url = (payload.githubRepoUrl or "").strip()
+    workspace_path = (payload.workspacePath or "").strip()
+
+    if payload.createGithubRepo or git_username:
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", payload.name.lower()).strip("-")
+        if not slug:
+            slug = "project"
+
+        ws_root = Path(__file__).resolve().parents[4] / "workspace" / "projects" / slug
+        ws_root.mkdir(parents=True, exist_ok=True)
+        workspace_path = f"workspace/projects/{slug}"
+
+        if payload.createGithubRepo:
+            token = payload.githubToken or github_client.get_token()
+            if token:
+                try:
+                    repo_res = await github_client.create_repository(
+                        name=slug,
+                        description=desc_val,
+                        private=bool(payload.isPrivateRepo),
+                        auto_init=False,
+                        token=token
+                    )
+                    github_repo_url = repo_res.get("html_url") or f"https://github.com/{git_username}/{slug}"
+                except Exception as exc:
+                    logger.warning("Remote GitHub repository creation failed: %s", exc)
+                    if not github_repo_url:
+                        github_repo_url = f"https://github.com/{git_username}/{slug}"
+            else:
+                if not github_repo_url:
+                    github_repo_url = f"https://github.com/{git_username}/{slug}"
+
+        try:
+            readme_file = ws_root / "README.md"
+            if not readme_file.exists():
+                readme_content = f"# {payload.name}\n\n{desc_val or 'Project repository initialized by RETEH Assistant.'}\n\n- **Owner**: {git_username}\n- **Status**: {payload.status or 'In Progress'}\n- **Remote**: {github_repo_url}\n"
+                readme_file.write_text(readme_content, encoding="utf-8")
+
+            git_dir = ws_root / ".git"
+            if not git_dir.exists():
+                subprocess.run(["git", "init"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                subprocess.run(["git", "config", "user.name", git_username], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                if host_git.get("user_email"):
+                    subprocess.run(["git", "config", "user.email", host_git["user_email"]], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                subprocess.run(["git", "add", "README.md"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                subprocess.run(["git", "commit", "-m", f"Initial commit for {payload.name}"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+
+            if github_repo_url:
+                remote_git_url = f"https://github.com/{git_username}/{slug}.git"
+                subprocess.run(["git", "remote", "add", "origin", remote_git_url], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                subprocess.run(["git", "remote", "set-url", "origin", remote_git_url], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+        except Exception as exc:
+            logger.warning("Local git repository initialization error: %s", exc)
+
     conn = get_db_connection()
     cursor = conn.execute(
         """
-        INSERT INTO projects (name, desc, owner, dueDate, status, progress, tasks, updated, startDate, members, memberRoles, taskList, notes, deliverables, brief, attachments, workspacePath, starred, archived)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO projects (name, desc, owner, dueDate, status, progress, tasks, updated, startDate, members, memberRoles, taskList, notes, deliverables, brief, attachments, workspacePath, starred, archived, gitUsername, githubRepoUrl)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name,
@@ -436,17 +552,35 @@ async def create_project(request: Request, payload: ProjectCreate):
             json.dumps(deliverables),
             payload.brief or "",
             json.dumps(attachments),
-            payload.workspacePath or "",
+            workspace_path,
             int(bool(payload.starred)),
             int(bool(payload.archived)),
+            git_username,
+            github_repo_url,
         ),
     )
     conn.commit()
     project_id = cursor.lastrowid
-    record_project_activity(conn, project_id, payload.name, "created", "Project created", current_user["email"] if current_user else None)
+    activity_detail = f"Project created with GitHub repository ({github_repo_url})" if github_repo_url else "Project created"
+    record_project_activity(conn, project_id, payload.name, "created", activity_detail, git_username or owner)
     conn.commit()
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     conn.close()
+
+    try:
+        from apps.runtime.notifications.service import notification_service
+        notif_msg = f"Project '{payload.name}' created with Git user @{git_username}."
+        if github_repo_url:
+            notif_msg += f" GitHub Repository: {github_repo_url}"
+        notification_service.emit(
+            title=f"📁 Project Created: {payload.name}",
+            message=notif_msg,
+            type="project",
+            severity="info",
+            metadata={"project_id": project_id, "name": payload.name, "githubRepoUrl": github_repo_url}
+        )
+    except Exception:
+        pass
 
     return {"status": "created", "project": serialize_project(row)}
 
@@ -461,7 +595,7 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
 
     current_user = get_authenticated_user(request)
     existing_project = serialize_project(existing)
-    if current_user and not project_has_write_access(existing_project, current_user["email"]):
+    if current_user and current_user.get("role") != "admin" and not project_has_write_access(existing_project, current_user["email"]):
         conn.close()
         raise HTTPException(status_code=403, detail="Permission denied")
 
@@ -483,7 +617,7 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
     elif "created_at" in payload_data:
         payload_data.pop("created_at")
 
-    if current_user:
+    if current_user and current_user.get("role") != "admin":
         # Editors and admins may manage the project, but ownership stays with
         # the original creator and cannot be changed through a general update.
         payload_data["owner"] = existing_project.get("owner") or current_user["email"]
@@ -507,6 +641,17 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
         payload_data["members"] = json.dumps(normalized_members)
         payload_data["memberRoles"] = json.dumps(normalized_roles)
 
+    if "status" in payload_data and isinstance(payload_data["status"], str):
+        st = payload_data["status"].strip().lower()
+        if st in ("completed", "done"):
+            payload_data["status"] = "Completed"
+        elif st in ("in progress", "in-progress", "progress"):
+            payload_data["status"] = "In Progress"
+        elif st in ("review", "in review"):
+            payload_data["status"] = "Review"
+        elif st in ("planning", "plan"):
+            payload_data["status"] = "Planning"
+
     if "taskList" in payload_data:
         task_list = payload_data["taskList"] or []
         task_list = task_list if isinstance(task_list, list) else [task_list]
@@ -514,6 +659,26 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
         completed_count = sum(1 for task in task_list if isinstance(task, dict) and task.get("done"))
         payload_data["tasks"] = f"{completed_count} / {len(task_list)}"
         payload_data["progress"] = round(completed_count * 100 / len(task_list)) if task_list else 0
+        if "status" not in payload_data or payload_data.get("status") == existing_project.get("status"):
+            if len(task_list) > 0 and completed_count == len(task_list):
+                payload_data["status"] = "Completed"
+            elif completed_count > 0 and completed_count < len(task_list):
+                if existing_project.get("status") in ("Planning", "Completed"):
+                    payload_data["status"] = "In Progress"
+            elif completed_count == 0 and len(task_list) > 0 and existing_project.get("status") == "Completed":
+                payload_data["status"] = "Planning"
+
+    if "progress" in payload_data and ("status" not in payload_data or payload_data.get("status") == existing_project.get("status")):
+        if payload_data["progress"] == 100:
+            payload_data["status"] = "Completed"
+        elif payload_data["progress"] > 0 and payload_data["progress"] < 100:
+            if existing_project.get("status") in ("Planning", "Completed"):
+                payload_data["status"] = "In Progress"
+        elif payload_data["progress"] == 0 and existing_project.get("status") == "Completed":
+            payload_data["status"] = "Planning"
+
+    if payload_data.get("status") == "Completed" and "progress" not in payload_data and "taskList" not in payload_data:
+        payload_data["progress"] = 100
     if "notes" in payload_data:
         notes = payload_data["notes"] or []
         payload_data["notes"] = json.dumps(notes if isinstance(notes, list) else [notes])
@@ -534,7 +699,7 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
         if key in {"members", "memberRoles", "taskList", "notes", "deliverables", "attachments"}:
             fields.append(f"{key} = ?")
             values.append(value)
-        elif key in {"brief", "name", "desc", "owner", "dueDate", "status", "progress", "tasks", "updated", "startDate", "starred", "archived"}:
+        elif key in {"brief", "name", "desc", "owner", "dueDate", "status", "progress", "tasks", "updated", "startDate", "starred", "archived", "workspacePath", "gitUsername", "githubRepoUrl"}:
             if key in {"starred", "archived"}:
                 value = int(bool(value))
             fields.append(f"{key} = ?")
@@ -544,9 +709,124 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
     conn.execute(f"UPDATE projects SET {', '.join(fields)} WHERE id = ?", tuple(values))
     conn.commit()
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-    record_project_activity(conn, project_id, row["name"], "updated", "Project details updated", current_user["email"] if current_user else None)
-    conn.commit()
+
+    # Detect what actually changed to avoid duplicate or meaningless activity logs
+    old_status = str(existing_project.get("status") or "In Progress").strip()
+    new_status = str(row["status"] or "In Progress").strip()
+    status_changed = old_status.lower() != new_status.lower()
+
+    old_tasks = str(existing_project.get("tasks") or "0 / 0").strip()
+    new_tasks = str(row["tasks"] or "0 / 0").strip()
+    tasks_changed = old_tasks != new_tasks
+
+    old_name = str(existing_project.get("name") or "").strip()
+    new_name = str(row["name"] or "").strip()
+    name_changed = old_name != new_name
+
+    old_starred = bool(existing_project.get("starred"))
+    new_starred = bool(row["starred"])
+    starred_changed = old_starred != new_starred
+
+    old_archived = bool(existing_project.get("archived"))
+    new_archived = bool(row["archived"])
+    archived_changed = old_archived != new_archived
+
+    old_desc = str(existing_project.get("desc") or "").strip()
+    new_desc = str(row["desc"] or "").strip()
+    desc_changed = old_desc != new_desc
+
+    old_brief = str(existing_project.get("brief") or "").strip()
+    new_brief = str(row["brief"] or "").strip()
+    brief_changed = old_brief != new_brief
+
+    try:
+        old_notes = json.dumps(existing_project.get("notes") or [], sort_keys=True)
+        raw_new_notes = json.loads(row["notes"]) if isinstance(row["notes"], str) else (row["notes"] or [])
+        new_notes = json.dumps(raw_new_notes, sort_keys=True)
+        notes_changed = old_notes != new_notes
+    except Exception:
+        notes_changed = False
+
+    try:
+        old_deliv = json.dumps(existing_project.get("deliverables") or [], sort_keys=True)
+        raw_new_deliv = json.loads(row["deliverables"]) if isinstance(row["deliverables"], str) else (row["deliverables"] or [])
+        new_deliv = json.dumps(raw_new_deliv, sort_keys=True)
+        deliverables_changed = old_deliv != new_deliv
+    except Exception:
+        deliverables_changed = False
+
+    has_meaningful_change = (
+        status_changed or tasks_changed or name_changed or
+        desc_changed or starred_changed or archived_changed or
+        brief_changed or notes_changed or deliverables_changed
+    )
+
+    if has_meaningful_change:
+        if status_changed:
+            action = "status updated"
+            detail = f"Status changed to {new_status}"
+        elif tasks_changed:
+            action = "task updated"
+            detail = f"Tasks updated ({new_tasks})"
+        elif starred_changed:
+            action = "starred" if new_starred else "unstarred"
+            detail = "Project starred" if new_starred else "Project unstarred"
+        elif archived_changed:
+            action = "archived" if new_archived else "restored"
+            detail = "Project archived" if new_archived else "Project restored"
+        elif name_changed:
+            action = "renamed"
+            detail = f"Renamed to '{new_name}'"
+        elif brief_changed:
+            action = "brief updated"
+            detail = "Project brief was refreshed"
+        elif notes_changed:
+            action = "note added"
+            detail = "Project notes updated"
+        elif deliverables_changed:
+            action = "deliverable updated"
+            detail = "Project deliverables updated"
+        elif desc_changed:
+            action = "updated"
+            detail = "Project description updated"
+        else:
+            action = "updated"
+            detail = "Project details updated"
+
+        record_project_activity(conn, project_id, row["name"], action, detail, current_user["email"] if current_user else None)
+        conn.commit()
     conn.close()
+
+    try:
+        from apps.runtime.notifications.service import notification_service
+        # Only notify once when status or major property actually changed
+        if status_changed:
+            if new_status == "Completed":
+                notification_service.emit(
+                    title=f"🎉 Project Completed: {row['name']}",
+                    message=f"Project '{row['name']}' has been marked as 100% completed!",
+                    type="project",
+                    severity="success",
+                    metadata={"project_id": project_id, "name": row["name"], "status": "Completed"}
+                )
+            else:
+                notification_service.emit(
+                    title=f"📋 Project Updated: {row['name']}",
+                    message=f"Project '{row['name']}' status changed from '{old_status}' to '{new_status}'.",
+                    type="project",
+                    severity="info",
+                    metadata={"project_id": project_id, "name": row["name"], "status": new_status}
+                )
+        elif name_changed:
+            notification_service.emit(
+                title=f"✏️ Project Renamed: {row['name']}",
+                message=f"Project '{old_name}' was renamed to '{new_name}'.",
+                type="project",
+                severity="info",
+                metadata={"project_id": project_id, "name": row["name"]}
+            )
+    except Exception:
+        pass
 
     return {"status": "updated", "project": serialize_project(row)}
 
@@ -712,6 +992,19 @@ async def delete_project(request: Request, project_id: int):
     attachment_dir = (attachment_root / str(project_id)).resolve()
     if attachment_dir.parent == attachment_root.resolve() and attachment_dir.exists():
         shutil.rmtree(attachment_dir)
+
+    try:
+        from apps.runtime.notifications.service import notification_service
+        notification_service.emit(
+            title=f"🗑️ Project Deleted: {project['name']}",
+            message=f"Project '{project['name']}' was permanently removed.",
+            type="project",
+            severity="warning",
+            metadata={"project_id": project_id, "name": project["name"]}
+        )
+    except Exception:
+        pass
+
     return {"status": "deleted", "deleted": True, "id": project_id}
 
 
@@ -851,6 +1144,18 @@ Do NOT wrap with markdown quotes or other commentary if possible."""
     updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     conn.close()
 
+    try:
+        from apps.runtime.notifications.service import notification_service
+        notification_service.emit(
+            title=f"⚡ Plan Generated: {name}",
+            message=f"AI generated {len(new_tasks)} tasks and {len(generated_deliverables)} deliverables for '{name}'.",
+            type="project",
+            severity="success",
+            metadata={"project_id": project_id, "name": name, "tasks_count": len(new_tasks)}
+        )
+    except Exception:
+        pass
+
     return {"status": "generated", "project": serialize_project(updated_row)}
 
 
@@ -924,6 +1229,13 @@ Keep your response structured, concise, and highly actionable."""
     task_summary = f"{completed_count} / {total_count}" if total_count else "0 / 0"
     progress = round(completed_count * 100 / total_count) if total_count else 0
 
+    next_status = project.get("status") or "In Progress"
+    if total_count > 0 and completed_count == total_count:
+        next_status = "Completed"
+    elif completed_count > 0 and completed_count < total_count:
+        if next_status in ("Planning", "Completed"):
+            next_status = "In Progress"
+
     # Add audit log note
     note_snippet = (execution_output.split("\n")[0] if execution_output else "Completed").strip()[:100]
     exec_note = f"🤖 AI Executed Task '{task_title}' on {datetime.now().strftime('%Y-%m-%d %H:%M')}: {note_snippet}"
@@ -931,13 +1243,14 @@ Keep your response structured, concise, and highly actionable."""
 
     conn.execute(
         """
-        UPDATE projects SET taskList = ?, tasks = ?, progress = ?, notes = ?, updated = ?
+        UPDATE projects SET taskList = ?, tasks = ?, progress = ?, status = ?, notes = ?, updated = ?
         WHERE id = ?
         """,
         (
             json.dumps(task_list),
             task_summary,
             progress,
+            next_status,
             json.dumps(merged_notes),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             project_id,

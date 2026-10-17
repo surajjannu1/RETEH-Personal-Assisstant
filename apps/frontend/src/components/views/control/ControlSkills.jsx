@@ -5,7 +5,6 @@ import {
   Plus, 
   Settings, 
   Trash2, 
-  ArrowRight, 
   Globe, 
   Code, 
   FileText, 
@@ -1013,15 +1012,6 @@ export default function ControlSkills({ setHeaderActions }) {
             onInstall={handleInstallFromMarket}
             onCustomize={handleCustomizePreset}
           />
-
-          {/* Install Custom Skill Button */}
-          <button 
-            onClick={() => handleOpenInstallModal()} 
-            className="btn btn-primary" 
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-          >
-            <Plus size={16} /> Install Skill
-          </button>
         </div>
       );
     }
@@ -1197,18 +1187,11 @@ export default function ControlSkills({ setHeaderActions }) {
   };
 
   // Categories list matching specification + dynamic custom additions
-  const standardCategories = ['All', 'Dev Tools', 'Search', 'Documents', 'Database', 'Productivity'];
-  const dynamicCategories = Array.from(new Set(skillList.map(s => s.cat))).filter(c => !standardCategories.includes(c));
-  const categories = [...standardCategories, ...dynamicCategories];
-
-  // Group categories into rows with max 5 items per row
-  const categoryChunks = useMemo(() => {
-    const chunks = [];
-    for (let i = 0; i < categories.length; i += 5) {
-      chunks.push(categories.slice(i, i + 5));
-    }
-    return chunks;
-  }, [categories]);
+  const categories = useMemo(() => {
+    const standard = ['All', 'Dev Tools', 'Search', 'Documents', 'Database', 'Productivity'];
+    const dynamic = Array.from(new Set(skillList.map(s => s.cat))).filter(c => c && !standard.includes(c));
+    return [...standard, ...dynamic];
+  }, [skillList]);
 
   // Filtering by search query & category
   const filteredSkills = skillList.filter(s => {
@@ -1227,7 +1210,7 @@ export default function ControlSkills({ setHeaderActions }) {
   });
 
   return (
-    <div style={{ display: 'flex', gap: '24px' }}>
+    <div style={{ display: 'flex', gap: '24px', flex: 1, minHeight: 0, height: '100%', overflow: 'hidden' }}>
       {/* Toast Notification */}
       {toastMsg && (
         <div style={{
@@ -1253,9 +1236,9 @@ export default function ControlSkills({ setHeaderActions }) {
       )}
 
       {/* Main Table Column */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', minHeight: 0, height: '100%', overflow: 'hidden' }}>
         {/* Search Bar & Category Filter Pills */}
-        <div className="glass-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="glass-card" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <Search size={16} color="var(--text-muted)" />
             <input
@@ -1276,60 +1259,56 @@ export default function ControlSkills({ setHeaderActions }) {
             )}
           </div>
 
-          {/* Category Filter Chips with Dynamic Counts (Max 5 per line) */}
+          {/* Category Filter Chips with Dynamic Wrapping */}
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, paddingTop: '5px', whiteSpace: 'nowrap' }}>
               Filter:
             </span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minWidth: 0 }}>
-              {categoryChunks.map((chunk, rowIdx) => (
-                <div key={rowIdx} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  {chunk.map((cat, idx) => {
-                    const count = cat === 'All' ? skillList.length : skillList.filter(s => s.cat === cat).length;
-                    const isSelected = selectedCategory === cat;
-                    return (
-                      <button
-                        key={`${rowIdx}-${idx}`}
-                        onClick={() => setSelectedCategory(cat)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 12px',
-                          borderRadius: 'var(--radius-full)',
-                          border: '1px solid',
-                          borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-color)',
-                          background: isSelected ? 'var(--accent-gradient)' : 'rgba(255, 255, 255, 0.03)',
-                          color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                          fontSize: '0.75rem',
-                          fontWeight: isSelected ? 600 : 500,
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        <span>{cat}</span>
-                        <span style={{
-                          fontSize: '0.7rem',
-                          padding: '1px 5px',
-                          borderRadius: '10px',
-                          background: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                          color: isSelected ? '#ffffff' : 'var(--text-muted)'
-                        }}>
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+              {categories.map((cat, idx) => {
+                const count = cat === 'All' ? skillList.length : skillList.filter(s => s.cat === cat).length;
+                const isSelected = selectedCategory === cat;
+                return (
+                  <button
+                    key={`${cat}-${idx}`}
+                    onClick={() => setSelectedCategory(cat)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 12px',
+                      borderRadius: 'var(--radius-full)',
+                      border: '1px solid',
+                      borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-color)',
+                      background: isSelected ? 'var(--accent-gradient)' : 'rgba(255, 255, 255, 0.03)',
+                      color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                      fontSize: '0.75rem',
+                      fontWeight: isSelected ? 600 : 500,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <span>{cat}</span>
+                    <span style={{
+                      fontSize: '0.7rem',
+                      padding: '1px 5px',
+                      borderRadius: '10px',
+                      background: isSelected ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                      color: isSelected ? '#ffffff' : 'var(--text-muted)'
+                    }}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
 
         {/* Skills Table Box */}
-        <div className="glass-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ maxHeight: '480px', overflowY: 'auto', overflowX: 'hidden' }}>
+        <div className="glass-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem', tableLayout: 'fixed' }}>
               <thead>
                 <tr style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
@@ -1451,86 +1430,6 @@ export default function ControlSkills({ setHeaderActions }) {
                 )}
               </tbody>
             </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Actions Column */}
-      <div style={{ width: '320px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div className="glass-card" style={{ padding: '20px', flex: 1 }}>
-          <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {[
-              { 
-                title: 'Browse Skills', 
-                sub: 'Explore verified skills from skills.sh', 
-                icon: Store, 
-                action: () => setIsMarketBrowserOpen(true) 
-              },
-              { 
-                title: 'Install Custom Skill', 
-                sub: 'Create tailored agent capability', 
-                icon: Plus, 
-                action: () => handleOpenInstallModal() 
-              },
-              { 
-                title: 'Skill Settings', 
-                sub: 'Configure runtime parameters', 
-                icon: Sliders, 
-                action: () => {
-                  if (skillList.length > 0) handleOpenSettings(skillList[0]);
-                } 
-              },
-            ].map((qa, idx) => {
-              const Icon = qa.icon;
-              return (
-                <div key={idx} onClick={qa.action} style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '0.8rem',
-                  cursor: 'pointer',
-                  transition: 'background 0.15s ease'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.02)'}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <Icon size={16} color="var(--accent-indigo)" />
-                    <div>
-                      <div style={{ fontWeight: 600 }}>{qa.title}</div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{qa.sub}</div>
-                    </div>
-                  </div>
-                  <ArrowRight size={14} color="var(--text-muted)" />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Skill Status Summary Calculated Dynamically */}
-          <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px', fontWeight: 600 }}>
-              SKILL STATUS SUMMARY
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div style={{ padding: '10px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#4ade80' }}>
-                  {skillList.filter(s => s.status === 'Enabled').length}
-                </div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Active Skills</div>
-              </div>
-              <div style={{ padding: '10px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {skillList.length}
-                </div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Total Skills</div>
-              </div>
-            </div>
           </div>
         </div>
       </div>

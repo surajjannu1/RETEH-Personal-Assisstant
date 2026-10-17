@@ -2,7 +2,7 @@ import os
 import time
 import httpx
 from typing import List, Dict, Any, AsyncGenerator
-from apps.runtime.models.providers.base import BaseModelProvider
+from apps.runtime.models.providers.base import BaseModelProvider, is_valid_api_key
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
 
 class CloudAPIClient:
@@ -12,7 +12,7 @@ class CloudAPIClient:
 
     @property
     def has_credentials(self) -> bool:
-        return bool(self.api_key and len(self.api_key.strip()) > 5)
+        return is_valid_api_key(self.api_key)
 
     async def generate_chat(self, messages: List[Dict[str, str]], model: str = "gpt-4o-mini", temperature: float = 0.7) -> Dict[str, Any]:
         if not self.has_credentials:

@@ -18,9 +18,8 @@ export default function ControlCenterView({ subTab, setSubTab }) {
       case 'memory':
         return <ControlMemory />;
       case 'inventory':
-        return <ControlInventory />;
       case 'plugins':
-        return <ControlInventory initialTab="plugins" />;
+        return <ControlInventory initialTab="skills" />;
       case 'integrations':
         return <ControlIntegrations />;
       default:
@@ -28,8 +27,21 @@ export default function ControlCenterView({ subTab, setSubTab }) {
     }
   };
 
+  const isConstrained = subTab === 'inventory' || subTab === 'plugins' || subTab === 'integrations';
+
   return (
-    <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ 
+      flex: 1, 
+      padding: '24px', 
+      overflowY: isConstrained ? 'hidden' : 'auto', 
+      overflowX: 'hidden',
+      display: 'flex', 
+      flexDirection: 'column', 
+      gap: '20px',
+      height: '100%',
+      minHeight: 0,
+      boxSizing: 'border-box'
+    }}>
       {/* Render Active Sub-Page */}
       {renderSubView()}
     </div>

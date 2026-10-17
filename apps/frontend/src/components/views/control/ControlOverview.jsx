@@ -25,7 +25,7 @@ export default function ControlOverview({ onSelectSubTab }) {
     { id: 'runtime', title: 'Runtime', desc: 'Manage execution environments and sandboxes.', icon: Terminal },
     { id: 'models', title: 'Models', desc: 'View, update and configure AI models.', icon: Cpu },
     { id: 'memory', title: 'Memory', desc: 'Manage memories and knowledge bases.', icon: Database },
-    { id: 'inventory', title: 'Inventory', desc: 'Manage plugins and agent skills.', icon: Boxes },
+    { id: 'inventory', title: 'Inventory', desc: 'Manage agent skills and capabilities.', icon: Boxes },
     { id: 'integrations', title: 'Integrations', desc: 'Connect and manage external services.', icon: LinkIcon },
   ];
 

@@ -1,5 +1,5 @@
 from typing import Dict, List, Optional
-from apps.runtime.models.providers.base import BaseModelProvider
+from apps.runtime.models.providers.base import BaseModelProvider, is_valid_api_key
 from apps.runtime.models.providers.api.provider import CloudAPIProvider
 from apps.runtime.models.providers.openai_provider import OpenAIProvider
 from apps.runtime.models.providers.anthropic_provider import AnthropicProvider
@@ -94,12 +94,14 @@ class ModelRegistry:
     async def get_active_provider_statuses(self) -> Dict[str, bool]:
         statuses = {}
         for name, provider in self._providers.items():
-            if hasattr(provider, 'api_key'):
+            if hasattr(provider, 'is_available'):
+                statuses[name] = await provider.is_available()
+            elif hasattr(provider, 'api_key'):
                 key = getattr(provider, 'api_key')
-                statuses[name] = bool(key and len(str(key).strip()) > 5)
+                statuses[name] = is_valid_api_key(key)
             elif hasattr(provider, 'get_api_key'):
                 key = provider.get_api_key()
-                statuses[name] = bool(key and len(str(key).strip()) > 5)
+                statuses[name] = is_valid_api_key(key)
             else:
                 statuses[name] = True
         return statuses

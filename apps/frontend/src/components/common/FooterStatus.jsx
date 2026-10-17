@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap } from 'lucide-react';
+import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap, Mic, MicOff, Sparkles } from 'lucide-react';
 import { fetchSystemStatus, fetchMemory } from '../../services/api';
+import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
+
+const SHOW_PLUGINS_FOOTER = false;
 
 export default function FooterStatus() {
   const canvasRef = useRef(null);
   const footerRef = useRef(null);
+  const voiceAssistant = useVoiceAssistant();
   const [activePill, setActivePill] = useState(null); // 'ollama' | 'plugins' | 'memory' | null
   const [sysStatus, setSysStatus] = useState({
     cpu: 15,
@@ -113,8 +117,68 @@ export default function FooterStatus() {
         zIndex: 10
       }}
     >
-      {/* Left status */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} />
+      {/* Left status: Hey RETEH Voice Pill */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {voiceAssistant && (
+          <div 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 9px',
+              borderRadius: 'var(--radius-full)',
+              background: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? 'rgba(139, 92, 246, 0.12)' : 'rgba(236, 72, 153, 0.22)') 
+                : 'rgba(255, 255, 255, 0.04)',
+              border: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? '1px solid rgba(139, 92, 246, 0.3)' : '1px solid rgba(236, 72, 153, 0.55)')
+                : '1px solid var(--border-color)',
+              color: voiceAssistant.isListening 
+                ? (voiceAssistant.voiceStatus === 'idle' ? '#c084fc' : '#f472b6') 
+                : 'var(--text-muted)',
+              fontSize: '0.72rem',
+              fontWeight: 500,
+              transition: 'all 0.2s ease',
+              userSelect: 'none'
+            }}
+          >
+            <span 
+              onClick={(e) => {
+                e.stopPropagation();
+                voiceAssistant.toggleListening();
+              }}
+              title={voiceAssistant.isListening ? 'Click dot to pause listening' : 'Click to enable listening'}
+              style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', padding: '2px' }}
+            >
+              {voiceAssistant.isListening ? (
+                <span style={{ 
+                  width: '6px', 
+                  height: '6px', 
+                  borderRadius: '50%', 
+                  backgroundColor: voiceAssistant.voiceStatus === 'idle' ? '#a855f7' : '#ec4899',
+                  boxShadow: voiceAssistant.voiceStatus === 'idle' ? '0 0 6px #a855f7' : '0 0 10px #ec4899',
+                  animation: 'pulse 1.5s infinite' 
+                }} />
+              ) : (
+                <MicOff size={11} />
+              )}
+            </span>
+            <span 
+              onClick={() => {
+                if (!voiceAssistant.isListening) {
+                  voiceAssistant.toggleListening();
+                } else {
+                  voiceAssistant.triggerWakeWord();
+                }
+              }}
+              title="Click to awaken RETEH & test hotword"
+              style={{ cursor: 'pointer' }}
+            >
+              {voiceAssistant.wakeWordPhrase || 'Hey RETEH'}: {voiceAssistant.isListening ? (voiceAssistant.voiceStatus === 'idle' ? 'Listening' : 'Active') : 'Off'}
+            </span>
+          </div>
+        )}
+      </div>
 
       {/* Audio Wave Visualizer Center */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -170,52 +234,54 @@ export default function FooterStatus() {
           )}
         </div>
 
-        {/* Plugins Pill */}
-        <div style={{ position: 'relative' }}>
-          <div 
-            onClick={() => setActivePill(prev => prev === 'plugins' ? null : 'plugins')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-full)',
-              background: 'rgba(139, 92, 246, 0.1)',
-              border: '1px solid rgba(139, 92, 246, 0.2)',
-              color: '#c084fc',
-              cursor: 'pointer'
-            }}
-          >
-            <Layers size={12} />
-            <span>3 Plugins Active</span>
-            <ChevronDown size={12} style={{ transform: activePill === 'plugins' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-          </div>
-
-          {activePill === 'plugins' && (
-            <div className="glass-card" style={{
-              position: 'absolute',
-              bottom: 'calc(100% + 8px)',
-              right: 0,
-              width: '240px',
-              padding: '14px',
-              zIndex: 50,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              boxShadow: 'var(--shadow-glow)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#c084fc' }}>
-                <Zap size={16} />
-                <span>Active Plugins</span>
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <div>• Web Search (v2.3.1)</div>
-                <div>• Code Interpreter (v1.8.0)</div>
-                <div>• PDF Reader (v1.4.2)</div>
-              </div>
+        {/* Plugins Pill (Hidden while plugins feature is disabled) */}
+        {SHOW_PLUGINS_FOOTER && (
+          <div style={{ position: 'relative' }}>
+            <div 
+              onClick={() => setActivePill(prev => prev === 'plugins' ? null : 'plugins')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '2px 8px',
+                borderRadius: 'var(--radius-full)',
+                background: 'rgba(139, 92, 246, 0.1)',
+                border: '1px solid rgba(139, 92, 246, 0.2)',
+                color: '#c084fc',
+                cursor: 'pointer'
+              }}
+            >
+              <Layers size={12} />
+              <span>3 Plugins Active</span>
+              <ChevronDown size={12} style={{ transform: activePill === 'plugins' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
             </div>
-          )}
-        </div>
+
+            {activePill === 'plugins' && (
+              <div className="glass-card" style={{
+                position: 'absolute',
+                bottom: 'calc(100% + 8px)',
+                right: 0,
+                width: '240px',
+                padding: '14px',
+                zIndex: 50,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                boxShadow: 'var(--shadow-glow)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#c084fc' }}>
+                  <Zap size={16} />
+                  <span>Active Plugins</span>
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div>• Web Search (v2.3.1)</div>
+                  <div>• Code Interpreter (v1.8.0)</div>
+                  <div>• PDF Reader (v1.4.2)</div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Memory Pill */}
         <div style={{ position: 'relative' }}>

@@ -21,6 +21,21 @@ class CreateIssueRequest(BaseModel):
     body: Optional[str] = ""
 
 
+class CreateRepoRequest(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    private: Optional[bool] = False
+    auto_init: Optional[bool] = True
+    token: Optional[str] = None
+
+
+class CreateFileRequest(BaseModel):
+    repo: str
+    path: str
+    content: str
+    message: Optional[str] = ""
+
+
 @router.get("/status")
 async def get_github_status():
     """Retrieve current GitHub connection status and profile details."""
@@ -58,6 +73,39 @@ async def get_repositories(limit: int = Query(default=30, ge=1, le=100)):
         return await github_client.list_repositories(limit=limit)
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/repos")
+async def create_repository(payload: CreateRepoRequest):
+    """Create a new GitHub repository."""
+    try:
+        return await github_client.create_repository(
+            name=payload.name,
+            description=payload.description or "",
+            private=bool(payload.private),
+            auto_init=bool(payload.auto_init if payload.auto_init is not None else True),
+            token=payload.token
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/contents")
+async def create_or_update_file(payload: CreateFileRequest):
+    """Create or update a file in a GitHub repository."""
+    try:
+        return await github_client.create_or_update_file(
+            repo=payload.repo,
+            path=payload.path,
+            content=payload.content,
+            commit_message=payload.message or ""
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

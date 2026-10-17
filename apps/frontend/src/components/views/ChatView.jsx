@@ -1560,43 +1560,107 @@ export default function ChatView() {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
-  const handleToggleSpeak = async (msgId, text) => {
-    if (speakingMsgId === msgId) {
-      if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
-        currentAudioRef.current = null;
-      }
-      setSpeakingMsgId(null);
-      return;
-    }
-
+  const stopAllSpeech = () => {
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
       currentAudioRef.current = null;
     }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  };
 
+  useEffect(() => {
+    return () => {
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const handleToggleSpeak = async (msgId, text) => {
+    if (speakingMsgId === msgId) {
+      stopAllSpeech();
+      return;
+    }
+
+    stopAllSpeech();
     setSpeakingMsgId(msgId);
+
+    const cleanSpeechText = (text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/#+\s*/g, '')
+      .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Retrieve user-selected neural voice & speed preferences from Settings
+    let voiceToUse = 'en-US-ChristopherNeural';
+    let rateToUse = '+0%';
+    let volumeToUse = 0.85;
     try {
-      const { cleanText } = extractThinking(text);
-      const textToSpeak = cleanText || text;
-      const audioUrl = await generateSpeechUrl(textToSpeak);
+      const stored = localStorage.getItem('reteh_voice_settings');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.selectedVoice) voiceToUse = parsed.selectedVoice;
+        if (parsed.speechSpeed) {
+          const pct = Math.round((Number(parsed.speechSpeed) - 1) * 100);
+          rateToUse = pct >= 0 ? `+${pct}%` : `${pct}%`;
+        }
+        if (parsed.volume !== undefined) {
+          volumeToUse = Math.max(0, Math.min(1.0, Number(parsed.volume) / 100));
+        }
+      }
+    } catch {}
+
+    const { cleanText } = extractThinking(text);
+    const textToSpeak = cleanText || cleanSpeechText || text;
+
+    const fallbackBrowserSpeech = () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(textToSpeak);
+        utterance.rate = 1.0;
+        utterance.volume = volumeToUse;
+        utterance.onend = () => setSpeakingMsgId(null);
+        utterance.onerror = () => setSpeakingMsgId(null);
+        window.speechSynthesis.speak(utterance);
+      } else {
+        setSpeakingMsgId(null);
+      }
+    };
+
+    try {
+      const audioUrl = await generateSpeechUrl(textToSpeak, voiceToUse, rateToUse);
       if (audioUrl) {
         const audio = new Audio(audioUrl);
+        audio.volume = volumeToUse;
         currentAudioRef.current = audio;
         audio.onended = () => {
           setSpeakingMsgId(null);
           currentAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
         };
         audio.onerror = () => {
-          setSpeakingMsgId(null);
-          currentAudioRef.current = null;
+          URL.revokeObjectURL(audioUrl);
+          fallbackBrowserSpeech();
         };
-        audio.play().catch(() => setSpeakingMsgId(null));
+        audio.play().catch(() => {
+          fallbackBrowserSpeech();
+        });
       } else {
-        setSpeakingMsgId(null);
+        fallbackBrowserSpeech();
       }
-    } catch (e) {
-      setSpeakingMsgId(null);
+    } catch {
+      fallbackBrowserSpeech();
     }
   };
 
@@ -2605,18 +2669,18 @@ export default function ChatView() {
     }, 50);
   };
 
-  const handleSend = async (e) => {
+  const handleSend = async (e, overrideText = null, isVoice = false) => {
     e?.preventDefault();
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
-    if (!inputMsg.trim() && !attachedFile) return;
+    const userTyped = (overrideText !== null ? overrideText : inputMsg).trim();
+    if (!userTyped && !attachedFile) return;
 
     // If AI is currently thinking/processing, put the message into queue!
     if (isThinking) {
       const currentAttachment = attachedFile;
       setAttachedFile(null);
-      const userTyped = inputMsg.trim();
       const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
       const queuedItem = {
         id: `queue_${Date.now()}`,
@@ -2639,7 +2703,6 @@ export default function ChatView() {
     const currentAttachment = attachedFile;
     setAttachedFile(null);
 
-    const userTyped = inputMsg.trim();
     const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
     const userTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMessage = {
@@ -2870,6 +2933,10 @@ export default function ChatView() {
         }
       });
 
+      if (isVoice) {
+        handleToggleSpeak(aiMessage.id, aiMessage.text);
+      }
+
       // Refresh conversation list from backend
       const res = await fetchConversations();
       if (res && Array.isArray(res.conversations)) {
@@ -2882,6 +2949,29 @@ export default function ChatView() {
       isSendingRef.current = false;
     }
   };
+
+  // Handle voice tasks triggered via "Hey RETEH" wake word
+  useEffect(() => {
+    const handleVoiceTaskEvent = (e) => {
+      const task = e.detail?.task;
+      if (task) {
+        sessionStorage.removeItem('reteh_pending_voice_task');
+        handleSend(null, task, true);
+      }
+    };
+
+    // Check for any pending voice task stored before ChatView mounted
+    const pendingTask = sessionStorage.getItem('reteh_pending_voice_task');
+    if (pendingTask) {
+      sessionStorage.removeItem('reteh_pending_voice_task');
+      setTimeout(() => {
+        handleSend(null, pendingTask, true);
+      }, 150);
+    }
+
+    window.addEventListener('reteh-voice-task', handleVoiceTaskEvent);
+    return () => window.removeEventListener('reteh-voice-task', handleVoiceTaskEvent);
+  }, [activeConvId, selectedModel, webSearchActive, taskModeActive, activeProject, attachedFile]);
 
   const copyRawText = () => {
     if (!currentDoc || !currentDoc.rawText) return;

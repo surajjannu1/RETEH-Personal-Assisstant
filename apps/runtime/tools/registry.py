@@ -344,6 +344,36 @@ class ToolRegistry:
                 "required": ["repo"]
             }
         )
+        self.register_tool(
+            name="github.create_repo",
+            func=GitHubTools.create_repository,
+            description="Create a new GitHub repository on the authenticated user's account",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the repository to create (e.g. 'bot_pakku')"},
+                    "description": {"type": "string", "description": "Optional repository description"},
+                    "private": {"type": "boolean", "description": "True for private repo, False for public (default False)"},
+                    "auto_init": {"type": "boolean", "description": "Initialize repository with an empty README.md (default True)"}
+                },
+                "required": ["name"]
+            }
+        )
+        self.register_tool(
+            name="github.create_file",
+            func=GitHubTools.create_file,
+            description="Create or overwrite a file in a GitHub repository using the GitHub Contents API",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "repo": {"type": "string", "description": "Target repository (e.g. 'owner/repo' or repo name)"},
+                    "path": {"type": "string", "description": "Path of the file to create (e.g. 'README.md')"},
+                    "content": {"type": "string", "description": "Raw text content of the file"},
+                    "message": {"type": "string", "description": "Optional Git commit message"}
+                },
+                "required": ["repo", "path", "content"]
+            }
+        )
 
         # Google Workspace Integration Tools
         from apps.runtime.tools.builtin.google_tool import GoogleTools
@@ -618,6 +648,12 @@ class ToolRegistry:
             "github_pulls": "github.list_pull_requests",
             "github_prs": "github.list_pull_requests",
             "list_prs": "github.list_pull_requests",
+            "create_repo": "github.create_repo",
+            "create_repository": "github.create_repo",
+            "new_repo": "github.create_repo",
+            "github_create_repo": "github.create_repo",
+            "github_create_file": "github.create_file",
+            "create_github_file": "github.create_file",
             "gmail_status": "gmail.status",
             "gmail_messages": "gmail.list_messages",
             "list_emails": "gmail.list_messages",
@@ -660,6 +696,10 @@ class ToolRegistry:
         if lower in ["drive", "gdrive"]:
             return "drive.search_files"
         if lower in ["github", "git"]:
+            if any(k in args for k in ["create_repo", "new_repo", "repo_name"]):
+                return "github.create_repo"
+            if any(k in args for k in ["create_file", "new_file", "put_file"]):
+                return "github.create_file"
             if any(k in args for k in ["list_repos", "repos", "repositories"]):
                 return "github.list_repos"
             if any(k in args for k in ["create_issue", "new_issue"]):
