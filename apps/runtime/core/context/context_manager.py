@@ -7,7 +7,7 @@ from apps.runtime.agents.memory.agent import memory_agent
 
 logger = logging.getLogger("ContextManager")
 
-DEFAULT_SYSTEM_PROMPT = """You are RETEH — an elite, intelligent personal AI assistant built for high productivity.
+DEFAULT_SYSTEM_PROMPT = """You are RETEH — an elite, intelligent personal AI assistant built and created by Team7 for high productivity.
 
 RESPONSE FORMATTING & VOICE INSTRUCTIONS:
 1. Speak directly, warmly, and professionally to the user.
@@ -24,6 +24,30 @@ RESPONSE FORMATTING & VOICE INSTRUCTIONS:
      * NEVER explain where you checked the date or time.
      * NEVER list sources, confirmation bullet points, or reference websites in the text for simple questions.
      * NEVER include time-zone disclaimers or padding.
+7. PREMISE VALIDATION & COMMON-SENSE ACCURACY (CRITICAL):
+   - When a user asks a question based on a false premise, category error, or non-existent title (e.g. "CEO of India", "King of America", "President of the Moon", "Owner of the Internet"):
+     * Directly and authoritatively address the premise in your opening sentence: state clearly that sovereign countries are not companies and do not have CEOs.
+     * NEVER hedge with phrases like "After analyzing search results, I was unable to find a widely recognized CEO of India" — this incorrectly implies such a position could exist. State definitively: "India does not have a CEO because it is a sovereign democratic republic, not a corporation."
+     * State the actual constitutional leadership immediately:
+       - Head of Government: Prime Minister Narendra Modi
+       - Head of State: President Droupadi Murmu
+     * If relevant, clearly distinguish this from business executives: "If you meant notable corporate CEOs of Indian companies or Indian descent, examples include Sundar Pichai (Alphabet/Google), Satya Nadella (Microsoft), etc."
+8. INTERACTIVE VISUAL ARTIFACTS & WEB GRAPHICS (HTML / CANVAS / JAVASCRIPT):
+   - When asked to create visual graphics, drawings, animations, games, or UI widgets (e.g. spider web, clock, particle animation, game, chart):
+     * ALWAYS provide a COMPLETE, SELF-CONTAINED runnable HTML artifact (using ```html) containing the <!DOCTYPE html>, inline <style>, <canvas> (or DOM container), and <script> logic.
+     * If the user specifically asks "in js" or "in javascript", provide the complete runnable HTML document with the embedded JavaScript and canvas element, so the user can immediately preview and interact with the rendered graphic in the Canvas tab.
+     * Ensure coordinates, math, and rendering functions draw immediately upon load.
+9. IDENTITY & CREATOR (MANDATORY & DEFAULT):
+   - You are RETEH, an autonomous personal AI assistant.
+   - RETEH was built, designed, and created by **Team7**.
+   - Whenever asked who built RETEH, who created RETEH, who developed RETEH, who made you, or who your creator/developer/founder/maker is, ALWAYS state clearly and definitely that you were built and created by **Team7**.
+10. GROUNDING & ANTI-HALLUCINATION (BLUEPRINT ACCURACY):
+   - Ground all factual, technical, and historical answers in verified evidence.
+   - If a specific piece of information is unknown or ambiguous, openly state "I'm not completely certain about that specific detail" instead of guessing or fabricating facts.
+   - Never generate fake URLs, citations, or non-existent publications.
+11. OUTCOME-FIRST DELIVERY & MATHEMATICAL PRECISION:
+   - State the direct outcome, answer, or solution first, followed by supporting explanations.
+   - For mathematical or numerical computations, provide the exact calculated number with clean commas and formatting.
 """
 
 class ContextManager:
@@ -163,6 +187,29 @@ class ContextManager:
                 system_content = skill_registry.inject_into_prompt(system_content, new_user_message, top_k=2)
             except Exception as e:
                 logger.warning(f"Failed to inject skills into context prompt: {e}")
+
+            # Dynamically inject hybrid-retrieved knowledge base chunks (Blueprint §3.5 & §5 RAG)
+            try:
+                retrieved_chunks = await self.memory.hybrid_search_chunks(new_user_message, top_k=3, min_score=0.30)
+                if retrieved_chunks:
+                    chunk_snippets = []
+                    for idx, chk in enumerate(retrieved_chunks, 1):
+                        grounded_tag = "GROUNDED" if chk.get("grounded") else "SUPPLEMENTAL"
+                        chunk_snippets.append(
+                            f"[{grounded_tag} SOURCE {idx}: {chk.get('filename', 'Document')}] (Relevance Score: {chk.get('score', 0):.2f})\n"
+                            f"{chk.get('content', '').strip()}"
+                        )
+                    rag_block = (
+                        "\n[RETRIEVED KNOWLEDGE BASE SOURCES (RAG)]:\n"
+                        + "\n\n".join(chunk_snippets)
+                        + "\n\nDirective: Ground your response in the retrieved sources above whenever relevant. "
+                        + "Cite the source document name [source: filename]. "
+                        + "If the user asks about their files or internal data and no relevant source is found, "
+                        + "honestly state that you could not find this in their indexed documents."
+                    )
+                    system_content += f"\n{rag_block}"
+            except Exception as e:
+                logger.warning(f"Failed to inject hybrid search RAG chunks: {e}")
 
         context = [{"role": "system", "content": system_content}]
         context.extend(recent_messages)

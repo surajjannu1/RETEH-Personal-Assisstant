@@ -45,9 +45,15 @@ class CodingAgent(BaseAgent):
         return f"{header}{code}".strip()
 
     async def generate_code_content(self, user_request: str, file_path: str = "") -> str:
+        is_text = any(file_path.lower().endswith(ext) for ext in [".txt", ".md", ".csv", ".json"])
+        if is_text:
+            sys_msg = "You are RETEH File & Content Generator. Generate the exact raw text/notes/data content requested for the file. Output ONLY the file text directly without conversational explanations or markdown backticks."
+        else:
+            sys_msg = "You are RETEH Coding Agent. Generate ONLY the clean, raw source code requested by the user. Do NOT wrap in markdown codeblocks (```) and do NOT add conversational explanations."
+
         prompt = [
-            {"role": "system", "content": "You are MJ Coding Agent. Generate ONLY the clean, raw source code requested by the user. Do NOT wrap in markdown codeblocks (```) and do NOT add conversational explanations."},
-            {"role": "user", "content": f"Generate raw code for: {user_request}"}
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": f"Generate raw content for '{file_path}': {user_request}"}
         ]
         response = await model_router.route_and_generate(prompt)
         raw_content = response.content.strip()

@@ -104,7 +104,37 @@ class Database:
             except Exception as e:
                 logger.debug(f"Could not seed initial memories: {e}")
 
-            # Initialize FTS5 Trigram Virtual Table
+            db.execute("""
+            CREATE TABLE IF NOT EXISTS kb_documents (
+                id TEXT PRIMARY KEY,
+                kb_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                filepath TEXT,
+                file_type TEXT DEFAULT 'text',
+                file_size INTEGER DEFAULT 0,
+                total_chunks INTEGER DEFAULT 0,
+                created_at REAL NOT NULL,
+                FOREIGN KEY (kb_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE
+            );
+            """)
+
+            db.execute("""
+            CREATE TABLE IF NOT EXISTS kb_chunks (
+                id TEXT PRIMARY KEY,
+                kb_id TEXT NOT NULL,
+                doc_id TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                token_count INTEGER NOT NULL,
+                embedding BLOB,
+                metadata TEXT,
+                created_at REAL NOT NULL,
+                FOREIGN KEY (kb_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE,
+                FOREIGN KEY (doc_id) REFERENCES kb_documents (id) ON DELETE CASCADE
+            );
+            """)
+
+            # Initialize FTS5 Trigram Virtual Table for Messages
             try:
                 db.execute("""
                 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
@@ -125,15 +155,13 @@ class Database:
 
                 db.execute("""
                 CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-                    INSERT INTO messages_fts(messages_fts, rowid, session_id, role, content)
-                    VALUES ('delete', old.id, old.session_id, old.role, old.content);
+                    DELETE FROM messages_fts WHERE rowid = old.id;
                 END;
                 """)
 
                 db.execute("""
                 CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
-                    INSERT INTO messages_fts(messages_fts, rowid, session_id, role, content)
-                    VALUES ('delete', old.id, old.session_id, old.role, old.content);
+                    DELETE FROM messages_fts WHERE rowid = old.id;
                     INSERT INTO messages_fts(rowid, session_id, role, content)
                     VALUES (new.id, new.session_id, new.role, new.content);
                 END;
@@ -144,6 +172,38 @@ class Database:
                 INSERT INTO messages_fts(rowid, session_id, role, content)
                 SELECT id, session_id, role, content FROM messages
                 WHERE id NOT IN (SELECT rowid FROM messages_fts);
+                """)
+
+                # Initialize FTS5 Trigram Virtual Table for KB Chunks
+                db.execute("""
+                CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunks_fts USING fts5(
+                    chunk_id UNINDEXED,
+                    kb_id UNINDEXED,
+                    doc_id UNINDEXED,
+                    content,
+                    tokenize='trigram'
+                );
+                """)
+
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS kb_chunks_ai AFTER INSERT ON kb_chunks BEGIN
+                    INSERT INTO kb_chunks_fts(chunk_id, kb_id, doc_id, content)
+                    VALUES (new.id, new.kb_id, new.doc_id, new.content);
+                END;
+                """)
+
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS kb_chunks_ad AFTER DELETE ON kb_chunks BEGIN
+                    DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
+                END;
+                """)
+
+                db.execute("""
+                CREATE TRIGGER IF NOT EXISTS kb_chunks_au AFTER UPDATE ON kb_chunks BEGIN
+                    DELETE FROM kb_chunks_fts WHERE chunk_id = old.id;
+                    INSERT INTO kb_chunks_fts(chunk_id, kb_id, doc_id, content)
+                    VALUES (new.id, new.kb_id, new.doc_id, new.content);
+                END;
                 """)
 
             except Exception as e:

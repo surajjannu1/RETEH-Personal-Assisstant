@@ -218,7 +218,7 @@ class AgentLoop:
             messages.insert(0, {
                 "role": "system",
                 "content": self.build_system_prompt_with_tools(
-                    "You are RETEH, an autonomous, highly capable personal assistant agent. "
+                    "You are RETEH, an autonomous, highly capable personal assistant agent built and created by Team7. "
                     "You can browse the web, inspect visual media, write and read files, and execute commands.",
                     user_goal=user_goal
                 )

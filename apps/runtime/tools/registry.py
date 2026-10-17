@@ -491,6 +491,33 @@ class ToolRegistry:
             }
         )
 
+        # Calculator & High-Precision Mathematics Tools (Blueprint Section 6.4)
+        from apps.runtime.tools.builtin.calculator_tool import CalculatorTool
+        self.register_tool(
+            name="calculator.eval",
+            func=CalculatorTool.calculate,
+            description="Safely evaluate mathematical formulas, arithmetic, percentages, powers, scientific functions, and statistics with 100% precision",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "expression": {"type": "string", "description": "The mathematical expression to evaluate (e.g. '145 * 24', 'sqrt(144) + 2^8', '15% of 850')"}
+                },
+                "required": ["expression"]
+            }
+        )
+        self.register_tool(
+            name="math.calculate",
+            func=CalculatorTool.calculate,
+            description="Alias for calculator.eval: High-precision mathematical calculation",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "expression": {"type": "string", "description": "Mathematical expression"}
+                },
+                "required": ["expression"]
+            }
+        )
+
     def register_tool(
         self,
         name: str,

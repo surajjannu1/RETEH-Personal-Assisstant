@@ -518,8 +518,20 @@ body {
   pointer-events: auto;
 }
 
-.user-msg-group:hover .user-msg-actions {
+.user-msg-group {
+  position: relative;
+}
+
+.user-msg-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.user-msg-group:hover .user-msg-actions,
+.user-msg-actions:hover {
   opacity: 1 !important;
+  pointer-events: auto !important;
 }
 
 /* Privacy & Access settings */

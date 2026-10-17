@@ -4,7 +4,10 @@ from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
 import io
 import re
+import json
+import asyncio
 from apps.runtime.core.orchestrator.orchestrator import orchestrator
+from apps.runtime.memory.repository import memory_repository
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -38,7 +41,11 @@ async def list_conversations():
         db_instance._init_db_sync()
         with sqlite3.connect(db_instance.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            cursor = conn.execute("SELECT session_id, updated_at FROM sessions ORDER BY updated_at DESC LIMIT 20")
+            cursor = conn.execute(
+                "SELECT session_id, updated_at FROM sessions "
+                "WHERE session_id NOT LIKE 'bench_%' AND session_id NOT LIKE 'test_%' "
+                "ORDER BY updated_at DESC LIMIT 20"
+            )
             rows = cursor.fetchall()
             convs = []
             for r in rows:
@@ -102,6 +109,12 @@ async def chat_endpoint(request: ChatRequest):
         sources_list = res.raw_response.get("sources") if isinstance(res.raw_response, dict) else None
         sources_data_payload = res.raw_response.get("sources_data") if isinstance(res.raw_response, dict) else None
 
+        # Autonomous Memory Reflection (Blueprint §7): Extract durable user facts/preferences
+        try:
+            asyncio.create_task(memory_repository.auto_extract_facts(request.message))
+        except Exception:
+            pass
+
         return ChatResponse(
             session_id=request.session_id,
             response=res.content,
@@ -117,18 +130,29 @@ async def chat_endpoint(request: ChatRequest):
 
 @router.post("/chat/stream")
 async def chat_stream_endpoint(request: ChatRequest):
+    # Autonomous Memory Reflection (Blueprint §7)
+    try:
+        asyncio.create_task(memory_repository.auto_extract_facts(request.message))
+    except Exception:
+        pass
+
     async def sse_event_generator():
         try:
             async for chunk in orchestrator.process_chat_stream(
                 message=request.message,
                 session_id=request.session_id,
                 provider=request.provider,
-                model=request.model
+                model=request.model,
+                image_data=request.image_data
             ):
-                yield f"data: {chunk}\n\n"
-            yield "data: [DONE]\n\n"
+                if isinstance(chunk, dict):
+                    payload = json.dumps(chunk)
+                else:
+                    payload = json.dumps({"type": "chunk", "text": str(chunk)})
+                yield f"data: {payload}\n\n"
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
         except Exception as e:
-            yield f"data: [ERROR: {str(e)}]\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
 
     return StreamingResponse(sse_event_generator(), media_type="text/event-stream")
 

@@ -54,6 +54,95 @@ export async function sendChatMessage(message, sessionId = 'default_session', pr
   });
 }
 
+export async function streamChatMessage({
+  message,
+  sessionId = 'default_session',
+  provider = null,
+  model = null,
+  imageData = null,
+  onChunk,
+  onToken,
+  onStep,
+  onDone,
+  onError,
+  signal
+}) {
+  try {
+    const chunkCallback = onChunk || onToken;
+    const authToken = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const res = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+      },
+      body: JSON.stringify({
+        message,
+        session_id: sessionId,
+        provider,
+        model,
+        image_data: imageData
+      }),
+      signal
+    });
+
+    if (!res.ok) {
+      throw new Error(`Streaming failed: HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+
+      for (const block of blocks) {
+        const line = block.trim();
+        if (!line.startsWith('data:')) continue;
+        const rawData = line.replace(/^data:\s*/, '').trim();
+        if (!rawData) continue;
+
+        if (rawData === '[DONE]') {
+          if (onDone) onDone();
+          return;
+        }
+
+        try {
+          const parsed = JSON.parse(rawData);
+          if (parsed.type === 'chunk' && chunkCallback) {
+            chunkCallback(parsed.text);
+          } else if (['step_start', 'step_end', 'step_error', 'final'].includes(parsed.type)) {
+            if (onStep) onStep(parsed);
+          } else if (parsed.type === 'done' && onDone) {
+            onDone();
+            return;
+          } else if (parsed.type === 'error' && onError) {
+            onError(parsed.error);
+            return;
+          }
+        } catch {
+          if (chunkCallback) chunkCallback(rawData);
+        }
+      }
+    }
+
+    if (onDone) onDone();
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      console.log('[Streaming] Aborted by user.');
+    } else {
+      console.error('[Streaming] Error:', err);
+      if (onError) onError(err);
+    }
+  }
+}
+
 export async function analyzeDocument(docId = 'doc-1', fileName = 'Suraj_Resume.pdf') {
   return fetchApi('/chat/documents/analyze', {
     method: 'POST',
@@ -352,6 +441,27 @@ export async function clearMemoryCache() {
   return fetchApi('/memory/clear', {
     method: 'POST',
   });
+}
+
+export async function fetchKbDocuments(kbId) {
+  return fetchApi(`/memory/knowledge-bases/${kbId}/documents`);
+}
+
+export async function ingestKbDocument(kbId, filename, content, fileType = 'text', filepath = '') {
+  return fetchApi(`/memory/knowledge-bases/${kbId}/documents`, {
+    method: 'POST',
+    body: JSON.stringify({ filename, content, file_type: fileType, filepath }),
+  });
+}
+
+export async function deleteKbDocument(docId) {
+  return fetchApi(`/memory/documents/${docId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function runEvaluationBenchmark() {
+  return fetchApi('/benchmark/run');
 }
 
 // Plugins API

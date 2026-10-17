@@ -6,6 +6,9 @@ from typing import List, Dict, Any
 from apps.runtime.memory.database import db_instance, Database
 
 import re
+import uuid
+from apps.runtime.memory.chunker import chunker
+from apps.runtime.memory.embeddings import embedding_engine
 
 def clean_session_references(content: str) -> str:
     if not content:
@@ -27,8 +30,8 @@ class MemoryRepository:
         try:
             self.db._init_db_sync()
             with sqlite3.connect(self.db.db_path) as conn:
-                # Purge messages containing internal raw chain-of-thought, session ID logs, or transient API errors
-                conn.execute("DELETE FROM messages WHERE content LIKE '%discrepancy in session%' OR content LIKE '%Here''s a thinking process:%' OR content LIKE '%Provider API Error%' OR content LIKE '%ReadTimeout%'")
+                # Purge messages containing internal raw chain-of-thought, session ID logs, transient API errors, or toxic refusal loops
+                conn.execute("DELETE FROM messages WHERE content LIKE '%discrepancy in session%' OR content LIKE '%Here''s a thinking process:%' OR content LIKE '%Provider API Error%' OR content LIKE '%ReadTimeout%' OR content LIKE '%fuck%' OR content LIKE '%suck you%' OR content LIKE '%I can''t fulfill that request%'")
                 conn.commit()
         except Exception:
             pass
@@ -116,36 +119,32 @@ class MemoryRepository:
     async def list_memories(self, category: str | None = None) -> Dict[str, str]:
         return await asyncio.to_thread(self._list_memories_sync, category)
 
-    def _get_global_cross_session_context_sync(self, current_session_id: str, limit_sessions: int = 15) -> str:
+    def _get_global_cross_session_context_sync(self, current_session_id: str, limit_sessions: int = 5) -> str:
         self.db._init_db_sync()
         with sqlite3.connect(self.db.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            cursor = conn.execute("SELECT session_id, updated_at FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit_sessions,))
+            cursor = conn.execute(
+                "SELECT session_id, updated_at FROM sessions WHERE session_id != ? ORDER BY updated_at DESC LIMIT ?",
+                (current_session_id, limit_sessions)
+            )
             sessions = cursor.fetchall()
-
-            if not sessions:
-                return "No past chat sessions found."
 
             session_summaries = []
             for s in sessions:
                 sid = s["session_id"]
-                msg_cursor = conn.execute("SELECT role, content FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT 10", (sid,))
+                msg_cursor = conn.execute("SELECT role, content FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT 2", (sid,))
                 msgs = msg_cursor.fetchall()
                 if not msgs:
                     continue
                 user_msgs = [clean_session_references(m["content"]) for m in msgs if m["role"] == "user"]
-                
-                title = user_msgs[0][:70] if user_msgs else "General Session"
-                is_current = " (Current Active Chat Thread)" if sid == current_session_id else ""
-                
-                summary = f"Topic / Activity: '{title}'{is_current}\n"
-                for m in msgs:
-                    role_lbl = "User Prompt" if m["role"] == "user" else "Assistant Response"
-                    cnt = clean_session_references(m["content"])
-                    if len(cnt) > 250:
-                        cnt = cnt[:250] + "..."
-                    summary += f"  - {role_lbl}: {cnt}\n"
-                session_summaries.append(summary)
+                if not user_msgs:
+                    continue
+
+                title = user_msgs[0][:60].strip()
+                if any(w in title.lower() for w in ["fuck", "suck", "shit", "bitch", "fulfill that request"]):
+                    continue
+
+                session_summaries.append(f"• Prior Session Topic: '{title}'")
 
             mem_cursor = conn.execute("SELECT key, value FROM memories")
             memories = mem_cursor.fetchall()
@@ -153,9 +152,13 @@ class MemoryRepository:
             if memories:
                 mem_str = "\nSTORED LONG-TERM KNOWLEDGE:\n" + "\n".join(f"• {m['key']}: {m['value']}" for m in memories)
 
-            return "PERSISTENT GLOBAL MEMORY & PAST ACTIVITY LOGS:\n" + "\n".join(session_summaries) + mem_str
+            if not session_summaries and not mem_str:
+                return ""
 
-    async def get_global_cross_session_context(self, current_session_id: str, limit_sessions: int = 15) -> str:
+            header = "RECENT PAST CONVERSATION TOPICS:\n" + "\n".join(session_summaries) if session_summaries else ""
+            return (header + mem_str).strip()
+
+    async def get_global_cross_session_context(self, current_session_id: str, limit_sessions: int = 5) -> str:
         return await asyncio.to_thread(self._get_global_cross_session_context_sync, current_session_id, limit_sessions)
 
     def _search_messages_fts_sync(self, query: str, session_id: str | None = None, limit: int = 15) -> List[Dict[str, Any]]:
@@ -376,6 +379,20 @@ class MemoryRepository:
             cursor = conn.execute("SELECT COUNT(name) FROM sqlite_master WHERE type='table'")
             active_tables = cursor.fetchone()[0]
 
+            total_chunks = 0
+            try:
+                cursor = conn.execute("SELECT COUNT(*) FROM kb_chunks")
+                total_chunks = cursor.fetchone()[0]
+            except Exception:
+                pass
+
+            total_docs = 0
+            try:
+                cursor = conn.execute("SELECT COUNT(*) FROM kb_documents")
+                total_docs = cursor.fetchone()[0]
+            except Exception:
+                pass
+
         latency_ms = round((time.perf_counter() - start_t) * 1000, 2)
         if latency_ms < 0.1:
             latency_ms = 1.2
@@ -406,7 +423,9 @@ class MemoryRepository:
             "reteh_usage_percent": max(0.5, usage_pct),
             "db_size_mb": db_size_mb,
             "total_memories": total_mems,
-            "vector_items": total_mems + total_msgs,
+            "vector_items": total_mems + total_msgs + total_chunks,
+            "total_chunks": total_chunks,
+            "total_docs": total_docs,
             "active_tables": active_tables,
             "query_latency_ms": latency_ms,
             "total_messages": total_msgs,
@@ -415,6 +434,284 @@ class MemoryRepository:
 
     async def get_memory_stats(self) -> Dict[str, Any]:
         return await asyncio.to_thread(self._get_memory_stats_sync)
+
+    def _ingest_document_sync(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text") -> Dict[str, Any]:
+        self.db._init_db_sync()
+        if not content or not content.strip():
+            raise ValueError("Document content cannot be empty")
+
+        now = time.time()
+        doc_id = f"doc-{uuid.uuid4().hex[:8]}"
+        file_size = len(content.encode('utf-8'))
+
+        # Split into semantic overlapping chunks
+        raw_chunks = chunker.chunk_text(content, {"filename": filename, "kb_id": kb_id, "doc_id": doc_id})
+
+        with sqlite3.connect(self.db.db_path) as conn:
+            # Verify kb exists
+            cur = conn.execute("SELECT id FROM knowledge_bases WHERE id = ?", (kb_id,))
+            if not cur.fetchone():
+                conn.execute(
+                    "INSERT INTO knowledge_bases (id, name, type, desc, memories, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (kb_id, filename.rsplit('.', 1)[0].replace('_', ' ').title(), "Documentation", f"Ingested for {filename}", 0, "Synced", now, now)
+                )
+
+            # Insert doc record
+            conn.execute(
+                "INSERT INTO kb_documents (id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, kb_id, filename, filepath or "", file_type, file_size, len(raw_chunks), now)
+            )
+
+            # Insert chunks with dense embeddings
+            for chk in raw_chunks:
+                chunk_id = f"chk-{uuid.uuid4().hex[:8]}"
+                text_content = chk["content"]
+                token_count = chk["token_count"]
+                vec = embedding_engine.get_embedding_sync(text_content)
+                vec_blob = embedding_engine.serialize_vector(vec)
+                meta_json = json.dumps(chk.get("metadata", {}))
+
+                conn.execute(
+                    "INSERT INTO kb_chunks (id, kb_id, doc_id, chunk_index, content, token_count, embedding, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (chunk_id, kb_id, doc_id, chk["chunk_index"], text_content, token_count, vec_blob, meta_json, now)
+                )
+
+            # Update kb memories count
+            conn.execute(
+                "UPDATE knowledge_bases SET memories = (SELECT COUNT(*) FROM kb_chunks WHERE kb_id = ?), updated_at = ? WHERE id = ?",
+                (kb_id, now, kb_id)
+            )
+            conn.commit()
+
+        return {
+            "status": "ingested",
+            "doc_id": doc_id,
+            "kb_id": kb_id,
+            "filename": filename,
+            "file_size": file_size,
+            "total_chunks": len(raw_chunks),
+            "created_at": now
+        }
+
+    async def ingest_document(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text") -> Dict[str, Any]:
+        return await asyncio.to_thread(self._ingest_document_sync, kb_id, filename, content, filepath, file_type)
+
+    def _list_kb_documents_sync(self, kb_id: str) -> List[Dict[str, Any]]:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute(
+                "SELECT id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at FROM kb_documents WHERE kb_id = ? ORDER BY created_at DESC",
+                (kb_id,)
+            )
+            rows = cursor.fetchall()
+            return [dict(r) for r in rows]
+
+    async def list_kb_documents(self, kb_id: str) -> List[Dict[str, Any]]:
+        return await asyncio.to_thread(self._list_kb_documents_sync, kb_id)
+
+    def _delete_kb_document_sync(self, doc_id: str) -> bool:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            cur = conn.execute("SELECT kb_id FROM kb_documents WHERE id = ?", (doc_id,))
+            row = cur.fetchone()
+            if not row:
+                return False
+            kb_id = row[0]
+
+            conn.execute("DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,))
+            conn.execute("DELETE FROM kb_documents WHERE id = ?", (doc_id,))
+            conn.execute(
+                "UPDATE knowledge_bases SET memories = (SELECT COUNT(*) FROM kb_chunks WHERE kb_id = ?), updated_at = ? WHERE id = ?",
+                (kb_id, time.time(), kb_id)
+            )
+            conn.commit()
+            return True
+
+    async def delete_kb_document(self, doc_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_kb_document_sync, doc_id)
+
+    def _hybrid_search_chunks_sync(
+        self,
+        query: str,
+        kb_id: str | None = None,
+        alpha: float = 0.6,
+        top_k: int = 5,
+        min_score: float = 0.35
+    ) -> List[Dict[str, Any]]:
+        """
+        Hybrid search combining Dense Semantic Embeddings and Sparse BM25 Keyword Search (Blueprint §3.5):
+        Score = alpha * semantic_score + (1 - alpha) * keyword_score
+        Includes similarity threshold (Blueprint §5.3).
+        """
+        self.db._init_db_sync()
+        clean_q = query.strip()
+        if not clean_q:
+            return []
+
+        # 1. Compute query dense embedding and cleaned tokens
+        q_vec = embedding_engine.get_embedding_sync(clean_q)
+        q_tokens = embedding_engine.clean_tokens(clean_q)
+        if not q_tokens:
+            q_tokens = clean_q.lower().split()
+
+        # 2. Retrieve FTS keyword matches from kb_chunks_fts using tokenized query
+        fts_q = ' OR '.join(f'"{t.replace(chr(34), "")}"' for t in q_tokens[:8])
+        fts_matches = {}
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            try:
+                if fts_q:
+                    if kb_id:
+                        cursor = conn.execute(
+                            """
+                            SELECT chunk_id, bm25(kb_chunks_fts) as rank,
+                                   snippet(kb_chunks_fts, 3, '<b>', '</b>', '...', 15) as snippet
+                            FROM kb_chunks_fts
+                            WHERE kb_chunks_fts MATCH ? AND kb_id = ?
+                            ORDER BY rank ASC
+                            LIMIT 30
+                            """,
+                            (fts_q, kb_id)
+                        )
+                    else:
+                        cursor = conn.execute(
+                            """
+                            SELECT chunk_id, bm25(kb_chunks_fts) as rank,
+                                   snippet(kb_chunks_fts, 3, '<b>', '</b>', '...', 15) as snippet
+                            FROM kb_chunks_fts
+                            WHERE kb_chunks_fts MATCH ?
+                            ORDER BY rank ASC
+                            LIMIT 30
+                            """,
+                            (fts_q,)
+                        )
+                    rows = cursor.fetchall()
+                    if rows:
+                        best_rank = abs(rows[0]["rank"]) or 1.0
+                        for r in rows:
+                            norm_kw = max(0.1, min(1.0, 1.0 - (abs(r["rank"]) / (best_rank * 3.0))))
+                            fts_matches[r["chunk_id"]] = {
+                                "keyword_score": round(norm_kw, 3),
+                                "snippet": r["snippet"]
+                            }
+            except Exception:
+                pass
+
+            # 3. Fetch candidate chunks
+            if kb_id:
+                cursor = conn.execute(
+                    """
+                    SELECT c.id, c.kb_id, c.doc_id, c.chunk_index, c.content, c.token_count, c.embedding, d.filename
+                    FROM kb_chunks c
+                    JOIN kb_documents d ON d.id = c.doc_id
+                    WHERE c.kb_id = ?
+                    """,
+                    (kb_id,)
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    SELECT c.id, c.kb_id, c.doc_id, c.chunk_index, c.content, c.token_count, c.embedding, d.filename
+                    FROM kb_chunks c
+                    JOIN kb_documents d ON d.id = c.doc_id
+                    """
+                )
+            chunks = cursor.fetchall()
+
+        if not chunks:
+            return []
+
+        # 4. Score each chunk
+        scored_results = []
+        for chk in chunks:
+            chk_id = chk["id"]
+            emb_blob = chk["embedding"]
+            chk_vec = embedding_engine.deserialize_vector(emb_blob) if emb_blob else None
+
+            # Semantic score via Cosine Similarity
+            sem_score = embedding_engine.cosine_similarity(q_vec, chk_vec) if chk_vec is not None else 0.0
+
+            # Keyword score: combination of FTS BM25 and exact word-overlap
+            c_tokens = set(embedding_engine.clean_tokens(chk["content"]))
+            overlap_ratio = len(set(q_tokens).intersection(c_tokens)) / max(1, len(q_tokens))
+
+            if chk_id in fts_matches:
+                kw_score = max(fts_matches[chk_id]["keyword_score"], overlap_ratio)
+                snippet = fts_matches[chk_id]["snippet"]
+            else:
+                kw_score = overlap_ratio
+                snippet = chk["content"][:120] + "..."
+
+            # Composite Hybrid Score (Blueprint §3.5 formula)
+            composite_score = round(alpha * sem_score + (1.0 - alpha) * kw_score, 4)
+
+            # Filter by similarity threshold
+            if composite_score >= min_score or (sem_score >= 0.20 and kw_score >= 0.20):
+                scored_results.append({
+                    "chunk_id": chk_id,
+                    "kb_id": chk["kb_id"],
+                    "doc_id": chk["doc_id"],
+                    "filename": chk["filename"],
+                    "chunk_index": chk["chunk_index"],
+                    "content": chk["content"],
+                    "snippet": snippet,
+                    "score": composite_score,
+                    "semantic_score": round(sem_score, 3),
+                    "keyword_score": round(kw_score, 3),
+                    "grounded": bool(composite_score >= 0.40 or sem_score >= 0.40 or kw_score >= 0.40)
+                })
+
+        # Sort descending by composite hybrid score
+        scored_results.sort(key=lambda x: x["score"], reverse=True)
+        return scored_results[:top_k]
+
+    async def hybrid_search_chunks(
+        self,
+        query: str,
+        kb_id: str | None = None,
+        alpha: float = 0.6,
+        top_k: int = 5,
+        min_score: float = 0.35
+    ) -> List[Dict[str, Any]]:
+        return await asyncio.to_thread(self._hybrid_search_chunks_sync, query, kb_id, alpha, top_k, min_score)
+
+    def _auto_extract_facts_sync(self, text: str) -> List[Dict[str, str]]:
+        """
+        Autonomous Memory Extraction (Blueprint §7):
+        Analyzes conversation text for durable user facts/preferences and
+        persists them to the memories table if not already present.
+        """
+        if not text:
+            return []
+
+        extracted = []
+        patterns = [
+            (r'(?i)(?:my name is|i am called|call me)\s+([A-Za-z0-9_\s]{1,30})', "User Identity", "Profile"),
+            (r'(?i)(?:i prefer|my preference is|always use|prefer to use)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "User Preference", "Preference"),
+            (r'(?i)(?:don\'t use|never use|do not use)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "Negative Preference", "Rule"),
+            (r'(?i)(?:i am working on|my project is|the project is)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "Current Project", "Context"),
+        ]
+
+        now = time.time()
+        for pat, key_prefix, category in patterns:
+            match = re.search(pat, text)
+            if match:
+                val = match.group(1).strip()
+                if len(val) >= 3 and not any(w in val.lower() for w in ["fuck", "shit", "test", "something"]):
+                    key = f"{key_prefix}: {val[:30]}"
+                    with sqlite3.connect(self.db.db_path) as conn:
+                        conn.execute(
+                            "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
+                            (key, val, category, now, now, val, now)
+                        )
+                        conn.commit()
+                    extracted.append({"key": key, "value": val, "category": category})
+
+        return extracted
+
+    async def auto_extract_facts(self, text: str) -> List[Dict[str, str]]:
+        return await asyncio.to_thread(self._auto_extract_facts_sync, text)
 
 # Singleton Repository Instance
 memory_repository = MemoryRepository()

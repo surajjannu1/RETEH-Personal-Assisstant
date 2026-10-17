@@ -1,5 +1,7 @@
 import os
 import time
+import json
+import asyncio
 import httpx
 from typing import List, Dict, Any, AsyncGenerator
 from apps.runtime.models.providers.base import BaseModelProvider
@@ -87,8 +89,41 @@ class OllamaProvider(BaseModelProvider):
         max_tokens: int = 2048,
         **kwargs
     ) -> AsyncGenerator[str, None]:
-        res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, **kwargs)
-        words = res.content.split(" ")
-        for i, word in enumerate(words):
-            chunk = word if i == len(words) - 1 else word + " "
-            yield chunk
+        if not await self.is_available():
+            res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, **kwargs)
+            words = res.content.split(" ")
+            for i, word in enumerate(words):
+                chunk = word if i == len(words) - 1 else word + " "
+                yield chunk
+                await asyncio.sleep(0.015)
+            return
+
+        target_model = model or self.default_model
+        payload = {
+            "model": target_model,
+            "messages": messages,
+            "stream": True,
+            "options": {"temperature": temperature}
+        }
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as response:
+                    async for line in response.aiter_lines():
+                        if not line.strip():
+                            continue
+                        try:
+                            data = json.loads(line)
+                            chunk_text = data.get("message", {}).get("content", "")
+                            if chunk_text:
+                                yield chunk_text
+                            if data.get("done"):
+                                break
+                        except Exception:
+                            continue
+        except Exception:
+            res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, **kwargs)
+            words = res.content.split(" ")
+            for i, word in enumerate(words):
+                chunk = word if i == len(words) - 1 else word + " "
+                yield chunk
+                await asyncio.sleep(0.015)

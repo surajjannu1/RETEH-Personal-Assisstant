@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl, fetchGithubStatus } from '../../services/api';
+import { sendChatMessage, streamChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl, fetchGithubStatus, uploadVoiceAudio } from '../../services/api';
 import { 
   Search, 
   Plus, 
@@ -11,6 +11,7 @@ import {
   Monitor, 
   Mic, 
   Send, 
+  Square,
   FileText, 
   CheckCircle2, 
   Download, 
@@ -53,6 +54,8 @@ import {
   GitPullRequest,
   GitFork
 } from 'lucide-react';
+import ActivityIndicator from '../common/ActivityIndicator';
+import ArtifactCanvas from '../common/ArtifactCanvas';
 
 function parseInlineMarkdown(text) {
   if (!text) return text;
@@ -107,7 +110,7 @@ function parseInlineMarkdown(text) {
   });
 }
 
-function CodeBlockItem({ code, lang }) {
+function CodeBlockItem({ code, lang, title, onOpenCanvas }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -188,33 +191,62 @@ function CodeBlockItem({ code, lang }) {
           fontWeight: 600,
           color: 'var(--text-muted)',
           fontFamily: 'var(--font-mono)',
-          textTransform: 'lowercase',
           display: 'flex',
           alignItems: 'center',
           gap: '6px'
         }}>
           <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#8b5cf6' }}></span>
-          {lang || 'code'}
+          {title && !title.startsWith('Snippet.') ? (
+            <span style={{ color: '#e2e8f0', fontWeight: 700 }}>{title}</span>
+          ) : (
+            <span style={{ textTransform: 'lowercase' }}>{lang || 'code'}</span>
+          )}
         </div>
-        <button
-          onClick={handleCopy}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            color: copied ? '#10b981' : 'var(--text-muted)',
-            fontSize: '0.75rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '2px 8px',
-            borderRadius: '4px',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          {copied ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
-          <span>{copied ? 'Copied!' : 'Copy code'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {onOpenCanvas && (
+            <button
+              type="button"
+              onClick={() => onOpenCanvas({ code, language: lang, title: title || `Snippet.${lang || 'txt'}` })}
+              style={{
+                background: 'rgba(168, 85, 247, 0.15)',
+                border: '1px solid rgba(168, 85, 247, 0.35)',
+                color: '#c084fc',
+                fontSize: '0.74rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '3px 8px',
+                borderRadius: '5px',
+                fontWeight: 600,
+                transition: 'all 0.15s ease'
+              }}
+              title="Open in Interactive Canvas / Artifacts"
+            >
+              <Layers size={12} />
+              <span>Canvas</span>
+            </button>
+          )}
+          <button
+            onClick={handleCopy}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: copied ? '#10b981' : 'var(--text-muted)',
+              fontSize: '0.75rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '2px 8px',
+              borderRadius: '4px',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            {copied ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
+            <span>{copied ? 'Copied!' : 'Copy code'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Code Body */}
@@ -236,7 +268,152 @@ function CodeBlockItem({ code, lang }) {
   );
 }
 
-function renderFormattedMessage(text) {
+function extractThinking(rawText) {
+  if (!rawText) return { thinking: null, isStreamingThinking: false, cleanText: '' };
+
+  // 1. Fully closed <think>...</think>
+  const closedMatch = rawText.match(/<think>([\s\S]*?)<\/think>/i);
+  if (closedMatch) {
+    const thinking = closedMatch[1].trim();
+    const cleanText = rawText.replace(/<think>[\s\S]*?<\/think>/i, '').trim();
+    return { thinking, isStreamingThinking: false, cleanText };
+  }
+
+  // 2. Open <think> that is still currently streaming
+  const openMatch = rawText.match(/<think>([\s\S]*)$/i);
+  if (openMatch) {
+    const thinking = openMatch[1].trim();
+    const cleanText = rawText.replace(/<think>[\s\S]*$/i, '').trim();
+    return { thinking, isStreamingThinking: true, cleanText };
+  }
+
+  return { thinking: null, isStreamingThinking: false, cleanText: rawText };
+}
+
+function ThinkingAccordion({ thinking, isStreaming = false, duration = null }) {
+  const [isOpen, setIsOpen] = useState(isStreaming);
+  const [copiedThinking, setCopiedThinking] = useState(false);
+
+  useEffect(() => {
+    if (isStreaming) {
+      setIsOpen(true);
+    }
+  }, [isStreaming]);
+
+  if (!thinking && !isStreaming) return null;
+
+  return (
+    <div style={{
+      margin: '6px 0 12px 0',
+      borderRadius: '10px',
+      border: '1px solid rgba(139, 92, 246, 0.22)',
+      background: 'rgba(15, 15, 23, 0.75)',
+      backdropFilter: 'blur(10px)',
+      overflow: 'hidden',
+      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+      boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)'
+    }}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '8px 12px',
+          background: isOpen ? 'rgba(139, 92, 246, 0.1)' : 'transparent',
+          border: 'none',
+          color: 'var(--text-secondary)',
+          cursor: 'pointer',
+          fontSize: '0.82rem',
+          fontWeight: 600,
+          outline: 'none',
+          transition: 'background 0.2s ease'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {isStreaming ? (
+            <span style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: '#a78bfa',
+              display: 'inline-block',
+              boxShadow: '0 0 10px #a78bfa',
+              animation: 'pulse 1.4s infinite ease-in-out'
+            }} />
+          ) : (
+            <Sparkles size={14} color="#a78bfa" />
+          )}
+          <span style={{ color: isStreaming ? '#c4b5fd' : 'var(--text-secondary)' }}>
+            {isStreaming ? 'Thinking...' : (duration ? `Thought for ${duration}s` : 'Thought Process')}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: '0.74rem' }}>{isOpen ? 'Hide reasoning' : 'Show reasoning'}</span>
+          <ChevronDown
+            size={14}
+            style={{
+              transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 0.25s ease'
+            }}
+          />
+        </div>
+      </button>
+
+      {isOpen && (
+        <div style={{
+          padding: '10px 14px 12px 14px',
+          borderTop: '1px solid rgba(139, 92, 246, 0.16)',
+          fontSize: '0.83rem',
+          lineHeight: '1.65',
+          color: 'rgba(235, 235, 245, 0.8)',
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+          background: 'rgba(5, 5, 10, 0.35)',
+          maxHeight: '340px',
+          overflowY: 'auto'
+        }}>
+          {thinking && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '6px' }}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigator.clipboard.writeText(thinking || '');
+                  setCopiedThinking(true);
+                  setTimeout(() => setCopiedThinking(false), 2000);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.72rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Copy internal reasoning trace only"
+              >
+                {copiedThinking ? <Check size={11} color="#10b981" /> : <Copy size={11} />}
+                <span>{copiedThinking ? 'Copied' : 'Copy thought'}</span>
+              </button>
+            </div>
+          )}
+          {thinking || (isStreaming ? 'Analyzing query, formulating steps...' : 'Reasoning process complete.')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderFormattedMessage(text, onOpenCanvas) {
   if (!text) return null;
 
   const parts = text.split(/(```[\s\S]*?```)/g);
@@ -250,7 +427,38 @@ function renderFormattedMessage(text) {
         lang = part.slice(3, firstLineEnd).trim();
         code = part.slice(firstLineEnd + 1, -3);
       }
-      return <CodeBlockItem key={index} code={code} lang={lang} />;
+      // Smart Filename Detection
+      let detectedTitle = '';
+
+      // 1. Check preceding text chunk for filename pattern (e.g. "script.js", "### script.js", "**script.js**", "File: script.js")
+      if (index > 0 && parts[index - 1]) {
+        const prevLines = parts[index - 1].trim().split('\n');
+        for (let i = prevLines.length - 1; i >= Math.max(0, prevLines.length - 3); i--) {
+          const line = prevLines[i].trim();
+          const fnMatch = line.match(/(?:(?:file|filename|path):\s*)?[#*`]*([a-zA-Z0-9_\-./\\]+\.[a-zA-Z0-9]+)[#*`]*$/i);
+          if (fnMatch && fnMatch[1]) {
+            detectedTitle = fnMatch[1].replace(/^[#*`\s]+|[#*`\s]+$/g, '');
+            break;
+          }
+        }
+      }
+
+      // 2. Check if first line of code is a comment filename (e.g. "// script.js", "/* script.js */", "# main.py")
+      if (!detectedTitle) {
+        const firstCodeLine = code.trim().split('\n')[0].trim();
+        const commentMatch = firstCodeLine.match(/^(?:\/\/|#|\/\*|<!--)\s*([a-zA-Z0-9_\-./\\]+\.[a-zA-Z0-9]+)(?:\s*\*\/|-->)?$/i);
+        if (commentMatch && commentMatch[1]) {
+          detectedTitle = commentMatch[1].trim();
+        }
+      }
+
+      // 3. Fallback title
+      if (!detectedTitle) {
+        const ext = lang === 'javascript' ? 'js' : lang === 'python' ? 'py' : lang === 'typescript' ? 'ts' : lang || 'txt';
+        detectedTitle = `Snippet.${ext}`;
+      }
+
+      return <CodeBlockItem key={index} code={code} lang={lang} title={detectedTitle} onOpenCanvas={onOpenCanvas} />;
     }
 
     const lines = part.split('\n');
@@ -1158,7 +1366,7 @@ function SlashCommandsPopover({
                         textTransform: 'uppercase'
                       }}
                     >
-                      {isBuiltin ? 'builtin' : 'workspace'}
+                      {skill.category || (isBuiltin ? 'builtin' : 'workspace')}
                     </span>
                   </div>
                   <span style={{ fontSize: '0.76rem', color: '#9ca3af', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1213,6 +1421,15 @@ export default function ChatView() {
   const [attachActive, setAttachActive] = useState(false);
   const [screenAnalyzeActive, setScreenAnalyzeActive] = useState(false);
 
+  // Interactive Artifacts / Canvas State
+  const [activeArtifact, setActiveArtifact] = useState(null);
+  const [isArtifactCanvasOpen, setIsArtifactCanvasOpen] = useState(false);
+
+  const handleOpenArtifact = (art) => {
+    setActiveArtifact(art);
+    setIsArtifactCanvasOpen(true);
+  };
+
   // Sidebars collapse states
   const [isHistoryCollapsed, setIsHistoryCollapsed] = useState(() => {
     return localStorage.getItem('reteh_chat_history_collapsed') === 'true';
@@ -1246,25 +1463,78 @@ export default function ChatView() {
       {
         name: 'github',
         description: 'GitHub operations: /github repos, /github status, /github issues, /github prs',
+        category: 'Integrations',
         tags: ['git', 'code', 'repos', 'pulls', 'issues'],
         is_builtin: true
       },
       {
         name: 'gmail',
         description: 'Gmail operations: /gmail (unread emails), /gmail [query]',
+        category: 'Integrations',
         tags: ['gmail', 'email', 'inbox', 'messages', 'mail'],
         is_builtin: true
       },
       {
         name: 'calendar',
         description: 'Google Calendar operations: /calendar (upcoming meetings & agenda)',
+        category: 'Integrations',
         tags: ['calendar', 'events', 'meeting', 'agenda', 'schedule'],
         is_builtin: true
       },
       {
         name: 'drive',
         description: 'Google Drive operations: /drive [filename search]',
+        category: 'Integrations',
         tags: ['drive', 'files', 'docs', 'storage'],
+        is_builtin: true
+      },
+      {
+        name: 'deep-research',
+        description: 'Execute multi-source deep web investigation & synthesis',
+        category: 'Research',
+        tags: ['research', 'web', 'search', 'investigate', 'sources'],
+        is_builtin: true
+      },
+      {
+        name: 'agent',
+        description: 'Launch autonomous multi-turn agent loop for complex tasks',
+        category: 'Autonomous',
+        tags: ['agent', 'loop', 'autonomous', 'tool', 'multi-step'],
+        is_builtin: true
+      },
+      {
+        name: 'code',
+        description: 'Write, inspect, and patch source code in workspace',
+        category: 'Coding',
+        tags: ['code', 'python', 'javascript', 'bug', 'patch', 'file'],
+        is_builtin: true
+      },
+      {
+        name: 'summarize',
+        description: 'Generate an executive recap of activities & topics discussed',
+        category: 'Productivity',
+        tags: ['summarize', 'summary', 'recap', 'today', 'briefing'],
+        is_builtin: true
+      },
+      {
+        name: 'web',
+        description: 'Search real-time web for latest information & news',
+        category: 'Research',
+        tags: ['web', 'google', 'search', 'news', 'live'],
+        is_builtin: true
+      },
+      {
+        name: 'clear',
+        description: 'Clear active session messages and reset conversation',
+        category: 'System',
+        tags: ['clear', 'reset', 'clean', 'new'],
+        is_builtin: true
+      },
+      {
+        name: 'status',
+        description: 'Check health, models, and connection status of all services',
+        category: 'System',
+        tags: ['status', 'health', 'system', 'ping'],
         is_builtin: true
       }
     ];
@@ -1284,8 +1554,11 @@ export default function ChatView() {
 
   // Voice Synthesis & Recognition State
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const currentAudioRef = useRef(null);
   const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
 
   const handleToggleSpeak = async (msgId, text) => {
     if (speakingMsgId === msgId) {
@@ -1304,7 +1577,9 @@ export default function ChatView() {
 
     setSpeakingMsgId(msgId);
     try {
-      const audioUrl = await generateSpeechUrl(text);
+      const { cleanText } = extractThinking(text);
+      const textToSpeak = cleanText || text;
+      const audioUrl = await generateSpeechUrl(textToSpeak);
       if (audioUrl) {
         const audio = new Audio(audioUrl);
         currentAudioRef.current = audio;
@@ -1325,52 +1600,100 @@ export default function ChatView() {
     }
   };
 
-  const handleToggleVoiceInput = () => {
-    if (voiceActive) {
+  const startBackendRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunksRef.current = [];
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      mediaRecorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
+        setIsRecordingAudio(false);
+        setVoiceActive(false);
+
+        if (audioBlob.size > 500) {
+          try {
+            const result = await uploadVoiceAudio(audioBlob);
+            if (result && result.text) {
+              setInputMsg(prev => prev ? `${prev} ${result.text}` : result.text);
+            }
+          } catch (err) {
+            console.error("Backend transcription failed:", err);
+          }
+        }
+        focusChatInput();
+      };
+
+      mediaRecorder.start();
+      setIsRecordingAudio(true);
+      setVoiceActive(true);
+    } catch (err) {
+      console.error("Microphone access error:", err);
+      setIsRecordingAudio(false);
+      setVoiceActive(false);
+    }
+  };
+
+  const handleToggleVoiceInput = async () => {
+    if (voiceActive || isRecordingAudio) {
       if (recognitionRef.current) {
         try { recognitionRef.current.stop(); } catch(e) {}
       }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try { mediaRecorderRef.current.stop(); } catch(e) {}
+      }
       setVoiceActive(false);
+      setIsRecordingAudio(false);
       return;
     }
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRec) {
-      const rec = new SpeechRec();
-      recognitionRef.current = rec;
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.lang = 'en-US';
-
-      rec.onstart = () => {
-        setVoiceActive(true);
-      };
-
-      rec.onresult = (evt) => {
-        const transcript = Array.from(evt.results)
-          .map(result => result[0].transcript)
-          .join('');
-        setInputMsg(transcript);
-      };
-
-      rec.onerror = (evt) => {
-        console.warn("Speech recognition error:", evt);
-        setVoiceActive(false);
-      };
-
-      rec.onend = () => {
-        setVoiceActive(false);
-        focusChatInput();
-      };
-
       try {
+        const rec = new SpeechRec();
+        recognitionRef.current = rec;
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.lang = 'en-US';
+
+        rec.onstart = () => {
+          setVoiceActive(true);
+        };
+
+        rec.onresult = (evt) => {
+          const transcript = Array.from(evt.results)
+            .map(result => result[0].transcript)
+            .join('');
+          setInputMsg(transcript);
+        };
+
+        rec.onerror = (evt) => {
+          console.warn("Speech recognition error, falling back to MediaRecorder Whisper:", evt);
+          setVoiceActive(false);
+          startBackendRecording();
+        };
+
+        rec.onend = () => {
+          setVoiceActive(false);
+          focusChatInput();
+        };
+
         rec.start();
+        return;
       } catch (e) {
-        setVoiceActive(false);
+        console.warn("Speech start failed, trying MediaRecorder:", e);
       }
-    } else {
-      alert("Native speech recognition is supported in Chrome, Edge, and Safari.");
     }
+
+    await startBackendRecording();
   };
 
   const handleInputChange = (val) => {
@@ -1522,6 +1845,7 @@ export default function ChatView() {
     }
 
     if (!targetMsg) return;
+    if (newText === targetMsg.text) return;
 
     const versions = Array.isArray(targetMsg.versions) ? [...targetMsg.versions] : [targetMsg.text];
     const aiResponses = Array.isArray(targetMsg.aiResponses) ? [...targetMsg.aiResponses] : (currentAiText ? [currentAiText] : []);
@@ -1529,27 +1853,157 @@ export default function ChatView() {
     versions.push(newText);
     const newVersionIndex = versions.length - 1;
 
-    setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
-      if (m.id === msgId) {
-        return {
-          ...m,
-          text: newText,
-          versions: versions,
-          activeVersionIndex: newVersionIndex,
-          pairedAiMsgId: pairedAiMsgId,
-          aiResponses: aiResponses
+    if (!pairedAiMsgId) {
+      pairedAiMsgId = Date.now() + 1;
+    }
+
+    // Set streaming state for paired AI message in UI
+    setMessages(prev => {
+      const list = Array.isArray(prev) ? prev : [];
+      let updated = list.map(m => {
+        if (m.id === msgId) {
+          return {
+            ...m,
+            text: newText,
+            versions: versions,
+            activeVersionIndex: newVersionIndex,
+            pairedAiMsgId: pairedAiMsgId,
+            aiResponses: aiResponses
+          };
+        }
+        if (m.id === pairedAiMsgId) {
+          return {
+            ...m,
+            text: '',
+            steps: [],
+            isStreaming: true
+          };
+        }
+        return m;
+      });
+
+      if (!list.some(m => m.id === pairedAiMsgId)) {
+        const insertIdx = list.findIndex(m => m.id === msgId);
+        const newAiMsg = {
+          id: pairedAiMsgId,
+          sender: 'ai',
+          text: '',
+          steps: [],
+          isStreaming: true,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
+        if (insertIdx !== -1) {
+          updated.splice(insertIdx + 1, 0, newAiMsg);
+        } else {
+          updated.push(newAiMsg);
+        }
       }
-      return m;
-    }));
+      return updated;
+    });
 
     setIsThinking(true);
     const targetConvId = (activeConvId === 'new' || !activeConvId) ? `session_${Date.now()}` : activeConvId;
+    let streamedAccumulator = '';
+    abortControllerRef.current = new AbortController();
 
     try {
-      const apiRes = await sendChatMessage(newText, targetConvId);
-      const newAiText = apiRes && apiRes.response ? apiRes.response : (apiRes && apiRes.message ? apiRes.message : "Response received from RETEH backend.");
-      const updatedAiResponses = [...aiResponses, newAiText];
+      const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
+      const startTime = Date.now();
+      let thinkingDuration = null;
+
+      await streamChatMessage({
+        message: newText,
+        sessionId: targetConvId,
+        provider: null,
+        model: modelPayload,
+        signal: abortControllerRef.current.signal,
+        onStep: (stepEvent) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === pairedAiMsgId) {
+              const currentSteps = Array.isArray(m.steps) ? [...m.steps] : [];
+              const existingIdx = currentSteps.findIndex(s => s.id === stepEvent.id);
+
+              if (stepEvent.type === 'step_start') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_end') {
+                if (existingIdx >= 0) {
+                  const sTime = currentSteps[existingIdx].timestamp;
+                  const dur = sTime ? ((Date.now() - (typeof sTime === 'number' && sTime < 10000000000 ? sTime * 1000 : sTime)) / 1000).toFixed(1) : null;
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'done',
+                    duration: dur > 0 ? dur : null
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'done',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_error') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'failed'
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'failed',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'final') {
+                const finalized = currentSteps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s);
+                return {
+                  ...m,
+                  steps: finalized
+                };
+              }
+              return { ...m, steps: currentSteps };
+            }
+            return m;
+          }));
+        },
+        onChunk: (chunk) => {
+          streamedAccumulator += chunk;
+          if (streamedAccumulator.includes('</think>') && !thinkingDuration) {
+            thinkingDuration = ((Date.now() - startTime) / 1000).toFixed(1);
+          }
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === pairedAiMsgId) {
+              return {
+                ...m,
+                text: streamedAccumulator,
+                isStreaming: true,
+                thinkingDuration: thinkingDuration || m.thinkingDuration
+              };
+            }
+            return m;
+          }));
+        }
+      });
+
+      const updatedAiResponses = [...aiResponses, streamedAccumulator];
 
       setMessages(prev => {
         const list = Array.isArray(prev) ? prev : [];
@@ -1563,29 +2017,44 @@ export default function ChatView() {
           if (m.id === pairedAiMsgId) {
             return {
               ...m,
-              text: newAiText
+              text: streamedAccumulator,
+              isStreaming: false
             };
           }
           return m;
         });
       });
 
-      if (!pairedAiMsgId) {
-        const newAiMsg = {
-          id: Date.now() + 1,
-          sender: 'ai',
-          text: newAiText,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      // Save branch metadata to localStorage
+      try {
+        const storedKey = `reteh_branches_${targetConvId}`;
+        const existingData = JSON.parse(localStorage.getItem(storedKey) || '{}');
+        existingData[msgId] = {
+          versions,
+          activeVersionIndex: newVersionIndex,
+          aiResponses: updatedAiResponses,
+          pairedAiMsgId
         };
-        setMessages(prev => [...(Array.isArray(prev) ? prev : []), newAiMsg]);
-      }
+        localStorage.setItem(storedKey, JSON.stringify(existingData));
+      } catch (e) {}
 
-      const res = await fetchConversations();
-      if (res && Array.isArray(res.conversations)) {
-        setConversations(res.conversations);
-      }
+      fetchConversations().then(res => {
+        if (res && Array.isArray(res.conversations)) {
+          setConversations(res.conversations);
+        }
+      }).catch(() => {});
     } catch (err) {
-      console.error("Error sending edited message:", err);
+      console.error("Error streaming edited message:", err);
+      setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+        if (m.id === pairedAiMsgId) {
+          return {
+            ...m,
+            text: streamedAccumulator || "Error generating response for edited message.",
+            isStreaming: false
+          };
+        }
+        return m;
+      }));
     } finally {
       setIsThinking(false);
     }
@@ -1598,17 +2067,27 @@ export default function ChatView() {
       if (!userMsg || !userMsg.versions || !userMsg.versions[newIndex]) return list;
 
       const targetText = userMsg.versions[newIndex];
-      const targetAiText = userMsg.aiResponses && userMsg.aiResponses[newIndex] ? userMsg.aiResponses[newIndex] : null;
+      const targetAiText = userMsg.aiResponses && userMsg.aiResponses[newIndex] ? userMsg.aiResponses[newIndex] : '';
 
-      return list.map(m => {
+      // Find paired AI message ID
+      let pairedAiId = userMsg.pairedAiMsgId;
+      if (!pairedAiId) {
+        const uIdx = list.findIndex(m => m.id === userMsgId);
+        if (uIdx !== -1 && list[uIdx + 1] && (list[uIdx + 1].sender === 'ai' || list[uIdx + 1].role === 'ai' || list[uIdx + 1].role === 'assistant')) {
+          pairedAiId = list[uIdx + 1].id;
+        }
+      }
+
+      const updated = list.map(m => {
         if (m.id === userMsgId) {
           return {
             ...m,
             text: targetText,
-            activeVersionIndex: newIndex
+            activeVersionIndex: newIndex,
+            pairedAiMsgId: pairedAiId
           };
         }
-        if (m.id === userMsg.pairedAiMsgId && targetAiText) {
+        if (m.id === pairedAiId) {
           return {
             ...m,
             text: targetAiText
@@ -1616,11 +2095,26 @@ export default function ChatView() {
         }
         return m;
       });
+
+      // Persist active version switch in localStorage
+      try {
+        const targetConvId = activeConvId;
+        const storedKey = `reteh_branches_${targetConvId}`;
+        const existingData = JSON.parse(localStorage.getItem(storedKey) || '{}');
+        if (existingData[userMsgId]) {
+          existingData[userMsgId].activeVersionIndex = newIndex;
+          localStorage.setItem(storedKey, JSON.stringify(existingData));
+        }
+      } catch (e) {}
+
+      return updated;
     });
   };
 
   const handleCopyAiMsg = (msgId, text) => {
-    navigator.clipboard.writeText(text);
+    const { cleanText } = extractThinking(text);
+    const contentToCopy = cleanText || text;
+    navigator.clipboard.writeText(contentToCopy);
     setCopiedAiMsgId(msgId);
     setTimeout(() => setCopiedAiMsgId(null), 2000);
   };
@@ -1632,18 +2126,176 @@ export default function ChatView() {
     }, 50);
   };
 
-  const handleRegenerate = (msgIndex) => {
+  const handleRegenerate = async (msgIndex) => {
     const currentMsgs = Array.isArray(messages) ? messages : [];
-    let lastUserText = '';
+    let userMsg = null;
+    let aiMsg = currentMsgs[msgIndex];
+
     for (let i = msgIndex - 1; i >= 0; i--) {
       if (currentMsgs[i].sender === 'user' || currentMsgs[i].role === 'user') {
-        lastUserText = currentMsgs[i].text;
+        userMsg = currentMsgs[i];
         break;
       }
     }
-    if (lastUserText) {
-      setInputMsg(lastUserText);
-      setTimeout(() => handleSend(), 50);
+
+    if (!userMsg || !userMsg.text) return;
+
+    // Stream new response in place for aiMsg
+    setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+      if (m.id === aiMsg.id) {
+        return { ...m, text: '', steps: [], isStreaming: true };
+      }
+      return m;
+    }));
+
+    setIsThinking(true);
+    const targetConvId = (activeConvId === 'new' || !activeConvId) ? `session_${Date.now()}` : activeConvId;
+    let streamedAccumulator = '';
+    const startTime = Date.now();
+    let thinkingDuration = null;
+    abortControllerRef.current = new AbortController();
+
+    try {
+      const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
+      await streamChatMessage({
+        message: userMsg.text,
+        sessionId: targetConvId,
+        provider: null,
+        model: modelPayload,
+        signal: abortControllerRef.current.signal,
+        onStep: (stepEvent) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsg.id) {
+              const currentSteps = Array.isArray(m.steps) ? [...m.steps] : [];
+              const existingIdx = currentSteps.findIndex(s => s.id === stepEvent.id);
+
+              if (stepEvent.type === 'step_start') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_end') {
+                if (existingIdx >= 0) {
+                  const sTime = currentSteps[existingIdx].timestamp;
+                  const dur = sTime ? ((Date.now() - (typeof sTime === 'number' && sTime < 10000000000 ? sTime * 1000 : sTime)) / 1000).toFixed(1) : null;
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'done',
+                    duration: dur > 0 ? dur : null
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'done',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_error') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'failed'
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'failed',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'final') {
+                const finalized = currentSteps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s);
+                return { ...m, steps: finalized };
+              }
+              return { ...m, steps: currentSteps };
+            }
+            return m;
+          }));
+        },
+        onChunk: (chunk) => {
+          streamedAccumulator += chunk;
+          if (streamedAccumulator.includes('</think>') && !thinkingDuration) {
+            thinkingDuration = ((Date.now() - startTime) / 1000).toFixed(1);
+          }
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsg.id) {
+              return {
+                ...m,
+                text: streamedAccumulator,
+                isStreaming: true,
+                thinkingDuration: thinkingDuration || m.thinkingDuration
+              };
+            }
+            return m;
+          }));
+        }
+      });
+
+      // Update in active branch & state
+      setMessages(prev => {
+        const list = Array.isArray(prev) ? prev : [];
+        return list.map(m => {
+          if (m.id === userMsg.id) {
+            const activeIdx = m.activeVersionIndex || 0;
+            const aiResps = Array.isArray(m.aiResponses) ? [...m.aiResponses] : [];
+            aiResps[activeIdx] = streamedAccumulator;
+            return {
+              ...m,
+              aiResponses: aiResps
+            };
+          }
+          if (m.id === aiMsg.id) {
+            return {
+              ...m,
+              text: streamedAccumulator,
+              isStreaming: false
+            };
+          }
+          return m;
+        });
+      });
+
+      // Update in localStorage
+      try {
+        const storedKey = `reteh_branches_${targetConvId}`;
+        const existingData = JSON.parse(localStorage.getItem(storedKey) || '{}');
+        if (existingData[userMsg.id]) {
+          const activeIdx = existingData[userMsg.id].activeVersionIndex || 0;
+          if (!existingData[userMsg.id].aiResponses) existingData[userMsg.id].aiResponses = [];
+          existingData[userMsg.id].aiResponses[activeIdx] = streamedAccumulator;
+          localStorage.setItem(storedKey, JSON.stringify(existingData));
+        }
+      } catch (e) {}
+
+    } catch (err) {
+      console.error("Error regenerating response:", err);
+      setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+        if (m.id === aiMsg.id) {
+          return {
+            ...m,
+            text: streamedAccumulator || "Error regenerating response.",
+            isStreaming: false
+          };
+        }
+        return m;
+      }));
+    } finally {
+      setIsThinking(false);
     }
   };
 
@@ -1653,16 +2305,20 @@ export default function ChatView() {
   };
 
   const handleShareResponse = (text) => {
+    const { cleanText } = extractThinking(text);
+    const content = cleanText || text;
     if (navigator.share) {
-      navigator.share({ title: 'RETEH Response', text: text }).catch(() => {});
+      navigator.share({ title: 'RETEH Response', text: content }).catch(() => {});
     } else {
-      navigator.clipboard.writeText(text);
+      navigator.clipboard.writeText(content);
       alert('Markdown response copied to clipboard for sharing!');
     }
   };
 
   const handleExportMd = (text) => {
-    const blob = new Blob([text], { type: 'text/markdown' });
+    const { cleanText } = extractThinking(text);
+    const content = cleanText || text;
+    const blob = new Blob([content], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1673,7 +2329,9 @@ export default function ChatView() {
   };
 
   const handleExplainSimpler = (text) => {
-    setInputMsg(`Can you explain the following in simpler, non-technical terms?\n\n"${text.slice(0, 300)}..."`);
+    const { cleanText } = extractThinking(text);
+    const content = cleanText || text;
+    setInputMsg(`Can you explain the following in simpler, non-technical terms?\n\n"${content.slice(0, 300)}..."`);
     setActiveMsgMenuId(null);
     setTimeout(() => handleSend(), 50);
   };
@@ -1690,7 +2348,23 @@ export default function ChatView() {
 
   const isSendingRef = useRef(false);
   const messagesEndRef = useRef(null);
+  const abortControllerRef = useRef(null);
   const [historySearchQuery, setHistorySearchQuery] = useState('');
+
+  const handleStopGeneration = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsThinking(false);
+    isSendingRef.current = false;
+    setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+      if (m.isStreaming) {
+        return { ...m, isStreaming: false };
+      }
+      return m;
+    }));
+  };
 
   // Auto-scroll to bottom whenever new messages arrive or thinking status changes
   useEffect(() => {
@@ -1734,6 +2408,38 @@ export default function ChatView() {
       try {
         const res = await fetchSessionMessages(activeConvId);
         if (res && Array.isArray(res.messages) && res.messages.length > 0) {
+          try {
+            const storedKey = `reteh_branches_${activeConvId}`;
+            const branchData = JSON.parse(localStorage.getItem(storedKey) || '{}');
+            const messagesWithBranches = [...res.messages];
+            for (let idx = 0; idx < messagesWithBranches.length; idx++) {
+              const m = messagesWithBranches[idx];
+              if (m.role === 'user' || m.sender === 'user') {
+                const branch = branchData[m.id] || Object.values(branchData).find(b => b.versions && b.versions.includes(m.text || m.content));
+                if (branch) {
+                  const activeIdx = branch.activeVersionIndex || 0;
+                  const pairedAi = messagesWithBranches[idx + 1];
+                  messagesWithBranches[idx] = {
+                    ...m,
+                    text: branch.versions[activeIdx] || m.text,
+                    versions: branch.versions,
+                    activeVersionIndex: activeIdx,
+                    aiResponses: branch.aiResponses,
+                    pairedAiMsgId: pairedAi ? pairedAi.id : branch.pairedAiMsgId
+                  };
+                  if (pairedAi && branch.aiResponses && branch.aiResponses[activeIdx]) {
+                    messagesWithBranches[idx + 1] = {
+                      ...pairedAi,
+                      text: branch.aiResponses[activeIdx]
+                    };
+                  }
+                }
+              }
+            }
+            setMessages(messagesWithBranches);
+            return;
+          } catch (e) {}
+
           setMessages(res.messages);
         }
       } catch (err) {
@@ -1995,18 +2701,174 @@ export default function ChatView() {
 
       const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
       const imageDataPayload = isImg ? currentAttachment.dataUrl : null;
-      const apiRes = await sendChatMessage(fullPrompt, targetConvId, null, modelPayload, imageDataPayload);
 
-      const aiMessage = {
-        id: Date.now() + 1,
-        sender: 'ai',
-        text: apiRes && apiRes.response ? apiRes.response : (apiRes && apiRes.message ? apiRes.message : "Response received from RETEH backend."),
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        sources: apiRes && apiRes.sources && Array.isArray(apiRes.sources) && apiRes.sources.length > 0 ? apiRes.sources : null,
-        sourcesData: apiRes && apiRes.sources_data ? apiRes.sources_data : null
-      };
+      const aiMsgId = Date.now() + 1;
+      const startTime = Date.now();
+      let streamedAccumulator = '';
+      let thinkingDuration = null;
 
-      setMessages(prev => [...(Array.isArray(prev) ? prev : []), aiMessage]);
+      // Add streaming placeholder message
+      setMessages(prev => [
+        ...(Array.isArray(prev) ? prev : []),
+        {
+          id: aiMsgId,
+          sender: 'ai',
+          text: '',
+          steps: [],
+          isStreaming: true,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+
+      abortControllerRef.current = new AbortController();
+
+      await streamChatMessage({
+        message: fullPrompt,
+        sessionId: targetConvId,
+        provider: null,
+        model: modelPayload,
+        imageData: imageDataPayload,
+        signal: abortControllerRef.current.signal,
+        onStep: (stepEvent) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsgId) {
+              const currentSteps = Array.isArray(m.steps) ? [...m.steps] : [];
+              const existingIdx = currentSteps.findIndex(s => s.id === stepEvent.id);
+
+              if (stepEvent.type === 'step_start') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'running',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_end') {
+                if (existingIdx >= 0) {
+                  const sTime = currentSteps[existingIdx].timestamp;
+                  const dur = sTime ? ((Date.now() - (typeof sTime === 'number' && sTime < 10000000000 ? sTime * 1000 : sTime)) / 1000).toFixed(1) : null;
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'done',
+                    duration: dur > 0 ? dur : null
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'done',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'step_error') {
+                if (existingIdx >= 0) {
+                  currentSteps[existingIdx] = {
+                    ...currentSteps[existingIdx],
+                    label: stepEvent.label || currentSteps[existingIdx].label,
+                    status: 'failed'
+                  };
+                } else {
+                  currentSteps.push({
+                    id: stepEvent.id,
+                    label: stepEvent.label,
+                    status: 'failed',
+                    timestamp: stepEvent.timestamp || Date.now()
+                  });
+                }
+              } else if (stepEvent.type === 'final') {
+                const finalized = currentSteps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s);
+                return {
+                  ...m,
+                  steps: finalized
+                };
+              }
+
+              return {
+                ...m,
+                steps: currentSteps
+              };
+            }
+            return m;
+          }));
+        },
+        onChunk: (chunk) => {
+          streamedAccumulator += chunk;
+          if (streamedAccumulator.includes('</think>') && !thinkingDuration) {
+            thinkingDuration = ((Date.now() - startTime) / 1000).toFixed(1);
+          }
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsgId) {
+              return {
+                ...m,
+                text: streamedAccumulator,
+                thinkingDuration: thinkingDuration || m.thinkingDuration
+              };
+            }
+            return m;
+          }));
+        },
+        onDone: () => {
+          if (!thinkingDuration && streamedAccumulator.includes('<think>')) {
+            thinkingDuration = ((Date.now() - startTime) / 1000).toFixed(1);
+          }
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsgId) {
+              const finalizedSteps = Array.isArray(m.steps) 
+                ? m.steps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s)
+                : [];
+              return {
+                ...m,
+                isStreaming: false,
+                steps: finalizedSteps,
+                thinkingDuration: thinkingDuration || m.thinkingDuration
+              };
+            }
+            return m;
+          }));
+        },
+        onError: async (errorMsg) => {
+          console.warn("[Streaming fallback] Switching to sync chat:", errorMsg);
+          if (!streamedAccumulator) {
+            const apiRes = await sendChatMessage(fullPrompt, targetConvId, null, modelPayload, imageDataPayload);
+            const fallbackText = apiRes && apiRes.response ? apiRes.response : "Response received from RETEH backend.";
+            setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+              if (m.id === aiMsgId) {
+                const finalizedSteps = Array.isArray(m.steps) 
+                  ? m.steps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s)
+                  : [];
+                return {
+                  ...m,
+                  text: fallbackText,
+                  steps: finalizedSteps,
+                  isStreaming: false,
+                  sources: apiRes && apiRes.sources && Array.isArray(apiRes.sources) && apiRes.sources.length > 0 ? apiRes.sources : null,
+                  sourcesData: apiRes && apiRes.sources_data ? apiRes.sources_data : null
+                };
+              }
+              return m;
+            }));
+          } else {
+            setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+              if (m.id === aiMsgId) {
+                const finalizedSteps = Array.isArray(m.steps) 
+                  ? m.steps.map(s => s.status === 'running' ? { ...s, status: 'done' } : s)
+                  : [];
+                return { ...m, isStreaming: false, steps: finalizedSteps };
+              }
+              return m;
+            }));
+          }
+        }
+      });
 
       // Refresh conversation list from backend
       const res = await fetchConversations();
@@ -2595,23 +3457,50 @@ export default function ChatView() {
                   >
                     <Mic size={18} />
                   </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '50%',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                    title="Send Message"
-                  >
-                    <Send size={16} />
-                  </button>
+                  {isThinking ? (
+                    <button
+                      type="button"
+                      onClick={handleStopGeneration}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        padding: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        border: '1px solid rgba(239, 68, 68, 0.45)',
+                        color: '#f87171',
+                        cursor: 'pointer',
+                        boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
+                        transition: 'all 0.2s ease'
+                      }}
+                      title="Stop Generating"
+                    >
+                      <Square size={13} fill="#f87171" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={!inputMsg.trim() && !attachedFile}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        padding: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                      title="Send Message"
+                    >
+                      <Send size={16} />
+                    </button>
+                  )}
                 </div>
               </form>
 
@@ -2633,7 +3522,7 @@ export default function ChatView() {
             </div>
           ) : (
             <div style={{ width: '100%', maxWidth: '840px', padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '28px', flex: 1 }}>
-              {messages.map(msg => {
+              {messages.map((msg, idx) => {
                 const isUser = msg.sender === 'user' || msg.role === 'user';
                 const isSearchMatch = inChatSearchQuery.trim() && (msg.text || '').toLowerCase().includes(inChatSearchQuery.toLowerCase());
                 return (
@@ -2653,7 +3542,28 @@ export default function ChatView() {
                   >
                     {isUser ? (
                       editingMsgId === msg.id ? (
-                        <div style={{ width: '100%', maxWidth: '80%', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{
+                          width: '100%',
+                          maxWidth: '85%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                          background: 'rgba(20, 20, 28, 0.95)',
+                          backdropFilter: 'blur(16px)',
+                          border: '1px solid rgba(168, 85, 247, 0.45)',
+                          borderRadius: '16px',
+                          padding: '14px 16px',
+                          boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(168, 85, 247, 0.15)'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <Edit2 size={13} />
+                              Edit prompt
+                            </span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              Press ↵ to save • Esc to cancel
+                            </span>
+                          </div>
                           <textarea
                             value={editingText}
                             onChange={(e) => setEditingText(e.target.value)}
@@ -2665,35 +3575,41 @@ export default function ChatView() {
                                 setEditingMsgId(null);
                               }
                             }}
+                            rows={3}
                             style={{
                               width: '100%',
-                              minHeight: '70px',
+                              minHeight: '75px',
                               padding: '10px 14px',
-                              borderRadius: '16px',
-                              background: 'rgba(18, 18, 22, 0.95)',
-                              border: '1px solid var(--accent-indigo)',
+                              borderRadius: '12px',
+                              background: 'rgba(10, 10, 14, 0.9)',
+                              border: '1px solid rgba(255, 255, 255, 0.12)',
                               color: 'var(--text-primary)',
                               fontFamily: 'inherit',
-                              fontSize: '0.95rem',
+                              fontSize: '0.94rem',
+                              lineHeight: 1.5,
                               outline: 'none',
-                              resize: 'vertical'
+                              resize: 'vertical',
+                              boxSizing: 'border-box'
                             }}
                             autoFocus
                           />
-                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' }}>
                             <button
                               type="button"
                               onClick={() => setEditingMsgId(null)}
                               style={{
-                                padding: '5px 12px',
+                                padding: '6px 14px',
                                 borderRadius: '8px',
-                                fontSize: '0.78rem',
-                                background: 'rgba(255, 255, 255, 0.08)',
+                                fontSize: '0.8rem',
+                                background: 'rgba(255, 255, 255, 0.06)',
                                 color: 'var(--text-muted)',
                                 border: '1px solid var(--border-color)',
                                 cursor: 'pointer',
-                                fontWeight: 500
+                                fontWeight: 500,
+                                transition: 'all 0.15s ease'
                               }}
+                              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'}
+                              onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)'}
                             >
                               Cancel
                             </button>
@@ -2702,10 +3618,13 @@ export default function ChatView() {
                               onClick={() => handleSaveEditedUserMsg(msg.id)}
                               className="btn btn-primary"
                               style={{
-                                padding: '5px 14px',
+                                padding: '6px 16px',
                                 borderRadius: '8px',
-                                fontSize: '0.78rem',
-                                fontWeight: 600
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px'
                               }}
                             >
                               Save & Submit
@@ -2794,10 +3713,10 @@ export default function ChatView() {
                                 wordBreak: 'break-word',
                                 boxShadow: '0 2px 10px rgba(0, 0, 0, 0.2)'
                               }}>
-                                {renderFormattedMessage(msg.text)}
+                                {renderFormattedMessage(msg.text, handleOpenArtifact)}
                               </div>
 
-                              <div className="user-msg-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px', opacity: (msg.versions && msg.versions.length > 1) ? 1 : 0, transition: 'opacity 0.15s ease' }}>
+                              <div className="user-msg-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2816,7 +3735,7 @@ export default function ChatView() {
                                     alignItems: 'center',
                                     justifyContent: 'center'
                                   }}
-                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.18)'}
                                   onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
                                 >
                                   <Edit2 size={13} />
@@ -2837,58 +3756,70 @@ export default function ChatView() {
                                     alignItems: 'center',
                                     justifyContent: 'center'
                                   }}
-                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.18)'}
                                   onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
                                 >
                                   {copiedUserMsgId === msg.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
                                 </button>
-
-                                {msg.versions && msg.versions.length > 1 && (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '4px', background: 'rgba(255, 255, 255, 0.06)', borderRadius: '6px', padding: '2px 4px', border: '1px solid var(--border-color)' }}>
-                                    <button
-                                      type="button"
-                                      disabled={(msg.activeVersionIndex || 0) <= 0}
-                                      onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) - 1)}
-                                      style={{
-                                        background: 'transparent',
-                                        border: 'none',
-                                        color: (msg.activeVersionIndex || 0) > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                        cursor: (msg.activeVersionIndex || 0) > 0 ? 'pointer' : 'default',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        padding: '2px',
-                                        opacity: (msg.activeVersionIndex || 0) > 0 ? 1 : 0.3
-                                      }}
-                                      title="Previous generation"
-                                    >
-                                      <ChevronLeft size={14} />
-                                    </button>
-
-                                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, padding: '0 4px', userSelect: 'none' }}>
-                                      {(msg.activeVersionIndex !== undefined ? msg.activeVersionIndex : msg.versions.length - 1) + 1} / {msg.versions.length}
-                                    </span>
-
-                                    <button
-                                      type="button"
-                                      disabled={(msg.activeVersionIndex || 0) >= msg.versions.length - 1}
-                                      onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) + 1)}
-                                      style={{
-                                        background: 'transparent',
-                                        border: 'none',
-                                        color: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                        cursor: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'pointer' : 'default',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        padding: '2px',
-                                        opacity: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 1 : 0.3
-                                      }}
-                                      title="Next generation"
-                                    >
-                                      <ChevronRight size={14} />
-                                    </button>
-                                  </div>
-                                )}
                               </div>
+                            </div>
+                          )}
+
+                          {/* Decoupled Version Pager: visible whenever msg.versions && msg.versions.length > 1 */}
+                          {msg.versions && msg.versions.length > 1 && (
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              background: 'rgba(255, 255, 255, 0.06)',
+                              borderRadius: '12px',
+                              padding: '2px 8px',
+                              border: '1px solid var(--border-color)',
+                              alignSelf: 'flex-end',
+                              marginTop: '2px',
+                              userSelect: 'none'
+                            }}>
+                              <button
+                                type="button"
+                                disabled={(msg.activeVersionIndex || 0) <= 0}
+                                onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) - 1)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: (msg.activeVersionIndex || 0) > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  cursor: (msg.activeVersionIndex || 0) > 0 ? 'pointer' : 'default',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: '2px',
+                                  opacity: (msg.activeVersionIndex || 0) > 0 ? 1 : 0.3
+                                }}
+                                title="Previous generation"
+                              >
+                                <ChevronLeft size={13} />
+                              </button>
+
+                              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, padding: '0 4px', userSelect: 'none' }}>
+                                {(msg.activeVersionIndex !== undefined ? msg.activeVersionIndex : msg.versions.length - 1) + 1} / {msg.versions.length}
+                              </span>
+
+                              <button
+                                type="button"
+                                disabled={(msg.activeVersionIndex || 0) >= msg.versions.length - 1}
+                                onClick={() => handleSwitchUserMsgVersion(msg.id, (msg.activeVersionIndex || 0) + 1)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  cursor: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 'pointer' : 'default',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: '2px',
+                                  opacity: (msg.activeVersionIndex || 0) < msg.versions.length - 1 ? 1 : 0.3
+                                }}
+                                title="Next generation"
+                              >
+                                <ChevronRight size={13} />
+                              </button>
                             </div>
                           )}
                         </div>
@@ -2922,7 +3853,41 @@ export default function ChatView() {
                           wordBreak: 'break-word',
                           overflowWrap: 'break-word'
                         }}>
-                          {renderFormattedMessage(msg.text)}
+                          {(() => {
+                            const { thinking, isStreamingThinking, cleanText } = extractThinking(msg.text);
+                            return (
+                              <>
+                                {msg.steps && msg.steps.length > 0 && (
+                                  <ActivityIndicator steps={msg.steps} isStreaming={msg.isStreaming} />
+                                )}
+                                {(thinking || isStreamingThinking || msg.thinking) && (
+                                  <ThinkingAccordion
+                                    thinking={thinking || msg.thinking}
+                                    isStreaming={isStreamingThinking || msg.isStreamingThinking}
+                                    duration={msg.thinkingDuration}
+                                  />
+                                )}
+                                {cleanText ? renderFormattedMessage(cleanText, handleOpenArtifact) : (msg.isStreaming && !isStreamingThinking ? (
+                                  <span style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.9rem' }}>
+                                    Formulating response...
+                                  </span>
+                                ) : null)}
+                                {msg.isStreaming && (
+                                  <span style={{
+                                    display: 'inline-block',
+                                    width: '7px',
+                                    height: '15px',
+                                    background: 'var(--accent-purple, #a78bfa)',
+                                    marginLeft: '4px',
+                                    verticalAlign: 'text-bottom',
+                                    borderRadius: '2px',
+                                    boxShadow: '0 0 8px rgba(167, 139, 250, 0.6)',
+                                    animation: 'pulse 1s infinite ease-in-out'
+                                  }} />
+                                )}
+                              </>
+                            );
+                          })()}
 
                           {/* Web Sources Capsule Bar & Cited Drawer */}
                           {msg.sources && msg.sources.length > 0 && (
@@ -2975,129 +3940,196 @@ export default function ChatView() {
                     )}
 
                     {/* Message Actions Bar (for AI responses) */}
-                    {msg.sender === 'ai' && (
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        marginTop: '10px',
-                        paddingTop: '8px',
-                        borderTop: '1px solid rgba(255, 255, 255, 0.05)',
-                        flexWrap: 'wrap'
-                      }}>
-                        <button
-                          onClick={() => handleCopyAiMsg(msg.id, msg.text)}
-                          className="btn-msg-action"
-                          title="Copy response markdown"
-                        >
-                          {copiedAiMsgId === msg.id ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
-                          <span>{copiedAiMsgId === msg.id ? 'Copied' : 'Copy'}</span>
-                        </button>
+                    {msg.sender === 'ai' && (() => {
+                      const pairedUserMsg = (() => {
+                        for (let i = idx - 1; i >= 0; i--) {
+                          if (messages[i].sender === 'user' || messages[i].role === 'user') {
+                            return messages[i];
+                          }
+                        }
+                        return null;
+                      })();
 
-                        <button
-                          onClick={() => handleRegenerate(idx)}
-                          className="btn-msg-action"
-                          title="Retry / Regenerate response"
-                        >
-                          <RefreshCw size={13} />
-                          <span>Retry</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleContinueResponse()}
-                          className="btn-msg-action"
-                          title="Continue response"
-                        >
-                          <Play size={13} />
-                          <span>Continue</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleSaveToProject(msg)}
-                          className="btn-msg-action"
-                          title="Save response to active project"
-                        >
-                          <FolderPlus size={13} />
-                          <span>Save to Project</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleShareResponse(msg.text)}
-                          className="btn-msg-action"
-                          title="Share / Export response"
-                        >
-                          <Share2 size={13} />
-                          <span>Share</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleToggleSpeak(msg.id, msg.text)}
-                          className={`btn-msg-action ${speakingMsgId === msg.id ? 'active' : ''}`}
-                          title={speakingMsgId === msg.id ? "Stop voice playback" : "Read aloud with Edge-TTS"}
-                          style={{
-                            color: speakingMsgId === msg.id ? '#f43f5e' : 'inherit',
-                            borderColor: speakingMsgId === msg.id ? 'rgba(244, 63, 94, 0.4)' : 'inherit'
-                          }}
-                        >
-                          {speakingMsgId === msg.id ? <VolumeX size={13} color="#f43f5e" /> : <Volume2 size={13} color="#c084fc" />}
-                          <span>{speakingMsgId === msg.id ? 'Stop' : 'Read Aloud'}</span>
-                        </button>
-
-                        {/* More ⋮ Dropdown Menu */}
-                        <div style={{ position: 'relative' }}>
-                          <button
-                            onClick={() => setActiveMsgMenuId(activeMsgMenuId === msg.id ? null : msg.id)}
-                            className="btn-msg-action"
-                            title="More options"
-                          >
-                            <MoreVertical size={13} />
-                          </button>
-
-                          {activeMsgMenuId === msg.id && (
-                            <div className="glass-card" style={{
-                              position: 'absolute',
-                              bottom: '100%',
-                              left: 0,
-                              marginBottom: '6px',
-                              minWidth: '190px',
-                              padding: '6px',
-                              borderRadius: '10px',
-                              background: 'rgba(20, 20, 26, 0.95)',
-                              border: '1px solid var(--border-glow)',
-                              boxShadow: '0 10px 25px rgba(0, 0, 0, 0.5)',
-                              zIndex: 25,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '2px'
+                      return (
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          marginTop: '10px',
+                          paddingTop: '8px',
+                          borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+                          flexWrap: 'wrap'
+                        }}>
+                          {pairedUserMsg && pairedUserMsg.versions && pairedUserMsg.versions.length > 1 && (
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '2px',
+                              background: 'rgba(255, 255, 255, 0.06)',
+                              borderRadius: '8px',
+                              padding: '2px 6px',
+                              border: '1px solid var(--border-color)',
+                              marginRight: '4px',
+                              userSelect: 'none'
                             }}>
                               <button
-                                onClick={() => handleExplainSimpler(msg.text)}
-                                className="dropdown-item-btn"
+                                type="button"
+                                disabled={(pairedUserMsg.activeVersionIndex || 0) <= 0}
+                                onClick={() => handleSwitchUserMsgVersion(pairedUserMsg.id, (pairedUserMsg.activeVersionIndex || 0) - 1)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: (pairedUserMsg.activeVersionIndex || 0) > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  cursor: (pairedUserMsg.activeVersionIndex || 0) > 0 ? 'pointer' : 'default',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: '2px',
+                                  opacity: (pairedUserMsg.activeVersionIndex || 0) > 0 ? 1 : 0.3
+                                }}
+                                title="Previous generation branch"
                               >
-                                <Sparkles size={13} color="#a78bfa" /> Explain in simpler terms
+                                <ChevronLeft size={13} />
                               </button>
+
+                              <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, padding: '0 4px' }}>
+                                {(pairedUserMsg.activeVersionIndex !== undefined ? pairedUserMsg.activeVersionIndex : pairedUserMsg.versions.length - 1) + 1} / {pairedUserMsg.versions.length}
+                              </span>
+
                               <button
-                                onClick={() => handleExportMd(msg.text)}
-                                className="dropdown-item-btn"
+                                type="button"
+                                disabled={(pairedUserMsg.activeVersionIndex || 0) >= pairedUserMsg.versions.length - 1}
+                                onClick={() => handleSwitchUserMsgVersion(pairedUserMsg.id, (pairedUserMsg.activeVersionIndex || 0) + 1)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: (pairedUserMsg.activeVersionIndex || 0) < pairedUserMsg.versions.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                  cursor: (pairedUserMsg.activeVersionIndex || 0) < pairedUserMsg.versions.length - 1 ? 'pointer' : 'default',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: '2px',
+                                  opacity: (pairedUserMsg.activeVersionIndex || 0) < pairedUserMsg.versions.length - 1 ? 1 : 0.3
+                                }}
+                                title="Next generation branch"
                               >
-                                <Download size={13} color="#60a5fa" /> Export as Markdown (.md)
-                              </button>
-                              <button
-                                onClick={() => handlePinMessage(msg.id)}
-                                className="dropdown-item-btn"
-                              >
-                                <Pin size={13} color="#f59e0b" /> {msg.isPinned ? 'Unpin message' : 'Pin to session'}
+                                <ChevronRight size={13} />
                               </button>
                             </div>
                           )}
+
+                          <button
+                            onClick={() => handleCopyAiMsg(msg.id, msg.text)}
+                            className="btn-msg-action"
+                            title="Copy response markdown"
+                          >
+                            {copiedAiMsgId === msg.id ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
+                            <span>{copiedAiMsgId === msg.id ? 'Copied' : 'Copy'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleRegenerate(idx)}
+                            className="btn-msg-action"
+                            title="Retry / Regenerate response"
+                          >
+                            <RefreshCw size={13} />
+                            <span>Retry</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleContinueResponse()}
+                            className="btn-msg-action"
+                            title="Continue response"
+                          >
+                            <Play size={13} />
+                            <span>Continue</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleSaveToProject(msg)}
+                            className="btn-msg-action"
+                            title="Save response to active project"
+                          >
+                            <FolderPlus size={13} />
+                            <span>Save to Project</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleShareResponse(msg.text)}
+                            className="btn-msg-action"
+                            title="Share / Export response"
+                          >
+                            <Share2 size={13} />
+                            <span>Share</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleToggleSpeak(msg.id, msg.text)}
+                            className={`btn-msg-action ${speakingMsgId === msg.id ? 'active' : ''}`}
+                            title={speakingMsgId === msg.id ? "Stop voice playback" : "Read aloud with Edge-TTS"}
+                            style={{
+                              color: speakingMsgId === msg.id ? '#f43f5e' : 'inherit',
+                              borderColor: speakingMsgId === msg.id ? 'rgba(244, 63, 94, 0.4)' : 'inherit'
+                            }}
+                          >
+                            {speakingMsgId === msg.id ? <VolumeX size={13} color="#f43f5e" /> : <Volume2 size={13} color="#c084fc" />}
+                            <span>{speakingMsgId === msg.id ? 'Stop' : 'Read Aloud'}</span>
+                          </button>
+
+                          {/* More ⋮ Dropdown Menu */}
+                          <div style={{ position: 'relative' }}>
+                            <button
+                              onClick={() => setActiveMsgMenuId(activeMsgMenuId === msg.id ? null : msg.id)}
+                              className="btn-msg-action"
+                              title="More options"
+                            >
+                              <MoreVertical size={13} />
+                            </button>
+
+                            {activeMsgMenuId === msg.id && (
+                              <div className="glass-card" style={{
+                                position: 'absolute',
+                                bottom: '100%',
+                                left: 0,
+                                marginBottom: '6px',
+                                minWidth: '190px',
+                                padding: '6px',
+                                borderRadius: '10px',
+                                background: 'rgba(20, 20, 26, 0.95)',
+                                border: '1px solid var(--border-glow)',
+                                boxShadow: '0 10px 25px rgba(0, 0, 0, 0.5)',
+                                zIndex: 25,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '2px'
+                              }}>
+                                <button
+                                  onClick={() => handleExplainSimpler(msg.text)}
+                                  className="dropdown-item-btn"
+                                >
+                                  <Sparkles size={13} color="#a78bfa" /> Explain in simpler terms
+                                </button>
+                                <button
+                                  onClick={() => handleExportMd(msg.text)}
+                                  className="dropdown-item-btn"
+                                >
+                                  <Download size={13} color="#60a5fa" /> Export as Markdown (.md)
+                                </button>
+                                <button
+                                  onClick={() => handlePinMessage(msg.id)}
+                                  className="dropdown-item-btn"
+                                >
+                                  <Pin size={13} color="#f59e0b" /> {msg.isPinned ? 'Unpin message' : 'Pin to session'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })}
 
-              {isThinking && (() => {
+              {isThinking && !messages.some(m => m.isStreaming) && (() => {
                 const lastUserMsg = messages.length > 0 ? [...messages].reverse().find(m => m.sender === 'user' || m.role === 'user') : null;
                 const rawText = (lastUserMsg ? lastUserMsg.text : inputMsg || '').trim();
                 const lower = rawText.toLowerCase();
@@ -3509,23 +4541,50 @@ export default function ChatView() {
                 >
                   <Mic size={18} />
                 </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '50%',
-                    padding: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0
-                  }}
-                  title="Send Message"
-                >
-                  <Send size={16} />
-                </button>
+                {isThinking ? (
+                  <button
+                    type="button"
+                    onClick={handleStopGeneration}
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '50%',
+                      padding: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      background: 'rgba(239, 68, 68, 0.2)',
+                      border: '1px solid rgba(239, 68, 68, 0.45)',
+                      color: '#f87171',
+                      cursor: 'pointer',
+                      boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="Stop Generating"
+                  >
+                    <Square size={13} fill="#f87171" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!inputMsg.trim() && !attachedFile}
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '50%',
+                      padding: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}
+                    title="Send Message"
+                  >
+                    <Send size={16} />
+                  </button>
+                )}
               </div>
             </form>
 
@@ -3856,6 +4915,17 @@ export default function ChatView() {
           sourcesData={activeSourcesDrawer.data}
           sourcesList={activeSourcesDrawer.list}
           onClose={() => setActiveSourcesDrawer(null)}
+        />
+      )}
+
+      {isArtifactCanvasOpen && activeArtifact && (
+        <ArtifactCanvas
+          isOpen={isArtifactCanvasOpen}
+          artifact={activeArtifact}
+          onClose={() => setIsArtifactCanvasOpen(false)}
+          onUpdateCode={(newCode) => {
+            setActiveArtifact(prev => prev ? { ...prev, code: newCode } : prev);
+          }}
         />
       )}
 

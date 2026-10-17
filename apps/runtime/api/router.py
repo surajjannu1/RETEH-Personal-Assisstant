@@ -15,6 +15,7 @@ from apps.runtime.api.routes.github import router as github_router
 from apps.runtime.api.routes.google import router as google_router
 from apps.runtime.api.routes.channels import router as channels_router
 from apps.runtime.voice.router import router as voice_router
+from apps.runtime.api.routes.benchmark import router as benchmark_router
 
 api_router = APIRouter()
 api_router.include_router(chat_router)
@@ -33,5 +34,6 @@ api_router.include_router(channels_router)
 api_router.include_router(settings_router)
 api_router.include_router(skills_router)
 api_router.include_router(voice_router)
+api_router.include_router(benchmark_router)
 
 

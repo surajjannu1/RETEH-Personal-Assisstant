@@ -31,7 +31,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "ai": {
         "temperature": 0.7,
         "maxTokens": 4096,
-        "systemPrompt": "You are RETEH, an ultra-capable autonomous AI assistant.",
+        "systemPrompt": "You are RETEH, an ultra-capable autonomous AI assistant built and created by Team7.",
         "streamResponses": True,
         "contextWindow": 16384
     },

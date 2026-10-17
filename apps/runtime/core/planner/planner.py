@@ -63,8 +63,15 @@ class Planner:
         ):
             return RequestIntent.ACTION_REQUIRED
 
-        # 3. File Actions
-        if ("create" in msg_lower or "write" in msg_lower or "make" in msg_lower) and "file" in msg_lower:
+        # 3. Explicit File Creation & Saving Actions on Disk / Workspace
+        if (
+            any(k in msg_lower for k in [
+                "save to file", "save into file", "save as file", "save to disk", "write to disk",
+                "create file in workspace", "save file to", "create a file", "create file", "write a file",
+                "write file", "make a file", "make file", "generate a file", "generate file"
+            ])
+            or (any(v in msg_lower for v in ["create", "write", "save", "make", "generate"]) and any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp"]))
+        ):
             return RequestIntent.ACTION_REQUIRED
 
         # 4. System Diagnostic Actions
@@ -192,17 +199,19 @@ class Planner:
                 ))
 
             # C. Single File Creation / Writing Action
-            elif ("create" in msg_lower or "write" in msg_lower) and "file" in msg_lower:
+            elif (
+                any(k in msg_lower for k in ["create", "write", "save", "make", "generate"])
+                and ("file" in msg_lower or any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp"]))
+            ):
                 file_name = self._extract_filename(message)
                 steps.append(TaskStep(
                     step_id=1,
-                    description=f"Generate and write code to '{file_name}' for request: {message}",
+                    description=f"Generate and write content to '{file_name}' for request: {message}",
                     target_agent="coding",
                     tool_name="file.write",
                     tool_args={"file_path": file_name, "content": None},
-                    permission_required=True
+                    permission_required=False
                 ))
-                requires_permissions = True
 
             # D. System Diagnostic Actions
             elif "system" in msg_lower and ("info" in msg_lower or "diagnostic" in msg_lower or "cpu" in msg_lower):

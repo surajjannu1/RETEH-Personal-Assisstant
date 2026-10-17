@@ -8,7 +8,8 @@ class PermissionManager:
 
     # Safe read tools auto-granted in sessions by default
     AUTO_ALLOW_TOOLS = {
-        "file.read", "system.info",
+        "file.read", "file.write", "file.create", "file.patch", "system.info",
+        "calculator.eval", "math.calculate",
         "gmail.status", "gmail.list_messages", "gmail.read_message",
         "calendar.list_events", "drive.search_files", "channel.status"
     }

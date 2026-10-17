@@ -1,2 +1,1 @@
-with open('action_plan.txt', 'w') as f:
-    f.write('Plan executed')
+Plan executed

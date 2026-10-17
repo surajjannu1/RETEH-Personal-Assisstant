@@ -1,0 +1,193 @@
+of the claim. Note that user authentication is distinct from message authentication. 
+As defined in Chapter 12, message authentication is a procedure that allows com-
+municating parties to verify that the contents of a received message have not been 
+altered and that the source is authentic. This chapter is concerned solely with user 
+authentication.
+The NIST Model for Electronic User Authentication
+NIST SP 800-63-2 (Electronic Authentication Guideline, August 2013) defines elec-
+tronic user authentication as the process of establishing confidence in user identi-
+ties that are presented electronically to an information system. Systems can use the 
+ authenticated identity to determine if the authenticated individual is authorized to 
+ perform particular functions, such as database transactions or access to system re-
+sources. In many cases, the authentication and transaction or other authorized function 
+takes place across an open network such as the Internet. Equally authentication and 
+subsequent authorization can take place locally, such as across a local area network.
+SP 800-63-2 defines a general model for user authentication that involves a num-
+ber of entities and procedures. We discuss this model with reference to Figure 15.1.
+The initial requirement for performing user authentication is that the user 
+must be registered with the system. The following is a typical sequence for registra-
+tion. An applicant applies to a registration authority (RA)  to become a subscriber 
+Figure 15.1 The NIST SP 800-63-2 E-Authentication Architectural Model
+Registration
+authority (RA)
+Registration, credential issuance,
+and maintenance
+E-Authentication using
+token and credential
+Identity proofing
+User registration
+Token, credential
+Registration/issuance
+Authenticated session
+Authenticated protocol
+Exchange
+Authenticated
+assertion
+Registration
+Confirmation
+Token/credential
+Validation
+Relying
+party (RP)
+Verifier
+Subscriber/
+claimant
+Credential
+service
+provider (RA)
+
+--- Page 3 ---
+476  CHAPTER 15 / USER AUTHENTICATION
+of a credential service provider (CSP). In this model, the RA is a trusted entity that 
+establishes and vouches for the identity of an applicant to a CSP. The CSP then 
+engages in an exchange with the subscriber. Depending on the details of the over-
+all authentication system, the CSP issues some sort of electronic credential to the 
+subscriber. The credential is a data structure that authoritatively binds an identity 
+and additional attributes to a token possessed by a subscriber, and can be verified 
+when presented to the verifier in an authentication transaction. The token could 
+be an encryption key or an encrypted password that identifies the subscriber. The 
+token may be issued by the CSP, generated directly by the subscriber, or provided 
+by a third party. The token and credential may be used in subsequent authentica-
+tion events.
+Once a user is registered as a subscriber, the actual authentication process can 
+take place between the subscriber and one or more systems that perform authen-
+tication and, subsequently, authorization. The party to be authenticated is called a 
+claimant and the party verifying that identity is called a verifier. When a claimant 
+successfully demonstrates possession and control of a token to a verifier through an 
+authentication protocol, the verifier can verify that the claimant is the subscriber 
+named in the corresponding credential. The verifier passes on an assertion about the 
+identity of the subscriber to the relying party (RP). That assertion includes identity 
+information about a subscriber, such as the subscriber name, an identifier assigned 
+at registration, or other subscriber attributes that were verified in the registration 
+process. The RP can use the authenticated information provided by the verifier to 
+make access control or authorization decisions.
+An implemented system for authentication will differ from or be more com-
+plex than this simplified model, but the model illustrates the key roles and functions 
+needed for a secure authentication system.
+Means of Authentication
+There are four general means of authenticating a user’s identity, which can be used 
+alone or in combination:
+ ■ Something the individual knows: Examples include a password, a personal 
+identification number (PIN), or answers to a prearranged set of questions.
+ ■ Something the individual possesses: Examples include cryptographic keys, 
+electronic keycards, smart cards, and physical keys. This type of authenticator 
+is referred to as a token.
+ ■ Something the individual is (static biometrics): Examples include recognition 
+by fingerprint, retina, and face.
+ ■ Something the individual does (dynamic biometrics): Examples include recog-
+nition by voice pattern, handwriting characteristics, and typing rhythm.
+All of these methods, properly implemented and used, can provide secure 
+user authentication. However, each method has problems. An adversary may be 
+able to guess or steal a password. Similarly, an adversary may be able to forge or 
+steal a token. A user may forget a password or lose a token. Furthermore, there is a 
+significant administrative overhead for managing password and token information 
+on systems and securing such information on systems. With respect to biometric
+
+--- Page 4 ---
+15.1 / REMOTE USER-AUTHENTICATION PRINCIPLES 477
+authenticators, there are a variety of problems, including dealing with false positives 
+and false negatives, user acceptance, cost, and convenience. For network-based user 
+authentication, the most important methods involve cryptographic keys and some-
+thing the individual knows, such as a password.
+Mutual Authentication
+An important application area is that of mutual authentication protocols. Such pro-
+tocols enable communicating parties to satisfy themselves mutually about each oth-
+er’s identity and to exchange session keys. This topic was examined in Chapter 14. 
+There, the focus was key distribution. We return to this topic here to consider the 
+wider implications of authentication.
+Central to the problem of authenticated key exchange are two issues: confi-
+dentiality and timeliness. To prevent masquerade and to prevent compromise of 
+session keys, essential identification and session-key information must be commu-
+nicated in encrypted form. This requires the prior existence of secret or public keys 
+that can be used for this purpose. The second issue, timeliness, is important because 
+of the threat of message replays. Such replays, at worst, could allow an opponent to 
+compromise a session key or successfully impersonate another party. At minimum, 
+a successful replay can disrupt operations by presenting parties with messages that 
+appear genuine but are not.
+[GONG93] lists the following examples of replay attacks:
+1. The simplest replay attack is one in which the opponent simply copies a mes-
+sage and replays it later.
+2. An opponent can replay a timestamped message within the valid time window. 
+If both the original and the replay arrive within then time window, this inci-
+dent can be logged.
+3. As with example (2), an opponent can replay a timestamped message within 
+the valid time window, but in addition, the opponent suppresses the original 
+message. Thus, the repetition cannot be detected.
+4. Another attack involves a backward replay without modification. This is a re-
+play back to the message sender. This attack is possible if symmetric encryp-
+tion is used and the sender cannot easily recognize the difference between 
+messages sent and messages received on the basis of content.
+One approach to coping with replay attacks is to attach a sequence number to 
+each message used in an authentication exchange. A new message is accepted only 
+if its sequence number is in the proper order. The difficulty with this approach is 
+that it requires each party to keep track of the last sequence number for each claim-
+ant it has dealt with. Because of this overhead, sequence numbers are generally not 
+used for authentication and key exchange. Instead, one of the following two general 
+approaches is used:
+ ■ Timestamps: Party A accepts a message as fresh only if the message contains 
+a timestamp that, in A’s judgment, is close enough to A’s knowledge of cur-
+rent time. This approach requires that clocks among the various participants 
+be synchronized.
+
+--- Page 5 ---
+478  CHAPTER 15 / USER AUTHENTICATION
+ ■ Challenge/response: Party A, expecting a fresh message from B, first sends B 
+a nonce (challenge) and requires that the subsequent message (response) re-
+ceived from B contain the correct nonce value.
+It can be argued (e.g., [LAM92a]) that the timestamp approach should not be 
+used for connection-oriented applications because of the inherent difficulties with 
+this technique. First, some sort of protocol is needed to maintain synchronization 
+among the various processor clocks. This protocol must be both fault tolerant, to 
+cope with network errors, and secure, to cope with hostile attacks. Second, the oppor-
+tunity for a successful attack will arise if there is a temporary loss of synchronization 
+resulting from a fault in the clock mechanism of one of the parties. Finally,  because 
+of the variable and unpredictable nature of network delays, distributed clocks cannot 
+be expected to maintain precise synchronization. Therefore, any timestamp-based 
+procedure must allow for a window of time sufficiently large to accommodate net-
+work delays yet sufficiently small to minimize the opportunity for attack.
+On the other hand, the challenge-response approach is unsuitable for a con-
+nectionless type of application, because it requires the overhead of a handshake be-
+fore any connectionless transmission, effectively negating the chief characteristic of 
+a connectionless transaction. For such applications, reliance on some sort of secure 
+time server and a consistent attempt by each party to keep its clocks in synchroniza-
+tion may be the best approach (e.g., [LAM92b]).
+One-Way Authentication
+One application for which encryption is growing in popularity is electronic mail  
+(email). The very nature of electronic mail, and its chief benefit, is that it is not nec-
+essary for the sender and receiver to be online at the same time. Instead, the email 
+message is forwarded to the receiver’s electronic mailbox, where it is buffered until 
+the receiver is available to read it.
+The “envelope” or header of the email message must be in the clear, so that 
+the message can be handled by the store-and-forward email protocol, such as the 
+Simple Mail Transfer Protocol (SMTP) or X.400. However, it is often desirable that 
+the mail-handling protocol not require access to the plaintext form of the message, 
+because that would require trusting the mail-handling mechanism. Accordingly, the 
+email message should be encrypted such that the mail-handling system is not in 
+ possession of the decryption key.
+A second requirement is that of authentication. Typically, the recipient wants 
+some assurance that the message is from the alleged sender.
+ 15.2 REMOTE USER-AUTHENTICATION USING 
+SYMMETRIC ENCRYPTION
+Mutual Authentication
+As was discussed in Chapter 14, a two-level hierarchy of symmetric encryption keys 
+can be used to provide confidentiality for communication in a distributed environ-
+ment. In general, this strategy involves the use of a trusted key distribution center
+
+--- Page 6 ---
+482  CHAPTER 15 / USER AUTHENTICATION
+One-Way Authentication
+Using symmetric encryption, the decentralized key distribution scenario illustrated 
+in Figure 14.5 is impractical. This scheme requires the sender to issue a request to 
+the intended recipient, await a response that includes a session key, and only then 
+send the message.
+With some refinement, the KDC strategy illustrate'.

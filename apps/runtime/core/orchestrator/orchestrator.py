@@ -1,6 +1,8 @@
 import uuid
 import re
-from typing import AsyncGenerator, Dict, Any
+import time
+import asyncio
+from typing import AsyncGenerator, Dict, Any, Union
 from apps.runtime.core.orchestrator.lifecycle import RequestContext, LifecycleState
 from apps.runtime.core.context.context_manager import context_manager, ContextManager
 from apps.runtime.models.router import model_router, ModelRouter
@@ -61,9 +63,119 @@ def is_simple_datetime_query(message: str) -> bool:
 
     return False
 
+def is_creator_query(message: str) -> bool:
+    """
+    Detect if the user is asking who built, created, designed, or developed RETEH.
+    Matches queries like:
+    - 'who build reteh', 'who built reteh', 'creator of reteh', 'who created reteh'
+    - 'who is creator of reteh', 'who made reteh', 'who developed reteh'
+    - 'who built you', 'who created you', 'who is your creator', 'who made you'
+    - 'who build this', 'who created this', 'who made this'
+    - Hinglish: 'reteh kisne banaya', 'tumhe kisne banaya', 'tujhe kisne banaya'
+    """
+    if not message:
+        return False
+
+    clean = re.sub(r'\[web search mode enabled:[^\]]*\]', '', message, flags=re.I)
+    clean = clean.replace("[web search mode enabled]", "").strip().lower()
+    clean_no_punct = re.sub(r'[^\w\s]', ' ', clean).strip()
+    words = clean_no_punct.split()
+    joined = " ".join(words)
+
+    # 1. Target entities: reteh, you, assistant, this, bot, ai
+    has_target = any(t in words or t in joined for t in ["reteh", "you", "assistant", "bot", "this", "app", "model"])
+
+    # Direct exact / common phrases
+    direct_phrases = [
+        "who build reteh", "who built reteh", "creator of reteh", "who created reteh",
+        "who is creator of reteh", "who is the creator of reteh", "who made reteh",
+        "who developed reteh", "who is developer of reteh", "who is the developer of reteh",
+        "who programmed reteh", "who designed reteh", "who founded reteh",
+        "reteh creator", "reteh developer", "reteh builder", "reteh founder",
+        "who built you", "who build you", "who created you", "who made you",
+        "who developed you", "who designed you", "who programmed you",
+        "who is your creator", "who are your creators", "who is your developer",
+        "who are your developers", "who is your maker", "who is your builder",
+        "who built this", "who created this", "who made this", "who developed this",
+        "who is the creator", "who is your author", "who is behind reteh", "who is behind you",
+        "author of reteh", "maker of reteh", "builder of reteh", "who invented reteh", "who invented you",
+        "who coded reteh", "who coded you", "creator of this", "builder of this",
+        # Hinglish patterns
+        "kisne banaya", "tumhe kisne banaya", "tujhe kisne banaya", "reteh kisne banaya",
+        "kisne banaya reteh", "kisne banaya tumhe", "kisne banaya tujhe"
+    ]
+
+    if any(p in joined for p in direct_phrases):
+        return True
+
+    creator_verbs = [
+        "built", "build", "created", "create", "made", "make", "developed", "develop",
+        "designed", "design", "programmed", "program", "founded", "found",
+        "invented", "invent", "coded", "code"
+    ]
+    creator_keywords = [
+        "creator", "creators", "builder", "builders", "developer", "developers",
+        "maker", "makers", "author", "authors", "founder", "founders"
+    ]
+
+    # Check combinations: "who" + creator verb + target
+    if "who" in words and any(v in words for v in creator_verbs) and (has_target or len(words) <= 5):
+        return True
+
+    # Check combinations: creator keyword + target (e.g. "creator of this app", "developer of reteh")
+    if any(k in words for k in creator_keywords) and (has_target or "who" in words):
+        return True
+
+    return False
+
+def get_creator_response(message: str = "") -> str:
+    msg_l = (message or "").lower()
+    if "you" in msg_l:
+        return "I am RETEH, built and created by **Team7**."
+    return "RETEH was built and created by **Team7**."
+
+MATH_PREFIX_RE = re.compile(
+    r'^(?:what\s+is\s+|how\s+much\s+is\s+|calculate\s+|compute\s+|solve\s+|eval(?:uate)?\s+|math\s+)?'
+    r'([0-9\.\,\s\+\-\*\/\%\^\(\)\÷\×]+(?:\s*(?:of|\*)\s*[0-9\.\,\s]+)?|[a-z0-9_\.]+\s*\([^\)]*\))\??$',
+    re.IGNORECASE
+)
+
+def extract_math_expression(message: str) -> str | None:
+    if not message:
+        return None
+    cleaned = re.sub(r'\[web search mode enabled:[^\]]*\]', '', message, flags=re.I)
+    cleaned = cleaned.replace("[web search mode enabled]", "").strip()
+    
+    # Exclude common non-math keywords
+    if any(k in cleaned.lower() for k in ["date", "time", "today", "tomorrow", "weather", "who", "where", "why", "code", "file", "http"]):
+        return None
+
+    # Check percentage pattern: e.g. "15% of 850" or "what is 20% of 1500"
+    pct_m = re.search(r'(?:what\s+is\s+|calculate\s+)?([\d\.,]+\s*%\s*(?:of|\*)\s*[\d\.,]+)', cleaned, re.IGNORECASE)
+    if pct_m:
+        return pct_m.group(1).strip()
+
+    m = MATH_PREFIX_RE.match(cleaned)
+    if m:
+        expr = m.group(1).strip()
+        has_digit = any(c.isdigit() for c in expr)
+        has_op = any(c in expr for c in ['+', '-', '*', '/', '%', '^', '×', '÷', '(', ')'])
+        if has_digit and has_op:
+            return expr
+    return None
+
+def get_math_response(expr: str) -> str | None:
+    from apps.runtime.tools.builtin.calculator_tool import evaluate_expression
+    res = evaluate_expression(expr)
+    if res.get("success"):
+        formatted = res["formatted"]
+        orig = res["expression"]
+        return f"**{orig}** = **{formatted}**"
+    return None
+
 def is_simple_query(message: str) -> bool:
-    """Detect if the query is a simple, direct question (date/time, greetings, basic identity, quick facts) where web search sources/explanations should be omitted."""
-    if is_simple_datetime_query(message):
+    """Detect if the query is a simple, direct question (date/time, greetings, basic identity, math, quick facts) where web search sources/explanations should be omitted."""
+    if is_simple_datetime_query(message) or is_creator_query(message) or extract_math_expression(message) is not None:
         return True
 
     clean = re.sub(r'\[web search mode enabled:[^\]]*\]', '', message, flags=re.I)
@@ -256,7 +368,7 @@ class Orchestrator:
                             "Your GitHub account is not currently connected.\n"
                             "Connect via **Control Center ➔ Integrations ➔ GitHub** or authenticate using `gh auth login` in your terminal."
                         )
-                    elif not subcmd or subcmd in ["repos", "repositories", "list"]:
+                    elif not subcmd or any(k in subcmd for k in ["repo", "repos", "repositories", "list"]):
                         repos = await github_client.list_repositories(limit=25)
                         lines = [f"### 📦 GitHub Repositories for `@{status.get('user', {}).get('login', 'user')}`:\n"]
                         for r in repos:
@@ -432,6 +544,36 @@ class Orchestrator:
                         raw_response={"turns": loop_res.turns_taken, "skill": matched_skill.name, "steps": [s.__dict__ for s in loop_res.steps]}
                     )
 
+            # Fast deterministic intercept for Creator / Builder queries (RETEH is built by Team7)
+            if is_creator_query(message):
+                creator_resp = get_creator_response(message)
+                await self.memory.save_message(session_id, role="user", content=message)
+                await self.memory.save_message(session_id, role="assistant", content=creator_resp)
+                ctx.transition_to(LifecycleState.COMPLETED)
+                return ModelResponse(
+                    content=creator_resp,
+                    provider="system",
+                    model="identity_router",
+                    metrics=UsageMetrics(latency_ms=10.0),
+                    raw_response={"creator": "Team7"}
+                )
+
+            # Fast deterministic intercept for Direct Mathematical Calculation (Blueprint Section 6.4)
+            math_expr = extract_math_expression(message)
+            if math_expr:
+                math_resp = get_math_response(math_expr)
+                if math_resp:
+                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="assistant", content=math_resp)
+                    ctx.transition_to(LifecycleState.COMPLETED)
+                    return ModelResponse(
+                        content=math_resp,
+                        provider="calculator",
+                        model="deterministic_math",
+                        metrics=UsageMetrics(latency_ms=2.0),
+                        raw_response={"expression": math_expr}
+                    )
+
             # 1. Analyze Request Intent & Plan
             plan = self.planner.create_plan(req_id, message, image_data=image_data)
 
@@ -475,9 +617,24 @@ class Orchestrator:
                     for r in results
                 )
 
+                # If coding action produced code, format it with a rich markdown code block and filename header
+                coding_res = next((r for r in results if r.get("code_content")), None)
+                if coding_res:
+                    code_content = coding_res.get("code_content", "")
+                    file_name = coding_res.get("file_path") or "script.js"
+                    ext = file_name.split(".")[-1].lower() if "." in file_name else "js"
+                    lang_map = {"js": "javascript", "jsx": "javascript", "ts": "typescript", "py": "python", "html": "html", "css": "css", "json": "json"}
+                    lang_tag = lang_map.get(ext, ext)
+                    response_text = (
+                        f"I have created and saved `{file_name}` to your workspace:\n\n"
+                        f"### {file_name}\n"
+                        f"```{lang_tag}\n"
+                        f"{code_content}\n"
+                        f"```\n\n"
+                        f"*(Saved to `./workspace/{file_name}`)*"
+                    )
                 # If single action produced rich text output (e.g. browser navigation or vision analysis), present it cleanly
-                first_output = next((r.get("output") for r in results if r.get("output")), None)
-                if any(r.get("agent") in ["browser", "vision"] for r in results) and first_output:
+                elif any(r.get("agent") in ["browser", "vision"] for r in results) and first_output:
                     # If browser navigation was requested alongside a conversational question, synthesize a clean answer
                     if any(r.get("agent") == "browser" for r in results) and any(k in message.lower() for k in ["tell me", "what is", "explain", "summarize", "describe", "find", "why"]):
                         try:
@@ -531,8 +688,10 @@ class Orchestrator:
             is_info_question = any(msg_lower.startswith(p) or f" {p}" in msg_lower for p in ["who is", "what is", "where is", "when did", "how is", "which is", "tell me about"]) and not any(ck in msg_lower for ck in ["function", "code", "loop", "variable", "css", "html", "syntax", "error", "fix"])
 
             # Simple date/time questions already have exact local system time in system prompt context.
+            # Creator queries and math calculations default directly without requiring web search.
             # Do NOT trigger automatic web search for them unless user explicitly forced [Web Search Mode Enabled]
-            if is_simple_dt and not is_explicit_search:
+            math_expr = extract_math_expression(message)
+            if (is_simple_dt or is_creator_query(message) or (math_expr is not None)) and not is_explicit_search:
                 is_web_search_requested = False
             else:
                 is_web_search_requested = is_explicit_search or is_time_sensitive or is_info_question
@@ -554,7 +713,14 @@ class Orchestrator:
                         f"Do NOT mention or cite sources, do NOT explain where or how you checked the information, and do NOT list confirmation websites or disclaimers."
                     )
                 else:
-                    augmented_message = f"{clean_query}\n\n[LIVE REAL-TIME WEB SEARCH CONTEXT]:\n{sources_context_text}\n\nCRITICAL REQUIREMENT: Use the live real-time web search context above to answer the user's prompt with the MOST UP-TO-DATE and RECENT data. Do NOT use outdated training data. Provide a clean, natural Markdown response without repeating raw domain metadata lines."
+                    augmented_message = (
+                        f"{clean_query}\n\n[LIVE REAL-TIME WEB SEARCH CONTEXT]:\n{sources_context_text}\n\n"
+                        f"CRITICAL REQUIREMENT: Synthesize an accurate, high-quality Markdown response with up-to-date information without repeating raw domain metadata lines. "
+                        f"PREMISE VALIDATION & COMMON SENSE: If the user's question contains a false premise or category error (e.g. asking for 'CEO of India', 'King of the USA', 'President of the Moon'): "
+                        f"Directly state in your very first sentence that sovereign nations do not have CEOs, and identify the country's actual constitutional leadership (e.g. India is led by Prime Minister Narendra Modi as Head of Government and President Droupadi Murmu as Head of State). "
+                        f"NEVER hedge or say 'After searching... I was unable to find a CEO of India' as if such a position could exist. "
+                        f"If helpful, clearly distinguish this from corporate executives (e.g. prominent CEOs of Indian companies or Indian descent like Sundar Pichai, Satya Nadella)."
+                    )
             elif image_data:
                 img_meta = inspect_base64_image(image_data)
                 augmented_message = f"{message}\n\n{img_meta}"
@@ -656,11 +822,29 @@ class Orchestrator:
             if is_simple_dt:
                 cleaned_response = clean_simple_datetime_response(cleaned_response)
 
+            raw_resp = response.raw_response if isinstance(response.raw_response, dict) else {}
+
+            # Grounding & Accuracy Self-Check Pass (Blueprint §5.7 & §12.9)
+            try:
+                from apps.runtime.core.grounding.verifier import grounding_verifier
+                retrieved_chunks = await self.memory.hybrid_search_chunks(message, top_k=3, min_score=0.25)
+                grounding_check = grounding_verifier.evaluate_grounding(
+                    user_query=message,
+                    generated_response=cleaned_response,
+                    retrieved_chunks=retrieved_chunks,
+                    web_sources=web_sources if not is_simple_q else None
+                )
+                cleaned_response = grounding_check["verified_content"]
+                raw_resp["grounding"] = grounding_check
+                if grounding_check.get("citations") and not raw_resp.get("sources"):
+                    raw_resp["sources"] = grounding_check["citations"]
+            except Exception:
+                pass
+
             # Save permanently to SQLite Memory
             await self.memory.save_message(session_id, role="user", content=message)
             await self.memory.save_message(session_id, role="assistant", content=cleaned_response)
 
-            raw_resp = response.raw_response if isinstance(response.raw_response, dict) else {}
             # For simple questions, do not show websearches (sources pills/drawer) in UI even if live websearch was performed
             if web_sources and not is_simple_q:
                 raw_resp["sources"] = web_sources
@@ -688,17 +872,233 @@ class Orchestrator:
         message: str,
         session_id: str = "default_session",
         provider: str | None = None,
-        model: str | None = None
-    ) -> AsyncGenerator[str, None]:
+        model: str | None = None,
+        image_data: str | None = None
+    ) -> AsyncGenerator[Any, None]:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
-        plan = self.planner.create_plan(req_id, message)
 
-        if plan.intent == RequestIntent.ACTION_REQUIRED:
-            res = await self.process_chat(message, session_id=session_id, provider=provider, model=model)
-            yield res.content
+        # Fast deterministic intercept for Creator / Builder queries in streaming (RETEH is built by Team7)
+        if is_creator_query(message):
+            creator_resp = get_creator_response(message)
+            yield {
+                "id": "step_write",
+                "type": "final",
+                "label": "Writing response…",
+                "timestamp": time.time()
+            }
+            await asyncio.sleep(0.04)
+
+            words = creator_resp.split(" ")
+            for i, w in enumerate(words):
+                chunk = w if i == len(words) - 1 else w + " "
+                yield chunk
+                await asyncio.sleep(0.015)
+
+            await self.memory.save_message(session_id, role="user", content=message)
+            await self.memory.save_message(session_id, role="assistant", content=creator_resp)
             return
 
-        messages = await self.ctx_manager.assemble_context_async(session_id, new_user_message=message)
+        # Fast deterministic intercept for Direct Mathematical Calculation in streaming (Blueprint Section 6.4)
+        math_expr = extract_math_expression(message)
+        if math_expr:
+            math_resp = get_math_response(math_expr)
+            if math_resp:
+                yield {
+                    "id": "step_write",
+                    "type": "final",
+                    "label": "Calculating exact result…",
+                    "timestamp": time.time()
+                }
+                await asyncio.sleep(0.02)
+                yield math_resp
+                await self.memory.save_message(session_id, role="user", content=message)
+                await self.memory.save_message(session_id, role="assistant", content=math_resp)
+                return
+
+        # 1. Step: Planning & Intent Analysis
+        yield {
+            "id": "step_plan",
+            "type": "step_start",
+            "label": "Analyzing request & determining approach…",
+            "timestamp": time.time()
+        }
+        await asyncio.sleep(0.04)
+
+        plan = self.planner.create_plan(req_id, message, image_data=image_data)
+        is_action = message.strip().startswith("/") or plan.intent == RequestIntent.ACTION_REQUIRED
+
+        yield {
+            "id": "step_plan",
+            "type": "step_end",
+            "label": f"Approach determined: {'Action execution' if is_action else 'Informational response'}",
+            "timestamp": time.time()
+        }
+        await asyncio.sleep(0.04)
+
+        if is_action:
+            action_label = "Executing system actions & tools…"
+            if message.strip().startswith("/"):
+                cmd_name = message.strip().split(" ", 1)[0][1:]
+                action_label = f"Executing command: /{cmd_name}…"
+
+            yield {
+                "id": "step_action",
+                "type": "step_start",
+                "label": action_label,
+                "timestamp": time.time()
+            }
+
+            try:
+                res = await self.process_chat(message, session_id=session_id, provider=provider, model=model, image_data=image_data)
+                yield {
+                    "id": "step_action",
+                    "type": "step_end",
+                    "label": "Tool action completed",
+                    "timestamp": time.time()
+                }
+            except Exception as ex:
+                yield {
+                    "id": "step_action",
+                    "type": "step_error",
+                    "label": f"Action failed: {str(ex)[:60]}",
+                    "timestamp": time.time()
+                }
+                raise ex
+
+            await asyncio.sleep(0.04)
+            # Final Step: Writing response
+            yield {
+                "id": "step_write",
+                "type": "final",
+                "label": "Writing response…",
+                "timestamp": time.time()
+            }
+            await asyncio.sleep(0.04)
+
+            # If the action ran real agent tools, emit the actual tool calls executed
+            if res.raw_response and isinstance(res.raw_response, dict) and "steps" in res.raw_response:
+                actual_steps = res.raw_response.get("steps", [])
+                if actual_steps:
+                    trace_lines = [f"• Executed tool '{s.get('tool_name')}' ({s.get('status', 'done')})" for s in actual_steps]
+                    yield f"<think>\nRETEH Autonomous Agent Execution:\n" + "\n".join(trace_lines) + "\n</think>\n\n"
+
+            # Smoothly stream words for action responses
+            words = res.content.split(" ")
+            for i, w in enumerate(words):
+                chunk = w if i == len(words) - 1 else w + " "
+                yield chunk
+                await asyncio.sleep(0.012)
+            return
+
+        # Check for Web Search trigger (Auto-detects real-time, current, news, or explicit web search requests)
+        web_sources = []
+        sources_data = None
+        msg_lower = message.lower()
+        clean_query = re.sub(r'\[Web Search Mode Enabled:[^\]]*\]', '', message).replace("[Web Search Mode Enabled]", "").strip()
+
+        is_simple_dt = is_simple_datetime_query(message)
+        is_simple_q = is_simple_query(message)
+        is_explicit_search = "[web search mode enabled]" in msg_lower or "[web search mode enabled:" in msg_lower or "search" in msg_lower or "google" in msg_lower
+        is_time_sensitive = any(k in msg_lower for k in [
+            "latest", "recent", "current", "today", "now", "news", "update", "updated", 
+            "version", "price", "stock", "weather", "score", "winner", "match", "election",
+            "2025", "2026", "happen", "happened", "releasing", "release", "trending", 
+            "trend", "y combinator", "yc", "ceo", "what's new", "what is new", "top", "best"
+        ])
+        is_info_question = any(msg_lower.startswith(p) or f" {p}" in msg_lower for p in ["who is", "what is", "where is", "when did", "how is", "which is", "tell me about"]) and not any(ck in msg_lower for ck in ["function", "code", "loop", "variable", "css", "html", "syntax", "error", "fix"])
+
+        math_expr = extract_math_expression(message)
+        if (is_simple_dt or is_creator_query(message) or (math_expr is not None)) and not is_explicit_search:
+            is_web_search_requested = False
+        else:
+            is_web_search_requested = is_explicit_search or is_time_sensitive or is_info_question
+
+        augmented_message = message
+
+        if is_web_search_requested and clean_query:
+            yield {
+                "id": "step_search",
+                "type": "step_start",
+                "label": "Searching the web for latest context…",
+                "timestamp": time.time()
+            }
+            try:
+                from apps.runtime.agents.research.agent import research_agent
+                sources_data = research_agent.perform_deep_search(clean_query)
+                web_sources = sources_data.get("all_sources", [])
+                src_count = len(web_sources)
+                yield {
+                    "id": "step_search",
+                    "type": "step_end",
+                    "label": f"Found {src_count} web sources" if src_count > 0 else "Web search completed",
+                    "timestamp": time.time()
+                }
+            except Exception as e:
+                yield {
+                    "id": "step_search",
+                    "type": "step_error",
+                    "label": "Web search failed",
+                    "timestamp": time.time()
+                }
+            await asyncio.sleep(0.04)
+
+        if web_sources:
+            sources_context_text = "\n".join(
+                f"Source {idx+1}: {s['title']} ({s['domain']})\nURL: {s['url']}\nSnippet: {s['snippet']}"
+                for idx, s in enumerate(web_sources[:12])
+            )
+            augmented_message = (
+                f"{clean_query}\n\n[LIVE REAL-TIME WEB SEARCH CONTEXT]:\n{sources_context_text}\n\n"
+                f"CRITICAL REQUIREMENT: Synthesize an accurate, high-quality Markdown response with up-to-date data. "
+                f"PREMISE VALIDATION & COMMON SENSE: If the user's question contains a false premise or category error (e.g. asking for 'CEO of India', 'King of the USA', 'President of the Moon'): "
+                f"Directly state in your very first sentence that sovereign nations do not have CEOs, and identify the country's actual constitutional leadership (e.g. India is led by Prime Minister Narendra Modi as Head of Government and President Droupadi Murmu as Head of State). "
+                f"NEVER hedge or say 'After searching... I was unable to find a CEO of India' as if such a position could exist. "
+                f"If helpful, clearly distinguish this from corporate executives (e.g. prominent CEOs of Indian companies or Indian descent like Sundar Pichai, Satya Nadella)."
+            )
+
+        # Vision inspection step if image is present
+        if image_data:
+            yield {
+                "id": "step_vision",
+                "type": "step_start",
+                "label": "Analyzing image input…",
+                "timestamp": time.time()
+            }
+            img_meta = inspect_base64_image(image_data)
+            augmented_message = f"{augmented_message}\n\n{img_meta}"
+            yield {
+                "id": "step_vision",
+                "type": "step_end",
+                "label": "Image analyzed",
+                "timestamp": time.time()
+            }
+            await asyncio.sleep(0.04)
+
+        # Context assembly step
+        yield {
+            "id": "step_ctx",
+            "type": "step_start",
+            "label": "Loading memory & session context…",
+            "timestamp": time.time()
+        }
+        messages = await self.ctx_manager.assemble_context_async(session_id, new_user_message=augmented_message)
+        yield {
+            "id": "step_ctx",
+            "type": "step_end",
+            "label": "Memory & session context loaded",
+            "timestamp": time.time()
+        }
+        await asyncio.sleep(0.04)
+
+        # Final Step: Writing response
+        yield {
+            "id": "step_write",
+            "type": "final",
+            "label": "Writing response…",
+            "timestamp": time.time()
+        }
+        await asyncio.sleep(0.04)
+
         full_content = []
         async for chunk in self.router.route_and_stream(
             messages=messages,

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle } from 'lucide-react';
+import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity } from 'lucide-react';
 import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry } from '../../../services/api';
 import NewKnowledgeBaseModal from './memory/NewKnowledgeBaseModal';
 import AddMemoryModal from './memory/AddMemoryModal';
 import SearchMemoriesModal from './memory/SearchMemoriesModal';
+import ManageKbDocumentsModal from './memory/ManageKbDocumentsModal';
+import BenchmarkResultsModal from './memory/BenchmarkResultsModal';
 
 export default function ControlMemory() {
   const [stats, setStats] = useState([
@@ -24,6 +26,8 @@ export default function ControlMemory() {
   const [isNewKbModalOpen, setIsNewKbModalOpen] = useState(false);
   const [isAddMemoryModalOpen, setIsAddMemoryModalOpen] = useState(false);
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
+  const [selectedKbForDocs, setSelectedKbForDocs] = useState(null);
+  const [isBenchmarkModalOpen, setIsBenchmarkModalOpen] = useState(false);
 
   // File import ref
   const fileInputRef = useRef(null);
@@ -252,15 +256,22 @@ export default function ControlMemory() {
             <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '16px' }}>Memory Distribution</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '40px' }}>
               <div style={{ position: 'relative', width: '120px', height: '120px' }}>
-                <svg width="120" height="120" viewBox="0 0 36 36">
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="4" />
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-primary)" strokeWidth="4" strokeDasharray="50, 100" />
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-blue)" strokeWidth="4" strokeDasharray="25, 100" strokeDashoffset="-50" />
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-purple)" strokeWidth="4" strokeDasharray="15, 100" strokeDashoffset="-75" />
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-emerald)" strokeWidth="4" strokeDasharray="10, 100" strokeDashoffset="-90" />
-                </svg>
+                {(() => {
+                  const totalIndexed = rawStats?.vector_items || ((rawStats?.total_messages || 0) + (rawStats?.total_memories || 0)) || 1;
+                  const msgs = rawStats?.total_messages || 0;
+                  const facts = rawStats?.total_memories || memoryEntries.length || 0;
+                  const msgPct = Math.min(99, Math.max(1, Math.round((msgs / totalIndexed) * 100)));
+                  const factPct = Math.max(1, 100 - msgPct);
+                  return (
+                    <svg width="120" height="120" viewBox="0 0 36 36">
+                      <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="4" />
+                      <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-primary)" strokeWidth="4" strokeDasharray={`${msgPct}, 100`} />
+                      <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--accent-purple)" strokeWidth="4" strokeDasharray={`${factPct}, 100`} strokeDashoffset={`-${msgPct}`} />
+                    </svg>
+                  );
+                })()}
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                  <span style={{ fontSize: '1rem', fontWeight: 700 }}>{rawStats?.vector_items || '24.8K'}</span>
+                  <span style={{ fontSize: '1rem', fontWeight: 700 }}>{rawStats?.vector_items || (rawStats?.total_messages || 0) + (rawStats?.total_memories || 0)}</span>
                   <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Items</span>
                 </div>
               </div>
@@ -268,23 +279,23 @@ export default function ControlMemory() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', flex: 1, fontSize: '0.85rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--accent-primary)' }} />
-                  <span style={{ color: 'var(--text-secondary)' }}>Conversations</span>
-                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>12.4K (50%)</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Indexed Messages</span>
+                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>{rawStats?.total_messages || 0}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--accent-blue)' }} />
-                  <span style={{ color: 'var(--text-secondary)' }}>Documents</span>
-                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>6.1K (25%)</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Chat Sessions</span>
+                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>{rawStats?.total_sessions || 0}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--accent-purple)' }} />
-                  <span style={{ color: 'var(--text-secondary)' }}>Projects</span>
-                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>3.7K (15%)</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Stored Facts & Rules</span>
+                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>{rawStats?.total_memories || memoryEntries.length}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--accent-emerald)' }} />
-                  <span style={{ color: 'var(--text-secondary)' }}>Web & External</span>
-                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>2.6K (10%)</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Knowledge Bases</span>
+                  <span style={{ fontWeight: 600, marginLeft: 'auto' }}>{knowledgeBases.length}</span>
                 </div>
               </div>
             </div>
@@ -393,14 +404,24 @@ export default function ControlMemory() {
                             {getStatusBadge(kb.status)}
                           </td>
                           <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                            <button 
-                              onClick={() => handleDeleteKb(kb.id, kb.name)} 
-                              className="btn-icon" 
-                              title="Delete Knowledge Base"
-                              style={{ color: '#ef4444' }}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                              <button 
+                                onClick={() => setSelectedKbForDocs(kb)} 
+                                className="btn-icon" 
+                                title="Ingest & Manage Documents"
+                                style={{ color: 'var(--accent-primary)' }}
+                              >
+                                <UploadCloud size={15} />
+                              </button>
+                              <button 
+                                onClick={() => handleDeleteKb(kb.id, kb.name)} 
+                                className="btn-icon" 
+                                title="Delete Knowledge Base"
+                                style={{ color: '#ef4444' }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -525,6 +546,11 @@ export default function ControlMemory() {
                   action: () => setIsAddMemoryModalOpen(true) 
                 },
                 { 
+                  title: 'Evaluation Benchmark', 
+                  icon: Activity, 
+                  action: () => setIsBenchmarkModalOpen(true) 
+                },
+                { 
                   title: 'Import Data (JSON)', 
                   icon: Upload, 
                   action: () => fileInputRef.current?.click() 
@@ -584,6 +610,18 @@ export default function ControlMemory() {
       <SearchMemoriesModal
         isOpen={isSearchModalOpen}
         onClose={() => setIsSearchModalOpen(false)}
+      />
+
+      <ManageKbDocumentsModal
+        isOpen={!!selectedKbForDocs}
+        kb={selectedKbForDocs}
+        onClose={() => setSelectedKbForDocs(null)}
+        onUpdated={loadData}
+      />
+
+      <BenchmarkResultsModal
+        isOpen={isBenchmarkModalOpen}
+        onClose={() => setIsBenchmarkModalOpen(false)}
       />
     </div>
   );

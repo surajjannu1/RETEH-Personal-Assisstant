@@ -154,3 +154,98 @@ async def clear_memory_cache():
         return {"status": "cleared", "message": "SQLite WAL checkpoint completed and vector cache synchronized"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
+
+class DocumentIngestRequest(BaseModel):
+    filename: str = Field(..., description="Document filename (e.g., guide.md, architecture.txt)")
+    content: str = Field(..., description="Full text/markdown content to be chunked and indexed")
+    file_type: Optional[str] = Field("text", description="File type: markdown, python, text, json")
+    filepath: Optional[str] = Field("", description="Optional physical path on disk")
+
+
+@router.post("/knowledge-bases/{kb_id}/documents")
+async def ingest_kb_document(kb_id: str, payload: DocumentIngestRequest):
+    """
+    Ingests a document into a Knowledge Base partition using Blueprint §3.9 chunking
+    and dense embedding generation.
+    """
+    try:
+        res = await memory_repository.ingest_document(
+            kb_id=kb_id,
+            filename=payload.filename.strip(),
+            content=payload.content,
+            filepath=payload.filepath.strip() if payload.filepath else None,
+            file_type=payload.file_type or "text"
+        )
+        return {"status": "ingested", "document": res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}")
+
+
+@router.get("/knowledge-bases/{kb_id}/documents")
+async def list_kb_documents(kb_id: str):
+    """Lists all ingested documents in a specific Knowledge Base."""
+    try:
+        docs = await memory_repository.list_kb_documents(kb_id)
+        return {"documents": docs, "count": len(docs)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list documents: {e}")
+
+
+@router.delete("/documents/{doc_id}")
+async def delete_kb_document(doc_id: str):
+    """Deletes a document and its associated chunks from SQLite and the FTS index."""
+    try:
+        success = await memory_repository.delete_kb_document(doc_id)
+        return {"status": "deleted" if success else "not_found", "doc_id": doc_id}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Deletion failed: {e}")
+
+
+@router.get("/hybrid-search")
+async def hybrid_search(
+    q: str = Query(..., description="Query text to search"),
+    kb_id: Optional[str] = Query(None, description="Optional Knowledge Base filter"),
+    alpha: float = Query(0.6, description="Hybrid blend factor: 1.0=pure semantic, 0.0=pure BM25 keyword"),
+    top_k: int = Query(5, description="Number of top chunks to return"),
+    min_score: float = Query(0.35, description="Minimum similarity threshold")
+):
+    """
+    Performs Hybrid Search combining Dense Semantic Cosine Similarity and Sparse BM25 Keyword Search
+    implementing Blueprint §3.5 formula: Score = alpha * semantic_score + (1 - alpha) * keyword_score
+    """
+    try:
+        results = await memory_repository.hybrid_search_chunks(
+            query=q,
+            kb_id=kb_id,
+            alpha=alpha,
+            top_k=top_k,
+            min_score=min_score
+        )
+        return {
+            "query": q,
+            "kb_id": kb_id,
+            "alpha": alpha,
+            "total": len(results),
+            "results": results
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Hybrid search failed: {e}")
+
+
+class FactExtractRequest(BaseModel):
+    text: str = Field(..., description="Text from which to autonomously extract durable user facts/preferences")
+
+
+@router.post("/auto-extract")
+async def auto_extract_facts(payload: FactExtractRequest):
+    """
+    Autonomous Memory Reflection (Blueprint §7):
+    Extracts durable user facts/preferences from text and stores in SQLite memories.
+    """
+    try:
+        facts = await memory_repository.auto_extract_facts(payload.text)
+        return {"extracted": facts, "count": len(facts)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Fact extraction failed: {e}")
+

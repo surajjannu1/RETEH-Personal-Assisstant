@@ -1,0 +1,7 @@
+Artificial intelligence is a broad field of research and development that focuses on creating intelligent machines capable of performing tasks that typically require human intelligence.
+
+1. Machine Learning: A key aspect of artificial intelligence is machine learning, which involves training algorithms on large datasets to enable them to make predictions or decisions based on patterns in the data.
+
+2. Natural Language Processing: Artificial intelligence also includes natural language processing, which is the ability of a machine to understand, interpret, and generate human language. This technology has numerous applications in areas such as chatbots, voice assistants, and language translation.
+
+3. Expert Systems: An expert system is a type of artificial intelligence that mimics the decision-making abilities of a human expert in a particular field. These systems use a set of rules and knowledge bases to arrive at a solution to a problem, and are often used in areas such as medical diagnosis and financial analysis.

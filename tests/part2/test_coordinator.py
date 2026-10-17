@@ -11,7 +11,7 @@ async def test_action_request_execution_flow():
     )
 
     assert res is not None
-    assert "MJ Execution Plan Completed" in res.content
+    assert "action_plan.txt" in res.content and ("saved" in res.content.lower() or "created" in res.content.lower() or "MJ Execution Plan" in res.content)
     assert res.provider == "agent_coordinator"
 
     # Verify file was actually created inside sandboxed workspace

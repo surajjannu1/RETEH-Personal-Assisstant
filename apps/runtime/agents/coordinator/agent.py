@@ -47,12 +47,13 @@ class CoordinatorAgent(BaseAgent):
 
             # 1. Coding Agent Execution
             if step.target_agent == "coding" and step.tool_name == "file.write":
-                perm = await self.permissions.check_permission(session_id, step.tool_name)
-                if not perm.is_allowed:
-                    step_res["status"] = "denied"
-                    step_res["error"] = f"Permission denied for tool '{step.tool_name}'"
-                    results.append(step_res)
-                    break
+                if step.permission_required:
+                    perm = await self.permissions.check_permission(session_id, step.tool_name)
+                    if not perm.is_allowed:
+                        step_res["status"] = "denied"
+                        step_res["error"] = f"Permission denied for tool '{step.tool_name}'"
+                        results.append(step_res)
+                        break
 
                 coding_res = await self.coding_agent.execute_task(
                     task_description=step.description,
@@ -62,6 +63,8 @@ class CoordinatorAgent(BaseAgent):
                 step_res["status"] = coding_res.get("status", "success")
                 step_res["output"] = coding_res.get("output", f"Written code to {step.tool_args.get('file_path')}")
                 step_res["error"] = coding_res.get("error")
+                step_res["code_content"] = coding_res.get("code_content")
+                step_res["file_path"] = (step.tool_args or {}).get("file_path")
                 results.append(step_res)
                 continue
 
