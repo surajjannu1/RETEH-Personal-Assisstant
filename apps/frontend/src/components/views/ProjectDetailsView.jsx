@@ -42,6 +42,20 @@ import {
 } from '../../services/api';
 import { exportProjectToPdf } from '../../utils/projectPdfExport';
 
+const formatDisplayDate = (val) => {
+  if (!val) return 'Not set';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    try {
+      const [y, m, d] = val.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch {
+      return val;
+    }
+  }
+  return val;
+};
+
 export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
   const [project, setProject] = useState(null);
   const [activeTab, setActiveTab] = useState('tasks'); // 'info' | 'tasks' | 'files' | 'activity'
@@ -419,7 +433,7 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
     try {
       const currentMemberRoles = Array.isArray(project.memberRoles) ? project.memberRoles : [];
       const nextMemberRoles = currentMemberRoles.filter(
-        (m) => (m.email || '').toLowerCase() !== (emailToRemove || '').toLowerCase()
+        (m) => (m.email || m.username || '').toLowerCase() !== (emailToRemove || '').toLowerCase()
       );
 
       const currentMembers = Array.isArray(project.members) ? project.members : [];
@@ -453,7 +467,7 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
     try {
       const currentMemberRoles = Array.isArray(project.memberRoles) ? project.memberRoles : [];
       const nextMemberRoles = currentMemberRoles.map(m =>
-        (m.email || '').toLowerCase() === (emailToUpdate || '').toLowerCase()
+        (m.email || m.username || '').toLowerCase() === (emailToUpdate || '').toLowerCase()
           ? { ...m, role: newRole }
           : m
       );
@@ -483,11 +497,13 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
     // Support flexible "email:role" or "name:role" (e.g. "reeja@gmail.com:viewer")
     if (raw.includes(':')) {
       const parts = raw.split(':');
-      email = parts[0].trim();
+      email = parts[0].trim().replace(/^@+/, '');
       const parsedRole = (parts[1] || '').trim().toLowerCase();
       if (['admin', 'editor', 'viewer'].includes(parsedRole)) {
         role = parsedRole;
       }
+    } else {
+      email = email.replace(/^@+/, '');
     }
     if (!email) return;
 
@@ -495,14 +511,14 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
     try {
       const currentMemberRoles = Array.isArray(project.memberRoles) ? [...project.memberRoles] : [];
 
-      const exists = currentMemberRoles.some(m => (m.email || '').toLowerCase() === email.toLowerCase());
+      const exists = currentMemberRoles.some(m => ((m.email || m.username || '').toLowerCase() === email.toLowerCase()));
       let nextMemberRoles;
       if (exists) {
         nextMemberRoles = currentMemberRoles.map(m =>
-          (m.email || '').toLowerCase() === email.toLowerCase() ? { ...m, role } : m
+          ((m.email || m.username || '').toLowerCase() === email.toLowerCase() ? { ...m, email, username: email, role } : m)
         );
       } else {
-        nextMemberRoles = [...currentMemberRoles, { email, role }];
+        nextMemberRoles = [...currentMemberRoles, { email, username: email, role }];
       }
 
       const currentMembers = Array.isArray(project.members) ? [...project.members] : [];
@@ -629,6 +645,18 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {project.githubRepoUrl && (
+            <a
+              href={project.githubRepoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+              title={`View repository on GitHub: ${project.githubRepoUrl}`}
+            >
+              <FolderGit2 size={14} color="var(--accent-indigo)" /> GitHub Repo ↗
+            </a>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -653,7 +681,7 @@ export default function ProjectDetailsView({ projectId, onBack, currentUser }) {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          <div><Calendar size={13} style={{ display: 'inline', marginRight: 4 }} /> Due: <strong style={{ color: 'var(--text-primary)' }}>{project.dueDate || 'Next Month'}</strong></div>
+          <div><Calendar size={13} style={{ display: 'inline', marginRight: 4 }} /> Due: <strong style={{ color: 'var(--text-primary)' }}>{formatDisplayDate(project.dueDate)}</strong></div>
         </div>
       </div>
 

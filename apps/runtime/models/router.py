@@ -58,6 +58,17 @@ class ModelRouter:
                                 return alt_res
                         except Exception:
                             continue
+
+        # Record telemetry
+        try:
+            from apps.runtime.models.telemetry import model_telemetry
+            success = res.finish_reason != "error" and "API Error" not in res.content
+            latency = getattr(res.metrics, "latency_ms", 0.0) if hasattr(res, "metrics") else 0.0
+            tokens = getattr(res.metrics, "total_tokens", 0) if hasattr(res, "metrics") else 0
+            model_telemetry.record_request(model=model or getattr(res, "model", "default"), latency_ms=latency, success=success, tokens=tokens)
+        except Exception:
+            pass
+
         return res
 
     async def route_and_stream(

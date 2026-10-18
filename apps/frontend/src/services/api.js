@@ -276,9 +276,15 @@ export async function updateProject(projectId, project) {
   });
 }
 
-export async function deleteProject(projectId) {
-  return fetchApi(`/projects/${projectId}`, {
+export async function deleteProject(projectId, deleteGithubRepo = true) {
+  return fetchApi(`/projects/${projectId}?delete_github_repo=${deleteGithubRepo}`, {
     method: 'DELETE',
+  });
+}
+
+export async function syncProjectToGithub(projectId) {
+  return fetchApi(`/projects/${projectId}/sync-github`, {
+    method: 'POST',
   });
 }
 

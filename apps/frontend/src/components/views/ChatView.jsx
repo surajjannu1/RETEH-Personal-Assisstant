@@ -1951,6 +1951,70 @@ export default function ChatView() {
     }
   };
 
+  const handleCaptureScreen = async () => {
+    try {
+      setScreenAnalyzeActive(true);
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        alert("Screen capture is not supported in this browser environment.");
+        setScreenAnalyzeActive(false);
+        return;
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: "always" },
+        audio: false
+      });
+      const track = stream.getVideoTracks()[0];
+      
+      const video = document.createElement("video");
+      video.srcObject = stream;
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.play();
+          resolve();
+        };
+      });
+
+      // Small pause for frame rendering
+      await new Promise((r) => setTimeout(r, 250));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth || 1920;
+      canvas.height = video.videoHeight || 1080;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      // Stop tracks immediately
+      track.stop();
+      stream.getTracks().forEach((t) => t.stop());
+
+      const dataUrl = canvas.toDataURL("image/png");
+      const sizeKb = Math.round((dataUrl.length * 0.75) / 1024);
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/:/g, '-');
+      const fileName = `Screen_Capture_${timeStr}.png`;
+
+      setAttachedFile({
+        id: `screen_${Date.now()}`,
+        name: fileName,
+        size: `${sizeKb} KB`,
+        type: 'Image',
+        pageCount: 1,
+        preview: `${canvas.width}x${canvas.height} px live screen snapshot`,
+        isImage: true,
+        dataUrl: dataUrl,
+        rawText: `[Live Screen Capture (${canvas.width}x${canvas.height} px) attached for Vision Agent inspection]`,
+        ready: true
+      });
+
+      setInputMsg("RETEH, please analyze my current screen snapshot and assist with any visual elements, UI components, or errors.");
+      focusChatInput();
+    } catch (err) {
+      if (err.name !== "NotAllowedError") {
+        console.warn("Screen capture failed:", err);
+      }
+      setScreenAnalyzeActive(false);
+    }
+  };
+
   const processQueuedItem = (queuedItem) => {
     if (!queuedItem) return;
     setInputMsg(queuedItem.text);
@@ -2508,10 +2572,7 @@ export default function ChatView() {
                     onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
                     taskModeActive={taskModeActive}
                     onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                    onScreenAnalyze={() => {
-                      setScreenAnalyzeActive(true);
-                      setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
-                    }}
+                    onScreenAnalyze={handleCaptureScreen}
                     onTriggerGithubPrompt={handleTriggerGithubPrompt}
                     githubStatus={githubStatus}
                   />
@@ -3422,10 +3483,7 @@ export default function ChatView() {
                   onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
                   taskModeActive={taskModeActive}
                   onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                  onScreenAnalyze={() => {
-                    setScreenAnalyzeActive(true);
-                    setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
-                  }}
+                  onScreenAnalyze={handleCaptureScreen}
                   onTriggerGithubPrompt={handleTriggerGithubPrompt}
                   githubStatus={githubStatus}
                 />

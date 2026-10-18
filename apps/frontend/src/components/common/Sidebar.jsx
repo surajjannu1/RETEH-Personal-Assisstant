@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ChevronDown, 
   ChevronRight, 
@@ -12,6 +12,7 @@ import {
   Bell
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { fetchNotifications } from '../../services/api';
 
 export default function Sidebar({ 
   activeTab, 
@@ -26,6 +27,27 @@ export default function Sidebar({
 }) {
   const { accentId } = useTheme();
   const [controlOpen, setControlOpen] = useState(true);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkUnread = async () => {
+      try {
+        const res = await fetchNotifications(1, null, true);
+        if (isMounted && res && res.stats) {
+          setUnreadCount(res.stats.unread || 0);
+        }
+      } catch (e) {
+        // silent fallback
+      }
+    };
+    checkUnread();
+    const timer = setInterval(checkUnread, 12000);
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+    };
+  }, [activeTab]);
 
   const mainNav = [
     { id: 'home', label: 'Home', icon: Home },
@@ -300,23 +322,40 @@ export default function Sidebar({
             className="nav-btn"
             title={isCollapsed ? "Notifications" : undefined}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: isCollapsed ? 0 : '12px', justifyContent: isCollapsed ? 'center' : 'flex-start', width: isCollapsed ? '100%' : 'auto', position: 'relative' }}>
-              <div style={{ position: 'relative', display: 'flex' }}>
-                <Bell size={isCollapsed ? 20 : 18} style={{ flexShrink: 0 }} />
-                <span style={{
-                  position: 'absolute',
-                  top: '-2px',
-                  right: '-2px',
-                  width: '8px',
-                  height: '8px',
-                  backgroundColor: '#f43f5e',
-                  borderRadius: '50%',
-                  boxShadow: '0 0 8px #f43f5e'
-                }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: isCollapsed ? 0 : '12px', justifyContent: isCollapsed ? 'center' : 'space-between', width: '100%', position: 'relative' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: isCollapsed ? 0 : '12px' }}>
+                <div style={{ position: 'relative', display: 'flex' }}>
+                  <Bell size={isCollapsed ? 20 : 18} style={{ flexShrink: 0 }} />
+                  {unreadCount > 0 && (
+                    <span style={{
+                      position: 'absolute',
+                      top: '-2px',
+                      right: '-2px',
+                      width: '8px',
+                      height: '8px',
+                      backgroundColor: '#f43f5e',
+                      borderRadius: '50%',
+                      boxShadow: '0 0 8px #f43f5e'
+                    }} />
+                  )}
+                </div>
+                {!isCollapsed && (
+                  <span style={{ fontSize: '0.875rem', fontWeight: activeTab === 'notifications' ? 600 : 400 }}>
+                    Notifications
+                  </span>
+                )}
               </div>
-              {!isCollapsed && (
-                <span style={{ fontSize: '0.875rem', fontWeight: activeTab === 'notifications' ? 600 : 400 }}>
-                  Notifications
+              {!isCollapsed && unreadCount > 0 && (
+                <span style={{
+                  fontSize: '0.72rem',
+                  padding: '2px 7px',
+                  borderRadius: '10px',
+                  backgroundColor: '#f43f5e',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  lineHeight: 1
+                }}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
             </div>

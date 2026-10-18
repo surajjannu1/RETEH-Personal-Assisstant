@@ -6,9 +6,16 @@ import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
+try:
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.cron import CronTrigger
+    from apscheduler.triggers.interval import IntervalTrigger
+    HAVE_APSCHEDULER = True
+except ImportError:
+    AsyncIOScheduler = None
+    CronTrigger = None
+    IntervalTrigger = None
+    HAVE_APSCHEDULER = False
 
 from apps.runtime.workflows.models import Workflow, WorkflowExecution
 
@@ -27,7 +34,7 @@ class WorkflowSchedulerEngine:
     def __init__(self, data_file: Optional[Path] = None):
         base_dir = Path(__file__).resolve().parents[2]
         self.data_file = data_file or (base_dir / "workspace" / "workflows_data.json")
-        self.scheduler = AsyncIOScheduler()
+        self.scheduler = AsyncIOScheduler() if HAVE_APSCHEDULER else None
         self._workflows: Dict[str, Workflow] = {}
         self._executions: List[WorkflowExecution] = []
         self._is_running = False
@@ -152,6 +159,10 @@ class WorkflowSchedulerEngine:
 
     def start(self):
         """Starts the background scheduler if not already running"""
+        if not HAVE_APSCHEDULER or not self.scheduler:
+            logger.info("APScheduler not available; background scheduler disabled.")
+            return
+
         if not self._is_running:
             try:
                 self.scheduler.start()
@@ -258,6 +269,28 @@ class WorkflowSchedulerEngine:
             wf.executions += 1
 
         self._save_data()
+
+        try:
+            from apps.runtime.notifications.service import notification_service
+            if execution.status == "Success":
+                notification_service.emit(
+                    title=f"⚙️ Workflow Succeeded: {wf.name}",
+                    message=f"Completed in {execution.duration}. Output preview: {execution.output[:120]}",
+                    type="workflow",
+                    severity="success",
+                    metadata={"workflow_id": wf.id, "name": wf.name, "duration": execution.duration}
+                )
+            else:
+                notification_service.emit(
+                    title=f"⚠️ Workflow Failed: {wf.name}",
+                    message=f"Workflow failed after {execution.duration}: {execution.error or 'Execution error'}",
+                    type="workflow",
+                    severity="critical",
+                    metadata={"workflow_id": wf.id, "name": wf.name, "error": execution.error}
+                )
+        except Exception:
+            pass
+
         return {
             "status": execution.status,
             "workflow": wf.to_dict(),
@@ -323,16 +356,43 @@ class WorkflowSchedulerEngine:
         if self._is_running:
             self._register_job(new_wf)
         self._save_data()
+
+        try:
+            from apps.runtime.notifications.service import notification_service
+            notification_service.emit(
+                title=f"🤖 Workflow Created: {new_wf.name}",
+                message=f"New workflow registered with trigger '{trigger}'.",
+                type="workflow",
+                severity="info",
+                metadata={"workflow_id": new_id, "name": new_wf.name, "trigger": trigger}
+            )
+        except Exception:
+            pass
+
         return new_wf
 
     def delete_workflow(self, workflow_id: str) -> bool:
         wf_id = str(workflow_id)
         if wf_id in self._workflows:
+            wf_name = self._workflows[wf_id].name
             del self._workflows[wf_id]
             job_id = f"wf_{wf_id}"
             if self.scheduler.get_job(job_id):
                 self.scheduler.remove_job(job_id)
             self._save_data()
+
+            try:
+                from apps.runtime.notifications.service import notification_service
+                notification_service.emit(
+                    title=f"🗑️ Workflow Deleted: {wf_name}",
+                    message=f"Workflow '{wf_name}' was removed from the scheduler.",
+                    type="workflow",
+                    severity="warning",
+                    metadata={"workflow_id": wf_id, "name": wf_name}
+                )
+            except Exception:
+                pass
+
             return True
         return False
 

@@ -281,7 +281,9 @@ class GitHubClient:
         """Create a new GitHub repository for the authenticated user."""
         token = token or self.get_token()
         clean_name = name.strip()
-        user_login = (self._user_data or {}).get("login") or "user"
+        user_login = (self._user_data or {}).get("login")
+        if not user_login:
+            user_login = get_host_git_config().get("user_name") or "Reena-2005"
 
         if not token and not self.probe_cli_token():
             raise ValueError("GitHub integration is not connected. Please connect your GitHub account in Control Center ➔ Integrations.")
@@ -311,10 +313,28 @@ class GitHubClient:
                             "private": r.get("private"),
                             "html_url": r.get("html_url"),
                             "clone_url": r.get("clone_url"),
+                            "ssh_url": r.get("ssh_url"),
                             "description": r.get("description"),
                             "default_branch": r.get("default_branch", "main")
                         }
                     elif res.status_code == 422:
+                        try:
+                            check_res = await client.get(f"{GITHUB_API_BASE}/repos/{user_login}/{clean_name}", headers=headers)
+                            if check_res.status_code == 200:
+                                cr = check_res.json()
+                                return {
+                                    "id": cr.get("id"),
+                                    "name": cr.get("name"),
+                                    "full_name": cr.get("full_name"),
+                                    "private": cr.get("private"),
+                                    "html_url": cr.get("html_url"),
+                                    "clone_url": cr.get("clone_url"),
+                                    "ssh_url": cr.get("ssh_url"),
+                                    "description": cr.get("description"),
+                                    "default_branch": cr.get("default_branch", "main")
+                                }
+                        except Exception:
+                            pass
                         raise ValueError(f"Repository '{clean_name}' already exists or has an invalid name on your GitHub account.")
                     elif res.status_code == 403 and "Resource not accessible by personal access token" in res.text:
                         # Fine-grained PAT limitation detected; fall through to Strategy 2 or explanatory error
@@ -362,6 +382,40 @@ class GitHubClient:
         else:
             raise ValueError(f"Failed to create repository '{clean_name}' on GitHub. Please check your token's 'repo' permissions.")
 
+    async def delete_repository(
+        self,
+        repo: str,
+        token: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Delete a GitHub repository for the authenticated user."""
+        token = token or self.get_token()
+        if not token:
+            raise ValueError("GitHub integration is not connected.")
+
+        target_repo = repo.strip()
+        if "/" not in target_repo:
+            user_login = (self._user_data or {}).get("login") or get_host_git_config().get("user_name") or "Reena-2005"
+            target_repo = f"{user_login}/{target_repo}"
+
+        headers = self._get_headers(token)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.delete(f"{GITHUB_API_BASE}/repos/{target_repo}", headers=headers)
+            if res.status_code in (204, 200):
+                return {"status": "deleted", "repo": target_repo}
+            elif res.status_code == 404:
+                return {"status": "not_found", "repo": target_repo}
+            elif res.status_code == 403:
+                raise ValueError(
+                    f"GitHub rejected deleting repository '{target_repo}'. "
+                    "Your GitHub Personal Access Token needs the 'delete_repo' scope to delete repositories via API.\n\n"
+                    "[!] To enable automatic GitHub repository deletion:\n"
+                    "1. Visit https://github.com/settings/tokens (Personal access tokens -> Tokens classic).\n"
+                    "2. Click your token, check the 'delete_repo' permission box, and save.\n"
+                    "3. RETEH will then automatically delete remote repositories whenever you delete projects."
+                )
+            else:
+                raise ValueError(f"GitHub API error deleting repository ({res.status_code}): {res.text}")
+
     async def create_or_update_file(
         self,
         repo: str,
@@ -377,7 +431,7 @@ class GitHubClient:
 
         target_repo = repo.strip()
         if "/" not in target_repo:
-            user_login = (self._user_data or {}).get("login") or "harshithshetty4"
+            user_login = (self._user_data or {}).get("login") or get_host_git_config().get("user_name") or "Reena-2005"
             target_repo = f"{user_login}/{target_repo}"
 
         headers = self._get_headers(token)
@@ -467,6 +521,94 @@ class GitHubClient:
                 "html_url": i.get("html_url"),
                 "state": i.get("state")
             }
+
+    async def add_collaborator(
+        self,
+        repo: str,
+        username: str,
+        permission: str = "push"
+    ) -> Dict[str, Any]:
+        """
+        Invite a collaborator to the repository.
+        GitHub automatically sends an invitation email to that user.
+        Permission options: 'pull' (viewer/read), 'push' (editor/write), 'admin'
+        """
+        token = self.get_token()
+        if not token:
+            raise ValueError("GitHub integration is not connected.")
+
+        target_repo = repo.strip()
+        if "/" not in target_repo:
+            user_login = (self._user_data or {}).get("login") or get_host_git_config().get("user_name") or "Reena-2005"
+            target_repo = f"{user_login}/{target_repo}"
+
+        headers = self._get_headers(token)
+        clean_user = username.strip().lstrip("@")
+        if not clean_user:
+            return {"status": "skipped", "message": "Empty username"}
+
+        # Map RETEH roles to GitHub permissions
+        gh_perm = "push"
+        perm_lower = str(permission or "").lower()
+        if perm_lower in ("admin", "owner", "maintain"):
+            gh_perm = "admin"
+        elif perm_lower in ("viewer", "pull", "read"):
+            gh_perm = "pull"
+
+        url = f"{GITHUB_API_BASE}/repos/{target_repo}/collaborators/{clean_user}"
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.put(url, headers=headers, json={"permission": gh_perm})
+            if res.status_code in (201, 204):
+                invitation = res.json() if res.status_code == 201 else {}
+                return {
+                    "status": "invited" if res.status_code == 201 else "already_collaborator",
+                    "username": clean_user,
+                    "permission": gh_perm,
+                    "invitation_id": invitation.get("id"),
+                    "html_url": invitation.get("html_url")
+                }
+            elif res.status_code == 404:
+                logger.warning("GitHub user '@%s' not found when adding collaborator.", clean_user)
+                return {"status": "not_found", "username": clean_user}
+            elif res.status_code == 422:
+                # E.g. user is already owner or repository member
+                return {"status": "owner_or_member", "username": clean_user}
+            else:
+                logger.warning("GitHub add collaborator failed (%s): %s", res.status_code, res.text)
+                return {"status": "error", "username": clean_user, "detail": res.text}
+
+    async def remove_collaborator(
+        self,
+        repo: str,
+        username: str
+    ) -> Dict[str, Any]:
+        """
+        Remove a collaborator from the repository.
+        """
+        token = self.get_token()
+        if not token:
+            raise ValueError("GitHub integration is not connected.")
+
+        target_repo = repo.strip()
+        if "/" not in target_repo:
+            user_login = (self._user_data or {}).get("login") or get_host_git_config().get("user_name") or "Reena-2005"
+            target_repo = f"{user_login}/{target_repo}"
+
+        headers = self._get_headers(token)
+        clean_user = username.strip().lstrip("@")
+        if not clean_user:
+            return {"status": "skipped", "message": "Empty username"}
+
+        url = f"{GITHUB_API_BASE}/repos/{target_repo}/collaborators/{clean_user}"
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.delete(url, headers=headers)
+            if res.status_code in (204, 200):
+                return {"status": "removed", "username": clean_user}
+            elif res.status_code == 404:
+                return {"status": "not_found", "username": clean_user}
+            else:
+                logger.warning("GitHub remove collaborator failed (%s): %s", res.status_code, res.text)
+                return {"status": "error", "username": clean_user, "detail": res.text}
 
     async def list_pull_requests(self, repo: str, state: str = "open") -> List[Dict[str, Any]]:
         """List pull requests for a repository."""

@@ -181,6 +181,11 @@ class VisionAgent(BaseAgent):
                             "model": res.model,
                             "latency_ms": res.metrics.latency_ms
                         }
+                    logger.warning(
+                        "Vision provider '%s' returned an error: %s",
+                        resolved_provider,
+                        res.content
+                    )
             except Exception as e:
                 logger.warning(f"Vision provider '{resolved_provider}' failed: {e}. Falling back...")
 
@@ -200,6 +205,7 @@ class VisionAgent(BaseAgent):
                     "model": res.model,
                     "latency_ms": res.metrics.latency_ms
                 }
+            logger.warning("Vision model router returned an error: %s", res.content)
         except Exception as e:
             logger.warning(f"Model router vision call failed: {e}")
 
