@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity } from 'lucide-react';
-import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry, exportMemorySnapshot, importMemorySnapshot } from '../../../services/api';
+import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity, MessageSquare, CheckSquare, Square, Check } from 'lucide-react';
+import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry, exportMemorySnapshot, importMemorySnapshot, fetchConversations, deleteAllConversations, deleteConversationsBatch, deleteConversation } from '../../../services/api';
 import NewKnowledgeBaseModal from './memory/NewKnowledgeBaseModal';
 import AddMemoryModal from './memory/AddMemoryModal';
 import SearchMemoriesModal from './memory/SearchMemoriesModal';
@@ -17,7 +17,11 @@ export default function ControlMemory() {
   const [rawStats, setRawStats] = useState(null);
   const [knowledgeBases, setKnowledgeBases] = useState([]);
   const [memoryEntries, setMemoryEntries] = useState([]);
-  const [activeViewTab, setActiveViewTab] = useState('knowledge_bases'); // 'knowledge_bases' | 'stored_memories'
+  const [conversations, setConversations] = useState([]);
+  const [selectedSessionIds, setSelectedSessionIds] = useState(new Set());
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [isDeletingChats, setIsDeletingChats] = useState(false);
+  const [activeViewTab, setActiveViewTab] = useState('knowledge_bases'); // 'knowledge_bases' | 'stored_memories' | 'chat_history'
   const [isLoading, setIsLoading] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
@@ -39,7 +43,13 @@ export default function ControlMemory() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const res = await fetchMemory();
+      const [res, convsRes] = await Promise.all([
+        fetchMemory(),
+        fetchConversations().catch(() => ({ conversations: [] }))
+      ]);
+      if (convsRes && convsRes.conversations) {
+        setConversations(convsRes.conversations);
+      }
       if (res) {
         if (res.stats) {
           setRawStats(res.stats);
@@ -93,6 +103,84 @@ export default function ControlMemory() {
       showFeedback(`Memory "${title}" deleted.`);
     } catch (err) {
       console.warn('Failed to delete memory:', err);
+    }
+  };
+
+  const handleToggleSelectSession = (sessionId) => {
+    setSelectedSessionIds(prev => {
+      const next = new Set(prev);
+      if (next.has(sessionId)) {
+        next.delete(sessionId);
+      } else {
+        next.add(sessionId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = (filteredList) => {
+    const allSelected = filteredList.length > 0 && filteredList.every(c => selectedSessionIds.has(c.session_id));
+    if (allSelected) {
+      setSelectedSessionIds(new Set());
+    } else {
+      setSelectedSessionIds(new Set(filteredList.map(c => c.session_id)));
+    }
+  };
+
+  const handleDeleteSingleChat = async (sessionId, title) => {
+    if (!window.confirm(`Delete conversation "${title}"? This cannot be undone.`)) return;
+    setIsDeletingChats(true);
+    try {
+      await deleteConversation(sessionId);
+      setConversations(prev => prev.filter(c => c.session_id !== sessionId));
+      setSelectedSessionIds(prev => {
+        const next = new Set(prev);
+        next.delete(sessionId);
+        return next;
+      });
+      await loadData();
+      showFeedback(`Conversation "${title}" deleted.`);
+    } catch (err) {
+      console.warn('Failed to delete conversation:', err);
+      showFeedback(`Failed to delete conversation: ${err.message}`);
+    } finally {
+      setIsDeletingChats(false);
+    }
+  };
+
+  const handleDeleteSelectedChats = async () => {
+    const count = selectedSessionIds.size;
+    if (count === 0) return;
+    if (!window.confirm(`Delete ${count} selected chat conversation${count > 1 ? 's' : ''}? All associated messages will be permanently removed.`)) return;
+    setIsDeletingChats(true);
+    try {
+      await deleteConversationsBatch(Array.from(selectedSessionIds));
+      setConversations(prev => prev.filter(c => !selectedSessionIds.has(c.session_id)));
+      setSelectedSessionIds(new Set());
+      await loadData();
+      showFeedback(`Deleted ${count} chat conversation${count > 1 ? 's' : ''}.`);
+    } catch (err) {
+      console.warn('Failed to delete selected conversations:', err);
+      showFeedback(`Failed to delete selected: ${err.message}`);
+    } finally {
+      setIsDeletingChats(false);
+    }
+  };
+
+  const handleDeleteAllChats = async () => {
+    if (!window.confirm('Are you sure you want to delete ALL chat conversations and message history? This action cannot be undone.')) return;
+    setIsDeletingChats(true);
+    try {
+      const res = await deleteAllConversations();
+      setConversations([]);
+      setSelectedSessionIds(new Set());
+      await loadData();
+      showFeedback(`All chat conversations cleared (${res?.deleted_sessions || 0} removed).`);
+    } catch (err) {
+      console.warn('Failed to delete all conversations:', err);
+      showFeedback(`Failed to clear conversations: ${err.message}`);
+    } finally {
+      setIsDeletingChats(false);
     }
   };
 
@@ -328,7 +416,7 @@ export default function ControlMemory() {
           <div className="glass-card" style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               {/* Segmented Switcher */}
-              <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.04)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.04)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border-color)', gap: '2px' }}>
                 <button
                   onClick={() => setActiveViewTab('knowledge_bases')}
                   style={{
@@ -359,11 +447,30 @@ export default function ControlMemory() {
                 >
                   Stored Memories ({memoryEntries.length})
                 </button>
+                <button
+                  onClick={() => setActiveViewTab('chat_history')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: activeViewTab === 'chat_history' ? 'var(--accent-gradient)' : 'transparent',
+                    color: activeViewTab === 'chat_history' ? '#ffffff' : 'var(--text-secondary)',
+                    fontWeight: activeViewTab === 'chat_history' ? 600 : 500,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <MessageSquare size={13} />
+                  Chat History ({conversations.length})
+                </button>
               </div>
 
               {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: '8px' }}>
-                {activeViewTab === 'knowledge_bases' ? (
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                {activeViewTab === 'knowledge_bases' && (
                   <button 
                     onClick={() => setIsNewKbModalOpen(true)}
                     className="btn btn-primary" 
@@ -371,7 +478,8 @@ export default function ControlMemory() {
                   >
                     <Plus size={14} /> New Knowledge Base
                   </button>
-                ) : (
+                )}
+                {activeViewTab === 'stored_memories' && (
                   <button 
                     onClick={() => setIsAddMemoryModalOpen(true)}
                     className="btn btn-primary" 
@@ -379,6 +487,50 @@ export default function ControlMemory() {
                   >
                     <Sparkles size={14} /> Add Memory Fact
                   </button>
+                )}
+                {activeViewTab === 'chat_history' && (
+                  <>
+                    {selectedSessionIds.size > 0 && (
+                      <button 
+                        onClick={handleDeleteSelectedChats}
+                        disabled={isDeletingChats}
+                        className="btn" 
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.8rem',
+                          background: 'rgba(239, 68, 68, 0.15)',
+                          borderColor: '#ef4444',
+                          color: '#ef4444',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Trash2 size={14} /> Delete Selected ({selectedSessionIds.size})
+                      </button>
+                    )}
+                    {conversations.length > 0 && (
+                      <button 
+                        onClick={handleDeleteAllChats}
+                        disabled={isDeletingChats}
+                        className="btn" 
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.8rem',
+                          background: 'rgba(239, 68, 68, 0.08)',
+                          borderColor: 'rgba(239, 68, 68, 0.3)',
+                          color: '#ef4444',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Trash2 size={14} /> Clear All Chats
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -508,6 +660,163 @@ export default function ControlMemory() {
                 </table>
               </div>
             )}
+
+            {/* View 3: Chat Conversations Table */}
+            {activeViewTab === 'chat_history' && (() => {
+              const filteredConversations = conversations.filter(c => {
+                if (!chatSearchQuery.trim()) return true;
+                const q = chatSearchQuery.toLowerCase();
+                return (c.title || '').toLowerCase().includes(q) ||
+                       (c.preview || '').toLowerCase().includes(q) ||
+                       (c.session_id || '').toLowerCase().includes(q);
+              });
+
+              const allFilteredSelected = filteredConversations.length > 0 && filteredConversations.every(c => selectedSessionIds.has(c.session_id));
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {/* Search and Filter Bar */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+                      <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                      <input
+                        type="text"
+                        value={chatSearchQuery}
+                        onChange={(e) => setChatSearchQuery(e.target.value)}
+                        placeholder="Search conversations by title, snippet, or session ID..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px 8px 34px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-color)',
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.82rem',
+                          outline: 'none'
+                        }}
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span>Showing <strong>{filteredConversations.length}</strong> of <strong>{conversations.length}</strong> chats</span>
+                      {selectedSessionIds.size > 0 && (
+                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444' }}>
+                          {selectedSessionIds.size} selected
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Table */}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+                          <th style={{ padding: '12px 14px', width: '38px', textAlign: 'center' }}>
+                            <input 
+                              type="checkbox"
+                              checked={allFilteredSelected}
+                              onChange={() => handleToggleSelectAll(filteredConversations)}
+                              disabled={filteredConversations.length === 0}
+                              style={{ cursor: 'pointer', accentColor: 'var(--accent-primary)', width: '14px', height: '14px' }}
+                              title="Select / Deselect All Visible"
+                            />
+                          </th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Conversation / Topic</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Messages</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Last Active</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Content Preview</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {conversations.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '42px 20px', color: 'var(--text-muted)' }}>
+                              <MessageSquare size={32} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
+                              <div>No chat conversations found in database.</div>
+                              <div style={{ fontSize: '0.78rem', marginTop: '4px' }}>Start a session in the Chat window to view records here.</div>
+                            </td>
+                          </tr>
+                        ) : filteredConversations.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--text-muted)' }}>
+                              No chat conversations match your search query "{chatSearchQuery}".
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredConversations.map((conv) => {
+                            const isSelected = selectedSessionIds.has(conv.session_id);
+                            return (
+                              <tr 
+                                key={conv.session_id} 
+                                style={{ 
+                                  borderBottom: '1px solid var(--border-color)',
+                                  background: isSelected ? 'rgba(139, 92, 246, 0.08)' : 'transparent',
+                                  transition: 'background 0.15s ease'
+                                }}
+                              >
+                                <td style={{ padding: '12px 14px', textAlign: 'center' }}>
+                                  <input 
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => handleToggleSelectSession(conv.session_id)}
+                                    style={{ cursor: 'pointer', accentColor: 'var(--accent-primary)', width: '14px', height: '14px' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '12px 14px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <div style={{ 
+                                      padding: '6px', 
+                                      borderRadius: '6px', 
+                                      background: 'rgba(59, 130, 246, 0.1)', 
+                                      color: 'var(--accent-blue)',
+                                      display: 'flex',
+                                      alignItems: 'center'
+                                    }}>
+                                      <MessageSquare size={15} />
+                                    </div>
+                                    <div>
+                                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {conv.title || 'Untitled Conversation'}
+                                      </div>
+                                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                                        {conv.session_id.slice(0, 16)}...
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td style={{ padding: '12px 14px' }}>
+                                  <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa', fontSize: '0.75rem' }}>
+                                    {conv.message_count || 0} msgs
+                                  </span>
+                                </td>
+                                <td style={{ padding: '12px 14px', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
+                                  {conv.updated}
+                                </td>
+                                <td style={{ padding: '12px 14px', color: 'var(--text-secondary)', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
+                                  {conv.preview || conv.summary || 'No preview text'}
+                                </td>
+                                <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                                  <button 
+                                    onClick={() => handleDeleteSingleChat(conv.session_id, conv.title)} 
+                                    disabled={isDeletingChats}
+                                    className="btn-icon" 
+                                    title="Delete Conversation"
+                                    style={{ color: '#ef4444' }}
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -577,6 +886,11 @@ export default function ControlMemory() {
                   title: 'Import Data (JSON)', 
                   icon: Upload, 
                   action: () => fileInputRef.current?.click() 
+                },
+                { 
+                  title: 'Manage Chat History', 
+                  icon: MessageSquare, 
+                  action: () => setActiveViewTab('chat_history') 
                 },
                 { 
                   title: 'Export Memories (JSON)', 

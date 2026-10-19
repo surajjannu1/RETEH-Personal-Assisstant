@@ -177,6 +177,19 @@ export async function deleteConversation(sessionId) {
   });
 }
 
+export async function deleteAllConversations() {
+  return fetchApi('/chat/conversations', {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteConversationsBatch(sessionIds) {
+  return fetchApi('/chat/conversations/batch-delete', {
+    method: 'POST',
+    body: JSON.stringify({ session_ids: sessionIds }),
+  });
+}
+
 export async function fetchSkills() {
   return fetchApi('/skills');
 }

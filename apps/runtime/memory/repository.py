@@ -108,6 +108,92 @@ class MemoryRepository:
     async def get_messages(self, session_id: str, limit: int = 50) -> List[Dict[str, str]]:
         return await asyncio.to_thread(self._get_messages_sync, session_id, limit)
 
+    def _delete_all_sessions_sync(self) -> int:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            cur = conn.execute("SELECT COUNT(*) FROM sessions")
+            cnt = cur.fetchone()[0]
+            conn.execute("DELETE FROM messages")
+            conn.execute("DELETE FROM sessions")
+            try:
+                conn.execute("DELETE FROM messages_fts")
+            except Exception:
+                pass
+            conn.commit()
+            return cnt
+
+    async def delete_all_sessions(self) -> int:
+        return await asyncio.to_thread(self._delete_all_sessions_sync)
+
+    def _delete_sessions_batch_sync(self, session_ids: List[str]) -> int:
+        self.db._init_db_sync()
+        if not session_ids:
+            return 0
+        with sqlite3.connect(self.db.db_path) as conn:
+            placeholders = ",".join("?" for _ in session_ids)
+            conn.execute(f"DELETE FROM messages WHERE session_id IN ({placeholders})", session_ids)
+            cur = conn.execute(f"DELETE FROM sessions WHERE session_id IN ({placeholders})", session_ids)
+            conn.commit()
+            return cur.rowcount
+
+    async def delete_sessions_batch(self, session_ids: List[str]) -> int:
+        return await asyncio.to_thread(self._delete_sessions_batch_sync, session_ids)
+
+    def _list_all_sessions_sync(self, limit: int = 100) -> List[Dict[str, Any]]:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute(
+                """
+                SELECT s.session_id, s.created_at, s.updated_at, s.summary,
+                       COUNT(m.id) as message_count
+                FROM sessions s
+                LEFT JOIN messages m ON m.session_id = s.session_id
+                WHERE s.session_id NOT LIKE 'bench_%' AND s.session_id NOT LIKE 'test_%'
+                GROUP BY s.session_id
+                ORDER BY s.updated_at DESC
+                LIMIT ?
+                """,
+                (limit,)
+            )
+            rows = cursor.fetchall()
+            sessions = []
+            for r in rows:
+                sid = r["session_id"]
+                m_cur = conn.execute(
+                    "SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id ASC LIMIT 1",
+                    (sid,)
+                )
+                first_m = m_cur.fetchone()
+                first_txt = clean_session_references(first_m["content"]) if first_m else ""
+                title = first_txt[:40].strip() if first_txt else f"Session {sid[:8]}"
+
+                diff = time.time() - (r["updated_at"] or time.time())
+                if diff < 60:
+                    time_ago = "Just now"
+                elif diff < 3600:
+                    time_ago = f"{int(diff // 60)}m ago"
+                elif diff < 86400:
+                    time_ago = f"{int(diff // 3600)}h ago"
+                else:
+                    time_ago = f"{int(diff // 86400)}d ago"
+
+                sessions.append({
+                    "id": sid,
+                    "session_id": sid,
+                    "title": title,
+                    "preview": first_txt[:100] if first_txt else (r["summary"] or "Chat conversation"),
+                    "summary": r["summary"],
+                    "message_count": r["message_count"],
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                    "updated": time_ago
+                })
+            return sessions
+
+    async def list_all_sessions(self, limit: int = 100) -> List[Dict[str, Any]]:
+        return await asyncio.to_thread(self._list_all_sessions_sync, limit)
+
     def _save_memory_sync(self, key: str, value: str, category: str = "general"):
         self.db._init_db_sync()
         now = time.time()

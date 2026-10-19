@@ -38,33 +38,15 @@ class DocumentAnalyzeRequest(BaseModel):
 import sqlite3
 from apps.runtime.memory.database import db_instance
 
+class BatchDeleteSessionsRequest(BaseModel):
+    session_ids: List[str]
+
+
 @router.get("/chat/conversations")
 async def list_conversations():
     try:
-        db_instance._init_db_sync()
-        with sqlite3.connect(db_instance.db_path) as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.execute(
-                "SELECT session_id, updated_at FROM sessions "
-                "WHERE session_id NOT LIKE 'bench_%' AND session_id NOT LIKE 'test_%' "
-                "ORDER BY updated_at DESC LIMIT 20"
-            )
-            rows = cursor.fetchall()
-            convs = []
-            for r in rows:
-                sid = r["session_id"]
-                msg_cursor = conn.execute("SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id ASC LIMIT 1", (sid,))
-                first_msg = msg_cursor.fetchone()
-                title = first_msg["content"][:30] if first_msg else f"Session {sid[:8]}"
-                preview = first_msg["content"] if first_msg else "Chat session"
-                convs.append({
-                    "id": sid,
-                    "group": "Today",
-                    "title": title,
-                    "preview": preview,
-                    "time": "Recent"
-                })
-            return {"conversations": convs}
+        convs = await memory_repository.list_all_sessions(limit=50)
+        return {"conversations": convs}
     except Exception as e:
         return {"conversations": []}
 
@@ -85,6 +67,32 @@ async def get_session_messages(session_id: str):
         return {"messages": formatted}
     except Exception as e:
         return {"messages": []}
+
+@router.delete("/chat/conversations")
+async def delete_all_conversations():
+    """
+    Deletes all chat conversations and messages at once from SQLite.
+    """
+    try:
+        deleted_count = await memory_repository.delete_all_sessions()
+        return {"status": "cleared", "deleted_sessions": deleted_count}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to clear all conversations: {e}")
+
+@router.post("/chat/conversations/batch-delete")
+async def delete_conversations_batch_endpoint(payload: BatchDeleteSessionsRequest):
+    """
+    Selectively deletes multiple selected chat conversations and messages.
+    """
+    try:
+        deleted_count = await memory_repository.delete_sessions_batch(payload.session_ids)
+        return {
+            "status": "success",
+            "deleted_count": deleted_count,
+            "session_ids": payload.session_ids
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete batch conversations: {e}")
 
 @router.delete("/chat/conversations/{session_id}")
 async def delete_conversation(session_id: str):
