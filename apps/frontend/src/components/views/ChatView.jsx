@@ -2860,6 +2860,142 @@ export default function ChatView() {
     }
   };
 
+  const renderAttachmentThumbnail = () => {
+    if (!attachedFile) return null;
+    const isPdf = attachedFile.name?.toLowerCase().endsWith('.pdf');
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', paddingLeft: '2px' }}>
+        <div
+          style={{
+            width: '76px',
+            height: '76px',
+            borderRadius: '14px',
+            position: 'relative',
+            overflow: 'hidden',
+            background: isPdf ? '#1e1e24' : 'rgba(255, 255, 255, 0.06)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            flexShrink: 0,
+            cursor: 'pointer'
+          }}
+          onClick={() => {
+            if (attachedFile.dataUrl && attachedFile.isImage) {
+              window.open(attachedFile.dataUrl, '_blank');
+            }
+          }}
+        >
+          {attachedFile.isImage && attachedFile.dataUrl ? (
+            <img
+              src={attachedFile.dataUrl}
+              alt={attachedFile.name}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#26262a' }}>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '6px 8px 0 8px', gap: '3px' }}>
+                <div style={{ width: '32px', height: '3px', background: 'rgba(255, 255, 255, 0.25)', borderRadius: '2px' }} />
+                <div style={{ width: '24px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
+                <div style={{ width: '28px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
+              </div>
+              <div
+                style={{
+                  background: 'rgba(15, 15, 18, 0.95)',
+                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                  padding: '4px 6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  width: '100%',
+                  boxSizing: 'border-box'
+                }}
+              >
+                {isPdf ? (
+                  <div style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '0.55rem',
+                    fontWeight: 800,
+                    padding: '1px 3px',
+                    borderRadius: '3px',
+                    lineHeight: '1',
+                    flexShrink: 0
+                  }}>
+                    PDF
+                  </div>
+                ) : (
+                  <FileText size={11} color="#a78bfa" style={{ flexShrink: 0 }} />
+                )}
+                <span
+                  style={{
+                    fontSize: '0.62rem',
+                    color: '#e2e8f0',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    width: '100%'
+                  }}
+                  title={attachedFile.name}
+                >
+                  {attachedFile.name}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Loading spinner while uploading/parsing (ChatGPT Screenshot 1) */}
+          {isParsingDoc && (
+            <div style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0, 0, 0, 0.65)',
+              backdropFilter: 'blur(2px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 3
+            }}>
+              <div className="chatgpt-upload-spinner" />
+            </div>
+          )}
+
+          {/* Circular remove button (X) hovering on top-right */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setAttachedFile(null);
+            }}
+            title="Remove attachment"
+            style={{
+              position: 'absolute',
+              top: '4px',
+              right: '4px',
+              width: '18px',
+              height: '18px',
+              borderRadius: '50%',
+              background: 'rgba(20, 20, 24, 0.85)',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              padding: 0,
+              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.6)',
+              zIndex: 5
+            }}
+          >
+            <X size={10} strokeWidth={2.5} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const processQueuedItem = (queuedItem) => {
     if (!queuedItem) return;
     setInputMsg(queuedItem.text);
@@ -3557,16 +3693,16 @@ export default function ChatView() {
                 </p>
               </div>
 
-              {/* Single-Row Central Floating Input Capsule */}
+              {/* Central Floating Input Capsule (ChatGPT Card Layout) */}
               <form
                 onSubmit={handleSend}
                 className="floating-input-capsule"
                 style={{
                   width: '100%',
                   position: 'relative',
-                  padding: '8px 10px 8px 14px',
+                  padding: '12px 14px 10px 14px',
                   display: 'flex',
-                  alignItems: 'flex-end',
+                  flexDirection: 'column',
                   gap: '8px',
                   borderRadius: '24px',
                   background: 'rgba(18, 18, 22, 0.85)',
@@ -3585,152 +3721,19 @@ export default function ChatView() {
                   />
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, paddingBottom: '3px' }}>
-                  <ComposerActionMenu
-                    isOpen={isActionMenuOpen}
-                    onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                    onUploadClick={() => fileInputRef.current?.click()}
-                    webSearchActive={webSearchActive}
-                    onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
-                    taskModeActive={taskModeActive}
-                    onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                    onScreenAnalyze={() => {
-                      setScreenAnalyzeActive(true);
-                      setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
-                    }}
-                    onTriggerGithubPrompt={handleTriggerGithubPrompt}
-                    githubStatus={githubStatus}
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      fileInputRef.current?.click();
-                    }}
-                    className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
-                    title="Attach File"
-                  >
-                    <Paperclip size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWebSearchActive(!webSearchActive)}
-                    className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
-                    title="Toggle Live Web Search"
-                  >
-                    <Globe size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerGithubPrompt('/github repos')}
-                    className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
-                    title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
-                    style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
-                  >
-                    <GitBranch size={18} />
-                  </button>
-                </div>
+                {/* ChatGPT Top File Attachment Thumbnail */}
+                {renderAttachmentThumbnail()}
 
-                {webSearchActive && (
-                  <div style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '3px 10px',
-                    borderRadius: '12px',
-                    background: 'rgba(59, 130, 246, 0.18)',
-                    border: '1px solid rgba(59, 130, 246, 0.4)',
-                    color: '#60a5fa',
-                    fontSize: '0.8rem',
-                    flexShrink: 0,
-                    marginBottom: '3px'
-                  }}>
-                    <Globe size={13} />
-                    <span>Web Search On</span>
-                    <button
-                      type="button"
-                      onClick={() => setWebSearchActive(false)}
-                      style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', display: 'flex', padding: 0 }}
-                      title="Turn off Web Search"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                )}
-
-                {taskModeActive && (
-                  <div style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '3px 10px',
-                    borderRadius: '12px',
-                    background: 'rgba(234, 179, 8, 0.18)',
-                    border: '1px solid rgba(234, 179, 8, 0.4)',
-                    color: '#facc15',
-                    fontSize: '0.8rem',
-                    flexShrink: 0,
-                    marginBottom: '3px'
-                  }}>
-                    <Sparkles size={13} />
-                    <span>Task Mode</span>
-                    <button
-                      type="button"
-                      onClick={() => setTaskModeActive(false)}
-                      style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
-                      title="Turn off Task Mode"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                )}
-
-                {attachedFile && (
-                  <div style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '3px 10px',
-                    borderRadius: '12px',
-                    background: 'rgba(139, 92, 246, 0.18)',
-                    border: '1px solid rgba(139, 92, 246, 0.4)',
-                    color: '#c084fc',
-                    fontSize: '0.8rem',
-                    flexShrink: 0,
-                    marginBottom: '3px'
-                  }}>
-                    <FileText size={13} />
-                    <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {attachedFile.name}
-                    </span>
-                    {isParsingDoc ? (
-                      <span style={{ fontSize: '0.72rem', color: '#a78bfa' }}>Parsing...</span>
-                    ) : (
-                      <span style={{ fontSize: '0.72rem', color: '#34d399' }}>✓</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setAttachedFile(null)}
-                      style={{ background: 'transparent', border: 'none', color: '#c084fc', cursor: 'pointer', display: 'flex', padding: 0 }}
-                      title="Remove Attachment"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                )}
-
+                {/* Main Textarea */}
                 <textarea
                   ref={heroInputRef}
                   rows={1}
-                  placeholder="Ask RETEH anything... (Type / for skills, Shift+Enter for new line)"
+                  placeholder={attachedFile ? "Ask RETEH about this file... (Type / for skills, Shift+Enter for new line)" : "Ask RETEH anything... (Type / for skills, Shift+Enter for new line)"}
                   value={inputMsg}
                   onChange={(e) => handleInputChange(e.target.value)}
                   onKeyDown={handleInputKeyDown}
                   style={{
-                    flex: 1,
+                    width: '100%',
                     background: 'transparent',
                     border: 'none',
                     outline: 'none',
@@ -3738,7 +3741,7 @@ export default function ChatView() {
                     fontFamily: 'inherit',
                     fontSize: '0.95rem',
                     lineHeight: '1.45',
-                    padding: '4px 6px',
+                    padding: '2px 4px',
                     resize: 'none',
                     overflowY: 'auto',
                     minHeight: '26px',
@@ -3749,83 +3752,189 @@ export default function ChatView() {
                   }}
                 />
 
-                {voiceActive && (
-                  <div style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '3px 10px',
-                    borderRadius: '12px',
-                    background: 'rgba(239, 68, 68, 0.2)',
-                    border: '1px solid rgba(239, 68, 68, 0.5)',
-                    color: '#f87171',
-                    fontSize: '0.8rem',
-                    flexShrink: 0,
-                    marginBottom: '3px'
-                  }}>
-                    <Mic size={13} className="spin-slow" />
-                    <span>Listening...</span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, paddingBottom: '2px' }}>
-                  <button
-                    type="button"
-                    onClick={handleToggleVoiceInput}
-                    className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
-                    title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
-                    style={{
-                      color: voiceActive ? '#ef4444' : undefined,
-                      background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
-                      border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
-                    }}
-                  >
-                    <Mic size={18} />
-                  </button>
-                  {isThinking ? (
+                {/* Bottom Action Bar */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginTop: '2px' }}>
+                  {/* Left Toolbar */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <ComposerActionMenu
+                      isOpen={isActionMenuOpen}
+                      onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                      onUploadClick={() => fileInputRef.current?.click()}
+                      webSearchActive={webSearchActive}
+                      onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
+                      taskModeActive={taskModeActive}
+                      onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+                      onScreenAnalyze={() => {
+                        setScreenAnalyzeActive(true);
+                        setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
+                      }}
+                      onTriggerGithubPrompt={handleTriggerGithubPrompt}
+                      githubStatus={githubStatus}
+                    />
                     <button
                       type="button"
-                      onClick={handleStopGeneration}
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '50%',
-                        padding: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        background: 'rgba(239, 68, 68, 0.2)',
-                        border: '1px solid rgba(239, 68, 68, 0.45)',
-                        color: '#f87171',
-                        cursor: 'pointer',
-                        boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
-                        transition: 'all 0.2s ease'
+                      tabIndex={-1}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        fileInputRef.current?.click();
                       }}
-                      title="Stop Generating"
+                      className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
+                      title="Attach File"
                     >
-                      <Square size={13} fill="#f87171" />
+                      <Paperclip size={18} />
                     </button>
-                  ) : (
                     <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={!inputMsg.trim() && !attachedFile}
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '50%',
-                        padding: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0
-                      }}
-                      title="Send Message"
+                      type="button"
+                      onClick={() => setWebSearchActive(!webSearchActive)}
+                      className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
+                      title="Toggle Live Web Search"
                     >
-                      <Send size={16} />
+                      <Globe size={18} />
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerGithubPrompt('/github repos')}
+                      className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
+                      title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
+                      style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
+                    >
+                      <GitBranch size={18} />
+                    </button>
+
+                    {webSearchActive && (
+                      <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '3px 10px',
+                        borderRadius: '12px',
+                        background: 'rgba(59, 130, 246, 0.18)',
+                        border: '1px solid rgba(59, 130, 246, 0.4)',
+                        color: '#60a5fa',
+                        fontSize: '0.8rem',
+                        flexShrink: 0
+                      }}>
+                        <Globe size={13} />
+                        <span>Web Search On</span>
+                        <button
+                          type="button"
+                          onClick={() => setWebSearchActive(false)}
+                          style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', display: 'flex', padding: 0 }}
+                          title="Turn off Web Search"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+
+                    {taskModeActive && (
+                      <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '3px 10px',
+                        borderRadius: '12px',
+                        background: 'rgba(234, 179, 8, 0.18)',
+                        border: '1px solid rgba(234, 179, 8, 0.4)',
+                        color: '#facc15',
+                        fontSize: '0.8rem',
+                        flexShrink: 0
+                      }}>
+                        <Sparkles size={13} />
+                        <span>Task Mode</span>
+                        <button
+                          type="button"
+                          onClick={() => setTaskModeActive(false)}
+                          style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
+                          title="Turn off Task Mode"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Toolbar */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {voiceActive && (
+                      <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '3px 10px',
+                        borderRadius: '12px',
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        border: '1px solid rgba(239, 68, 68, 0.5)',
+                        color: '#f87171',
+                        fontSize: '0.8rem',
+                        flexShrink: 0
+                      }}>
+                        <Mic size={13} className="spin-slow" />
+                        <span>Listening...</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceInput}
+                      className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
+                      title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
+                      style={{
+                        color: voiceActive ? '#ef4444' : undefined,
+                        background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
+                        border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
+                      }}
+                    >
+                      <Mic size={18} />
+                    </button>
+
+                    {isThinking ? (
+                      <button
+                        type="button"
+                        onClick={handleStopGeneration}
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '50%',
+                          padding: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                          background: 'rgba(239, 68, 68, 0.2)',
+                          border: '1px solid rgba(239, 68, 68, 0.45)',
+                          color: '#f87171',
+                          cursor: 'pointer',
+                          boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
+                          transition: 'all 0.2s ease'
+                        }}
+                        title="Stop Generating"
+                      >
+                        <Square size={13} fill="#f87171" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={!inputMsg.trim() && !attachedFile}
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '50%',
+                          padding: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                        title="Send Message"
+                      >
+                        <Send size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </form>
 
@@ -3984,42 +4093,76 @@ export default function ChatView() {
                                 className="doc-file-card"
                                 style={{
                                   cursor: 'pointer',
-                                  background: 'rgba(255, 255, 255, 0.05)',
-                                  border: '1px solid rgba(168, 85, 247, 0.3)',
-                                  borderRadius: '12px',
-                                  padding: '10px 14px',
+                                  background: 'rgba(255, 255, 255, 0.08)',
+                                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                                  borderRadius: '14px',
+                                  padding: '8px 14px',
                                   display: 'flex',
                                   alignItems: 'center',
                                   gap: '12px',
-                                  maxWidth: '380px'
+                                  maxWidth: '380px',
+                                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+                                  transition: 'background 0.2s ease, border-color 0.2s ease'
                                 }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'}
+                                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
                               >
-                                <div style={{
-                                  width: '34px',
-                                  height: '34px',
-                                  borderRadius: '8px',
-                                  background: 'rgba(168, 85, 247, 0.15)',
-                                  color: '#c084fc',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  flexShrink: 0
-                                }}>
-                                  <FileText size={18} />
-                                </div>
+                                {msg.attachment.name?.toLowerCase().endsWith('.pdf') ? (
+                                  <div style={{
+                                    width: '36px',
+                                    height: '36px',
+                                    borderRadius: '8px',
+                                    background: 'rgba(239, 68, 68, 0.16)',
+                                    border: '1px solid rgba(239, 68, 68, 0.35)',
+                                    color: '#ef4444',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                    fontWeight: 800,
+                                    fontSize: '0.62rem',
+                                    letterSpacing: '0.5px'
+                                  }}>
+                                    PDF
+                                  </div>
+                                ) : (
+                                  <div style={{
+                                    width: '36px',
+                                    height: '36px',
+                                    borderRadius: '8px',
+                                    background: 'rgba(168, 85, 247, 0.15)',
+                                    border: '1px solid rgba(168, 85, 247, 0.3)',
+                                    color: '#c084fc',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0
+                                  }}>
+                                    <FileText size={18} />
+                                  </div>
+                                )}
                                 <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg.attachment.name}>
+                                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#ffffff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg.attachment.name}>
                                     {msg.attachment.name}
                                   </div>
-                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span>{msg.attachment.type || 'Document'}</span>
-                                    <span>•</span>
-                                    {msg.attachment.pageCount && <span>{msg.attachment.pageCount} pages •</span>}
-                                    <span>{msg.attachment.size}</span>
+                                  <div style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px' }}>
+                                    <span>{msg.attachment.name?.toLowerCase().endsWith('.pdf') ? 'PDF' : (msg.attachment.type || 'Document')}</span>
+                                    {msg.attachment.size && (
+                                      <>
+                                        <span>•</span>
+                                        <span>{msg.attachment.size}</span>
+                                      </>
+                                    )}
+                                    {msg.attachment.pageCount && (
+                                      <>
+                                        <span>•</span>
+                                        <span>{msg.attachment.pageCount} pages</span>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                                 <button className="btn-icon" title="Inspect Document" style={{ flexShrink: 0, padding: '4px' }}>
-                                  <Eye size={15} color="var(--accent-primary)" />
+                                  <Eye size={15} color="#a78bfa" />
                                 </button>
                               </div>
                             )
@@ -4661,9 +4804,9 @@ export default function ChatView() {
                 width: '100%',
                 maxWidth: '840px',
                 position: 'relative',
-                padding: '8px 10px 8px 14px',
+                padding: '12px 14px 10px 14px',
                 display: 'flex',
-                alignItems: 'flex-end',
+                flexDirection: 'column',
                 gap: '8px',
                 borderRadius: '24px',
                 background: 'rgba(18, 18, 22, 0.85)',
@@ -4682,152 +4825,19 @@ export default function ChatView() {
                 />
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, paddingBottom: '3px' }}>
-                <ComposerActionMenu
-                  isOpen={isActionMenuOpen}
-                  onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                  onUploadClick={() => fileInputRef.current?.click()}
-                  webSearchActive={webSearchActive}
-                  onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
-                  taskModeActive={taskModeActive}
-                  onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                  onScreenAnalyze={() => {
-                    setScreenAnalyzeActive(true);
-                    setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
-                  }}
-                  onTriggerGithubPrompt={handleTriggerGithubPrompt}
-                  githubStatus={githubStatus}
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.currentTarget.blur();
-                    fileInputRef.current?.click();
-                  }}
-                  className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
-                  title="Attach File"
-                >
-                  <Paperclip size={18} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWebSearchActive(!webSearchActive)}
-                  className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
-                  title="Toggle Live Web Search"
-                >
-                  <Globe size={18} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTriggerGithubPrompt('/github repos')}
-                  className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
-                  title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
-                  style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
-                >
-                  <GitBranch size={18} />
-                </button>
-              </div>
+              {/* ChatGPT Top File Attachment Thumbnail */}
+              {renderAttachmentThumbnail()}
 
-              {webSearchActive && (
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  background: 'rgba(59, 130, 246, 0.18)',
-                  border: '1px solid rgba(59, 130, 246, 0.4)',
-                  color: '#60a5fa',
-                  fontSize: '0.8rem',
-                  flexShrink: 0,
-                  marginBottom: '3px'
-                }}>
-                  <Globe size={13} />
-                  <span>Web Search On</span>
-                  <button
-                    type="button"
-                    onClick={() => setWebSearchActive(false)}
-                    style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', display: 'flex', padding: 0 }}
-                    title="Turn off Web Search"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              )}
-
-              {taskModeActive && (
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  background: 'rgba(234, 179, 8, 0.18)',
-                  border: '1px solid rgba(234, 179, 8, 0.4)',
-                  color: '#facc15',
-                  fontSize: '0.8rem',
-                  flexShrink: 0,
-                  marginBottom: '3px'
-                }}>
-                  <Sparkles size={13} />
-                  <span>Task Mode</span>
-                  <button
-                    type="button"
-                    onClick={() => setTaskModeActive(false)}
-                    style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
-                    title="Turn off Task Mode"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              )}
-
-              {attachedFile && (
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  background: 'rgba(139, 92, 246, 0.18)',
-                  border: '1px solid rgba(139, 92, 246, 0.4)',
-                  color: '#c084fc',
-                  fontSize: '0.8rem',
-                  flexShrink: 0,
-                  marginBottom: '3px'
-                }}>
-                  <FileText size={13} />
-                  <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {attachedFile.name}
-                  </span>
-                  {isParsingDoc ? (
-                    <span style={{ fontSize: '0.72rem', color: '#a78bfa' }}>Parsing...</span>
-                  ) : (
-                    <span style={{ fontSize: '0.72rem', color: '#34d399' }}>✓</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setAttachedFile(null)}
-                    style={{ background: 'transparent', border: 'none', color: '#c084fc', cursor: 'pointer', display: 'flex', padding: 0 }}
-                    title="Remove Attachment"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              )}
-
+              {/* Main Textarea */}
               <textarea
                 ref={bottomInputRef}
                 rows={1}
-                placeholder="Type a message... (Type / for skills, Shift+Enter for new line)"
+                placeholder={attachedFile ? "Ask RETEH about this file... (Type / for skills, Shift+Enter for new line)" : "Type a message... (Type / for skills, Shift+Enter for new line)"}
                 value={inputMsg}
                 onChange={(e) => handleInputChange(e.target.value)}
                 onKeyDown={handleInputKeyDown}
                 style={{
-                  flex: 1,
+                  width: '100%',
                   background: 'transparent',
                   border: 'none',
                   outline: 'none',
@@ -4835,7 +4845,7 @@ export default function ChatView() {
                   fontFamily: 'inherit',
                   fontSize: '0.95rem',
                   lineHeight: '1.45',
-                  padding: '4px 6px',
+                  padding: '2px 4px',
                   resize: 'none',
                   overflowY: 'auto',
                   minHeight: '26px',
@@ -4846,83 +4856,189 @@ export default function ChatView() {
                 }}
               />
 
-              {voiceActive && (
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  background: 'rgba(239, 68, 68, 0.2)',
-                  border: '1px solid rgba(239, 68, 68, 0.5)',
-                  color: '#f87171',
-                  fontSize: '0.8rem',
-                  flexShrink: 0,
-                  marginBottom: '3px'
-                }}>
-                  <Mic size={13} className="spin-slow" />
-                  <span>Listening...</span>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, paddingBottom: '2px' }}>
-                <button
-                  type="button"
-                  onClick={handleToggleVoiceInput}
-                  className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
-                  title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
-                  style={{
-                    color: voiceActive ? '#ef4444' : undefined,
-                    background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
-                    border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
-                  }}
-                >
-                  <Mic size={18} />
-                </button>
-                {isThinking ? (
+              {/* Bottom Action Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginTop: '2px' }}>
+                {/* Left Toolbar */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <ComposerActionMenu
+                    isOpen={isActionMenuOpen}
+                    onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                    onUploadClick={() => fileInputRef.current?.click()}
+                    webSearchActive={webSearchActive}
+                    onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
+                    taskModeActive={taskModeActive}
+                    onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
+                    onScreenAnalyze={() => {
+                      setScreenAnalyzeActive(true);
+                      setInputMsg("RETEH, please analyze my current screen and assist with any visual elements or code errors.");
+                    }}
+                    onTriggerGithubPrompt={handleTriggerGithubPrompt}
+                    githubStatus={githubStatus}
+                  />
                   <button
                     type="button"
-                    onClick={handleStopGeneration}
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '50%',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                      background: 'rgba(239, 68, 68, 0.2)',
-                      border: '1px solid rgba(239, 68, 68, 0.45)',
-                      color: '#f87171',
-                      cursor: 'pointer',
-                      boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
-                      transition: 'all 0.2s ease'
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      fileInputRef.current?.click();
                     }}
-                    title="Stop Generating"
+                    className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
+                    title="Attach File"
                   >
-                    <Square size={13} fill="#f87171" />
+                    <Paperclip size={18} />
                   </button>
-                ) : (
                   <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={!inputMsg.trim() && !attachedFile}
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '50%',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                    title="Send Message"
+                    type="button"
+                    onClick={() => setWebSearchActive(!webSearchActive)}
+                    className={`capsule-icon-btn ${webSearchActive ? 'active' : ''}`}
+                    title="Toggle Live Web Search"
                   >
-                    <Send size={16} />
+                    <Globe size={18} />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerGithubPrompt('/github repos')}
+                    className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
+                    title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
+                    style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
+                  >
+                    <GitBranch size={18} />
+                  </button>
+
+                  {webSearchActive && (
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background: 'rgba(59, 130, 246, 0.18)',
+                      border: '1px solid rgba(59, 130, 246, 0.4)',
+                      color: '#60a5fa',
+                      fontSize: '0.8rem',
+                      flexShrink: 0
+                    }}>
+                      <Globe size={13} />
+                      <span>Web Search On</span>
+                      <button
+                        type="button"
+                        onClick={() => setWebSearchActive(false)}
+                        style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', display: 'flex', padding: 0 }}
+                        title="Turn off Web Search"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+
+                  {taskModeActive && (
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background: 'rgba(234, 179, 8, 0.18)',
+                      border: '1px solid rgba(234, 179, 8, 0.4)',
+                      color: '#facc15',
+                      fontSize: '0.8rem',
+                      flexShrink: 0
+                    }}>
+                      <Sparkles size={13} />
+                      <span>Task Mode</span>
+                      <button
+                        type="button"
+                        onClick={() => setTaskModeActive(false)}
+                        style={{ background: 'transparent', border: 'none', color: '#facc15', cursor: 'pointer', display: 'flex', padding: 0 }}
+                        title="Turn off Task Mode"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Toolbar */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {voiceActive && (
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background: 'rgba(239, 68, 68, 0.2)',
+                      border: '1px solid rgba(239, 68, 68, 0.5)',
+                      color: '#f87171',
+                      fontSize: '0.8rem',
+                      flexShrink: 0
+                    }}>
+                      <Mic size={13} className="spin-slow" />
+                      <span>Listening...</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleVoiceInput}
+                    className={`capsule-icon-btn ${voiceActive ? 'active' : ''}`}
+                    title={voiceActive ? "Listening... Click to stop" : "Voice Input (Speech-to-Text)"}
+                    style={{
+                      color: voiceActive ? '#ef4444' : undefined,
+                      background: voiceActive ? 'rgba(239, 68, 68, 0.2)' : undefined,
+                      border: voiceActive ? '1px solid rgba(239, 68, 68, 0.5)' : undefined
+                    }}
+                  >
+                    <Mic size={18} />
+                  </button>
+
+                  {isThinking ? (
+                    <button
+                      type="button"
+                      onClick={handleStopGeneration}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        padding: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        border: '1px solid rgba(239, 68, 68, 0.45)',
+                        color: '#f87171',
+                        cursor: 'pointer',
+                        boxShadow: '0 0 12px rgba(239, 68, 68, 0.35)',
+                        transition: 'all 0.2s ease'
+                      }}
+                      title="Stop Generating"
+                    >
+                      <Square size={13} fill="#f87171" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={!inputMsg.trim() && !attachedFile}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        padding: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                      title="Send Message"
+                    >
+                      <Send size={16} />
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
 
