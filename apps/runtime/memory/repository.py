@@ -139,12 +139,11 @@ class MemoryRepository:
     async def delete_sessions_batch(self, session_ids: List[str]) -> int:
         return await asyncio.to_thread(self._delete_sessions_batch_sync, session_ids)
 
-    def _list_all_sessions_sync(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def _list_all_sessions_sync(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         self.db._init_db_sync()
         with sqlite3.connect(self.db.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            cursor = conn.execute(
-                """
+            sql = """
                 SELECT s.session_id, s.created_at, s.updated_at, s.summary,
                        COUNT(m.id) as message_count
                 FROM sessions s
@@ -152,12 +151,16 @@ class MemoryRepository:
                 WHERE s.session_id NOT LIKE 'bench_%' AND s.session_id NOT LIKE 'test_%'
                 GROUP BY s.session_id
                 ORDER BY s.updated_at DESC
-                LIMIT ?
-                """,
-                (limit,)
-            )
+            """
+            params = ()
+            if limit and limit > 0:
+                sql += " LIMIT ?"
+                params = (limit,)
+
+            cursor = conn.execute(sql, params)
             rows = cursor.fetchall()
             sessions = []
+            now_ts = time.time()
             for r in rows:
                 sid = r["session_id"]
                 m_cur = conn.execute(
@@ -168,15 +171,27 @@ class MemoryRepository:
                 first_txt = clean_session_references(first_m["content"]) if first_m else ""
                 title = first_txt[:40].strip() if first_txt else f"Session {sid[:8]}"
 
-                diff = time.time() - (r["updated_at"] or time.time())
+                updated_ts = r["updated_at"] or r["created_at"] or now_ts
+                diff = max(0, now_ts - updated_ts)
+                formatted_date = time.strftime("%b %d, %Y", time.localtime(updated_ts))
+
                 if diff < 60:
                     time_ago = "Just now"
                 elif diff < 3600:
                     time_ago = f"{int(diff // 60)}m ago"
                 elif diff < 86400:
                     time_ago = f"{int(diff // 3600)}h ago"
-                else:
+                elif diff < 604800:
                     time_ago = f"{int(diff // 86400)}d ago"
+                elif diff < 2592000:
+                    weeks = max(1, int(diff // 604800))
+                    time_ago = f"{weeks}w ago"
+                elif diff < 31536000:
+                    months = max(1, int(diff // 2592000))
+                    time_ago = f"{months}mo ago"
+                else:
+                    years = max(1, int(diff // 31536000))
+                    time_ago = f"{years}y ago"
 
                 sessions.append({
                     "id": sid,
@@ -187,11 +202,12 @@ class MemoryRepository:
                     "message_count": r["message_count"],
                     "created_at": r["created_at"],
                     "updated_at": r["updated_at"],
-                    "updated": time_ago
+                    "updated": time_ago,
+                    "formatted_date": formatted_date
                 })
             return sessions
 
-    async def list_all_sessions(self, limit: int = 100) -> List[Dict[str, Any]]:
+    async def list_all_sessions(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self._list_all_sessions_sync, limit)
 
     def _save_memory_sync(self, key: str, value: str, category: str = "general"):

@@ -61,3 +61,51 @@ async def test_list_all_sessions():
 
     # Clean up
     await memory_repository.delete_sessions_batch([session_x, real_session])
+
+@pytest.mark.asyncio
+async def test_long_term_chat_history_retention():
+    now = time.time()
+    one_month_ago = now - (35 * 86400)
+    one_year_ago = now - (400 * 86400)
+
+    sid_month = f"conv_old_month_{int(now*1000)}"
+    sid_year = f"conv_old_year_{int(now*1000)}"
+
+    # Insert into sessions table with historical timestamps
+    with sqlite3.connect(db_instance.db_path) as conn:
+        conn.execute(
+            "INSERT INTO sessions (session_id, created_at, updated_at, summary) VALUES (?, ?, ?, ?)",
+            (sid_month, one_month_ago, one_month_ago, "One month old chat session")
+        )
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
+            (sid_month, "user", "What were the project goals last month?", one_month_ago)
+        )
+
+        conn.execute(
+            "INSERT INTO sessions (session_id, created_at, updated_at, summary) VALUES (?, ?, ?, ?)",
+            (sid_year, one_year_ago, one_year_ago, "One year old chat session")
+        )
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
+            (sid_year, "user", "Architectural blueprint from last year", one_year_ago)
+        )
+        conn.commit()
+
+    # Fetch with unlimited limit
+    all_sessions = await memory_repository.list_all_sessions(limit=None)
+
+    found_month = next((s for s in all_sessions if s["session_id"] == sid_month), None)
+    found_year = next((s for s in all_sessions if s["session_id"] == sid_year), None)
+
+    assert found_month is not None, "One-month old chat was not retained in chat history"
+    assert "mo ago" in found_month["updated"] or "d ago" in found_month["updated"]
+    assert "formatted_date" in found_month
+
+    assert found_year is not None, "One-year old chat was not retained in chat history"
+    assert "1y ago" in found_year["updated"] or "y ago" in found_year["updated"]
+    assert "formatted_date" in found_year
+
+    # Clean up
+    await memory_repository.delete_sessions_batch([sid_month, sid_year])
+

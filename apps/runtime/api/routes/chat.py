@@ -43,9 +43,9 @@ class BatchDeleteSessionsRequest(BaseModel):
 
 
 @router.get("/chat/conversations")
-async def list_conversations():
+async def list_conversations(limit: Optional[int] = Query(None, description="Optional limit on conversations; default returns all historical sessions")):
     try:
-        convs = await memory_repository.list_all_sessions(limit=50)
+        convs = await memory_repository.list_all_sessions(limit=limit)
         return {"conversations": convs}
     except Exception as e:
         return {"conversations": []}

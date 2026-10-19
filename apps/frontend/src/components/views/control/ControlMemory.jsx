@@ -668,7 +668,9 @@ export default function ControlMemory() {
                 const q = chatSearchQuery.toLowerCase();
                 return (c.title || '').toLowerCase().includes(q) ||
                        (c.preview || '').toLowerCase().includes(q) ||
-                       (c.session_id || '').toLowerCase().includes(q);
+                       (c.session_id || '').toLowerCase().includes(q) ||
+                       (c.formatted_date || '').toLowerCase().includes(q) ||
+                       (c.updated || '').toLowerCase().includes(q);
               });
 
               const allFilteredSelected = filteredConversations.length > 0 && filteredConversations.every(c => selectedSessionIds.has(c.session_id));
@@ -677,13 +679,13 @@ export default function ControlMemory() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   {/* Search and Filter Bar */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                    <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+                    <div style={{ position: 'relative', flex: 1, minWidth: '260px' }}>
                       <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                       <input
                         type="text"
                         value={chatSearchQuery}
                         onChange={(e) => setChatSearchQuery(e.target.value)}
-                        placeholder="Search conversations by title, snippet, or session ID..."
+                        placeholder="Search all past chats by topic, date (e.g. 2025, Oct), or session ID..."
                         style={{
                           width: '100%',
                           padding: '8px 12px 8px 34px',
@@ -697,7 +699,7 @@ export default function ControlMemory() {
                       />
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span>Showing <strong>{filteredConversations.length}</strong> of <strong>{conversations.length}</strong> chats</span>
+                      <span>Showing <strong>{filteredConversations.length}</strong> of <strong>{conversations.length}</strong> lifetime chats</span>
                       {selectedSessionIds.size > 0 && (
                         <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444' }}>
                           {selectedSessionIds.size} selected
@@ -723,7 +725,7 @@ export default function ControlMemory() {
                           </th>
                           <th style={{ padding: '12px 14px', fontWeight: 500 }}>Conversation / Topic</th>
                           <th style={{ padding: '12px 14px', fontWeight: 500 }}>Messages</th>
-                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Last Active</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Date & Age</th>
                           <th style={{ padding: '12px 14px', fontWeight: 500 }}>Content Preview</th>
                           <th style={{ padding: '12px 14px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
                         </tr>
@@ -734,7 +736,7 @@ export default function ControlMemory() {
                             <td colSpan={6} style={{ textAlign: 'center', padding: '42px 20px', color: 'var(--text-muted)' }}>
                               <MessageSquare size={32} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
                               <div>No chat conversations found in database.</div>
-                              <div style={{ fontSize: '0.78rem', marginTop: '4px' }}>Start a session in the Chat window to view records here.</div>
+                              <div style={{ fontSize: '0.78rem', marginTop: '4px' }}>All previous sessions are permanently saved here without expiration.</div>
                             </td>
                           </tr>
                         ) : filteredConversations.length === 0 ? (
@@ -790,8 +792,13 @@ export default function ControlMemory() {
                                     {conv.message_count || 0} msgs
                                   </span>
                                 </td>
-                                <td style={{ padding: '12px 14px', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
-                                  {conv.updated}
+                                <td style={{ padding: '12px 14px', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
+                                  <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{conv.updated}</div>
+                                  {conv.formatted_date && (
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                      {conv.formatted_date}
+                                    </div>
+                                  )}
                                 </td>
                                 <td style={{ padding: '12px 14px', color: 'var(--text-secondary)', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
                                   {conv.preview || conv.summary || 'No preview text'}

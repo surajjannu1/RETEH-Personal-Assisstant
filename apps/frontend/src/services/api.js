@@ -163,8 +163,9 @@ export async function analyzeDocument(docId = 'doc-1', fileName = 'Suraj_Resume.
   });
 }
 
-export async function fetchConversations() {
-  return fetchApi('/chat/conversations');
+export async function fetchConversations(limit = null) {
+  const url = limit ? `/chat/conversations?limit=${limit}` : '/chat/conversations';
+  return fetchApi(url);
 }
 
 export async function fetchSessionMessages(sessionId) {
