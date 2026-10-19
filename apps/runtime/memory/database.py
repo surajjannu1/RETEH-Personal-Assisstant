@@ -119,10 +119,22 @@ class Database:
                 file_type TEXT DEFAULT 'text',
                 file_size INTEGER DEFAULT 0,
                 total_chunks INTEGER DEFAULT 0,
+                content TEXT,
+                metadata TEXT,
                 created_at REAL NOT NULL,
                 FOREIGN KEY (kb_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE
             );
             """)
+
+            try:
+                cur = db.execute("PRAGMA table_info(kb_documents)")
+                cols = [r[1] for r in cur.fetchall()]
+                if "content" not in cols:
+                    db.execute("ALTER TABLE kb_documents ADD COLUMN content TEXT")
+                if "metadata" not in cols:
+                    db.execute("ALTER TABLE kb_documents ADD COLUMN metadata TEXT")
+            except Exception:
+                pass
 
             db.execute("""
             CREATE TABLE IF NOT EXISTS kb_chunks (

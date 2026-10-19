@@ -572,6 +572,17 @@ export async function uploadKbDocumentFile(kbId, file) {
   });
 }
 
+export async function fetchKbDocument(docId) {
+  return fetchApi(`/memory/documents/${docId}`);
+}
+
+export async function updateKbDocument(docId, filename, content) {
+  return fetchApi(`/memory/documents/${docId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ filename, content }),
+  });
+}
+
 export async function deleteKbDocument(docId) {
   return fetchApi(`/memory/documents/${docId}`, {
     method: 'DELETE',

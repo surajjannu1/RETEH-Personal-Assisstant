@@ -87,8 +87,49 @@ class DocumentParser:
             return cls.extract_text_from_pdf(content_bytes)
         elif ext in ['docx', 'doc']:
             return cls.extract_text_from_docx(content_bytes)
+        elif ext in ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']:
+            import base64
+            try:
+                from PIL import Image
+                img = Image.open(io.BytesIO(content_bytes))
+                w, h = img.size
+                fmt = (img.format or ext).lower()
+                mime = f"image/{'jpeg' if fmt in ['jpg', 'jpeg'] else fmt}"
+                b64_str = base64.b64encode(content_bytes).decode('ascii')
+                data_url = f"data:{mime};base64,{b64_str}"
+
+                ocr_text = ""
+                try:
+                    import pytesseract
+                    ocr_text = pytesseract.image_to_string(img).strip()
+                except Exception:
+                    pass
+
+                text_content = f"Image: {filename}\nFormat: {img.format}, Dimensions: {w}x{h} px, Color Mode: {img.mode}"
+                if ocr_text:
+                    text_content += f"\n\nExtracted OCR Text:\n{ocr_text}"
+
+                return {
+                    "text": text_content,
+                    "page_count": 1,
+                    "char_count": len(text_content),
+                    "file_type": "image",
+                    "data_url": data_url,
+                    "image_metadata": {"width": w, "height": h, "format": img.format, "mode": img.mode}
+                }
+            except Exception:
+                b64_str = base64.b64encode(content_bytes).decode('ascii')
+                data_url = f"data:image/{ext};base64,{b64_str}"
+                desc = f"Image File: {filename} ({len(content_bytes)} bytes)"
+                return {
+                    "text": desc,
+                    "page_count": 1,
+                    "char_count": len(desc),
+                    "file_type": "image",
+                    "data_url": data_url
+                }
         else:
-            # Plain text / Markdown / JSON / Python / Code
+            # Plain text / Markdown / JSON / Python / Code / CSV
             try:
                 decoded = content_bytes.decode('utf-8')
             except UnicodeDecodeError:

@@ -548,7 +548,7 @@ class MemoryRepository:
     async def get_memory_stats(self) -> Dict[str, Any]:
         return await asyncio.to_thread(self._get_memory_stats_sync)
 
-    def _ingest_document_sync(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text") -> Dict[str, Any]:
+    def _ingest_document_sync(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text", metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
         self.db._init_db_sync()
         if not content or not content.strip():
             raise ValueError("Document content cannot be empty")
@@ -556,6 +556,7 @@ class MemoryRepository:
         now = time.time()
         doc_id = f"doc-{uuid.uuid4().hex[:8]}"
         file_size = len(content.encode('utf-8'))
+        meta_str = json.dumps(metadata or {})
 
         # Split into semantic overlapping chunks
         raw_chunks = chunker.chunk_text(content, {"filename": filename, "kb_id": kb_id, "doc_id": doc_id})
@@ -569,10 +570,10 @@ class MemoryRepository:
                     (kb_id, filename.rsplit('.', 1)[0].replace('_', ' ').title(), "Documentation", f"Ingested for {filename}", 0, "Synced", now, now)
                 )
 
-            # Insert doc record
+            # Insert doc record with full text and metadata
             conn.execute(
-                "INSERT INTO kb_documents (id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (doc_id, kb_id, filename, filepath or "", file_type, file_size, len(raw_chunks), now)
+                "INSERT INTO kb_documents (id, kb_id, filename, filepath, file_type, file_size, total_chunks, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, kb_id, filename, filepath or "", file_type, file_size, len(raw_chunks), content, meta_str, now)
             )
 
             # Insert chunks with dense embeddings
@@ -588,6 +589,13 @@ class MemoryRepository:
                     "INSERT INTO kb_chunks (id, kb_id, doc_id, chunk_index, content, token_count, embedding, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (chunk_id, kb_id, doc_id, chk["chunk_index"], text_content, token_count, vec_blob, meta_json, now)
                 )
+                try:
+                    conn.execute(
+                        "INSERT INTO kb_chunks_fts (rowid, chunk_id, kb_id, content) VALUES ((SELECT rowid FROM kb_chunks WHERE id=?), ?, ?, ?)",
+                        (chunk_id, chunk_id, kb_id, text_content)
+                    )
+                except Exception:
+                    pass
 
             # Update kb memories count
             conn.execute(
@@ -606,22 +614,135 @@ class MemoryRepository:
             "created_at": now
         }
 
-    async def ingest_document(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text") -> Dict[str, Any]:
-        return await asyncio.to_thread(self._ingest_document_sync, kb_id, filename, content, filepath, file_type)
+    async def ingest_document(self, kb_id: str, filename: str, content: str, filepath: str | None = None, file_type: str = "text", metadata: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        return await asyncio.to_thread(self._ingest_document_sync, kb_id, filename, content, filepath, file_type, metadata)
 
     def _list_kb_documents_sync(self, kb_id: str) -> List[Dict[str, Any]]:
         self.db._init_db_sync()
         with sqlite3.connect(self.db.db_path) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.execute(
-                "SELECT id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at FROM kb_documents WHERE kb_id = ? ORDER BY created_at DESC",
+                "SELECT id, kb_id, filename, filepath, file_type, file_size, total_chunks, content, metadata, created_at FROM kb_documents WHERE kb_id = ? ORDER BY created_at DESC",
                 (kb_id,)
             )
             rows = cursor.fetchall()
-            return [dict(r) for r in rows]
+            docs = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["metadata"] = json.loads(d.get("metadata") or "{}")
+                except Exception:
+                    d["metadata"] = {}
+                docs.append(d)
+            return docs
 
     async def list_kb_documents(self, kb_id: str) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self._list_kb_documents_sync, kb_id)
+
+    def _get_kb_document_sync(self, doc_id: str) -> Optional[Dict[str, Any]]:
+        self.db._init_db_sync()
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cur = conn.execute(
+                "SELECT id, kb_id, filename, filepath, file_type, file_size, total_chunks, content, metadata, created_at FROM kb_documents WHERE id = ?",
+                (doc_id,)
+            )
+            doc_row = cur.fetchone()
+            if not doc_row:
+                return None
+            doc_data = dict(doc_row)
+            try:
+                doc_data["metadata"] = json.loads(doc_data.get("metadata") or "{}")
+            except Exception:
+                doc_data["metadata"] = {}
+
+            # Fetch all chunks
+            c_cur = conn.execute(
+                "SELECT id, chunk_index, content, token_count, metadata, created_at FROM kb_chunks WHERE doc_id = ? ORDER BY chunk_index ASC",
+                (doc_id,)
+            )
+            chunks = []
+            for r in c_cur.fetchall():
+                ch = dict(r)
+                try:
+                    ch["metadata"] = json.loads(ch.get("metadata") or "{}")
+                except Exception:
+                    ch["metadata"] = {}
+                chunks.append(ch)
+
+            doc_data["chunks"] = chunks
+            if not doc_data.get("content") and chunks:
+                doc_data["content"] = "\n\n".join(c["content"] for c in chunks)
+            return doc_data
+
+    async def get_kb_document(self, doc_id: str) -> Optional[Dict[str, Any]]:
+        return await asyncio.to_thread(self._get_kb_document_sync, doc_id)
+
+    def _update_kb_document_sync(self, doc_id: str, filename: str, content: str) -> Optional[Dict[str, Any]]:
+        self.db._init_db_sync()
+        if not content or not content.strip():
+            raise ValueError("Document content cannot be empty")
+        now = time.time()
+        file_size = len(content.encode('utf-8'))
+
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cur = conn.execute("SELECT kb_id, file_type, metadata FROM kb_documents WHERE id = ?", (doc_id,))
+            doc_row = cur.fetchone()
+            if not doc_row:
+                return None
+            kb_id = doc_row["kb_id"]
+
+            # 1. Delete old chunks from kb_chunks and kb_chunks_fts
+            old_chunks = conn.execute("SELECT id FROM kb_chunks WHERE doc_id = ?", (doc_id,)).fetchall()
+            for chk in old_chunks:
+                try:
+                    conn.execute("DELETE FROM kb_chunks_fts WHERE chunk_id = ?", (chk["id"],))
+                except Exception:
+                    pass
+            conn.execute("DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,))
+
+            # 2. Re-chunk updated content
+            raw_chunks = chunker.chunk_text(content, {"filename": filename, "kb_id": kb_id, "doc_id": doc_id})
+
+            # 3. Insert newly generated chunks with dense embeddings
+            for chk in raw_chunks:
+                chunk_id = f"chk-{uuid.uuid4().hex[:8]}"
+                text_content = chk["content"]
+                token_count = chk["token_count"]
+                vec = embedding_engine.get_embedding_sync(text_content)
+                vec_blob = embedding_engine.serialize_vector(vec)
+                meta_json = json.dumps(chk.get("metadata", {}))
+
+                conn.execute(
+                    "INSERT INTO kb_chunks (id, kb_id, doc_id, chunk_index, content, token_count, embedding, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (chunk_id, kb_id, doc_id, chk["chunk_index"], text_content, token_count, vec_blob, meta_json, now)
+                )
+                try:
+                    conn.execute(
+                        "INSERT INTO kb_chunks_fts (rowid, chunk_id, kb_id, content) VALUES ((SELECT rowid FROM kb_chunks WHERE id=?), ?, ?, ?)",
+                        (chunk_id, chunk_id, kb_id, text_content)
+                    )
+                except Exception:
+                    pass
+
+            # 4. Update document record
+            conn.execute(
+                "UPDATE kb_documents SET filename = ?, content = ?, file_size = ?, total_chunks = ? WHERE id = ?",
+                (filename, content, file_size, len(raw_chunks), doc_id)
+            )
+
+            # 5. Update kb memories count and updated_at
+            conn.execute(
+                "UPDATE knowledge_bases SET memories = (SELECT COUNT(*) FROM kb_chunks WHERE kb_id = ?), updated_at = ? WHERE id = ?",
+                (kb_id, now, kb_id)
+            )
+            conn.commit()
+
+        return self._get_kb_document_sync(doc_id)
+
+    async def update_kb_document(self, doc_id: str, filename: str, content: str) -> Optional[Dict[str, Any]]:
+        return await asyncio.to_thread(self._update_kb_document_sync, doc_id, filename, content)
 
     def _delete_kb_document_sync(self, doc_id: str) -> bool:
         self.db._init_db_sync()
@@ -631,6 +752,13 @@ class MemoryRepository:
             if not row:
                 return False
             kb_id = row[0]
+
+            old_chunks = conn.execute("SELECT id FROM kb_chunks WHERE doc_id = ?", (doc_id,)).fetchall()
+            for chk in old_chunks:
+                try:
+                    conn.execute("DELETE FROM kb_chunks_fts WHERE chunk_id = ?", (chk[0],))
+                except Exception:
+                    pass
 
             conn.execute("DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,))
             conn.execute("DELETE FROM kb_documents WHERE id = ?", (doc_id,))

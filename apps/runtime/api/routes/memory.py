@@ -229,11 +229,19 @@ async def upload_kb_document(kb_id: str, file: UploadFile = File(...)):
         if not text_content.strip():
             raise HTTPException(status_code=400, detail="Document contains no extractable text.")
 
+        meta = {
+            "page_count": parsed.get("page_count", 1),
+            "char_count": parsed.get("char_count", len(text_content)),
+            "data_url": parsed.get("data_url"),
+            "image_metadata": parsed.get("image_metadata")
+        }
+
         res = await memory_repository.ingest_document(
             kb_id=kb_id,
             filename=file.filename,
             content=text_content,
-            file_type=parsed.get("file_type", "document")
+            file_type=parsed.get("file_type", "document"),
+            metadata=meta
         )
 
         return {
@@ -257,6 +265,34 @@ async def list_kb_documents(kb_id: str):
         return {"documents": docs, "count": len(docs)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to list documents: {e}")
+
+
+class DocumentUpdateRequest(BaseModel):
+    filename: str = Field(..., description="Document filename")
+    content: str = Field(..., description="Updated text/markdown content")
+
+
+@router.get("/documents/{doc_id}")
+async def get_kb_document_endpoint(doc_id: str):
+    """Fetches a document and all its chunks by ID."""
+    doc = await memory_repository.get_kb_document(doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"status": "success", "document": doc}
+
+
+@router.put("/documents/{doc_id}")
+async def update_kb_document_endpoint(doc_id: str, payload: DocumentUpdateRequest):
+    """Updates a document filename and content, re-indexing chunks and dense vectors."""
+    try:
+        updated = await memory_repository.update_kb_document(doc_id, payload.filename.strip(), payload.content)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Document not found")
+        return {"status": "updated", "document": updated}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Update failed: {e}")
 
 
 @router.delete("/documents/{doc_id}")
