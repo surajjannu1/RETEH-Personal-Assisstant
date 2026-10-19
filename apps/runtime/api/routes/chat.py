@@ -17,6 +17,8 @@ class ChatRequest(BaseModel):
     provider: Optional[str] = None
     model: Optional[str] = None
     image_data: Optional[str] = None
+    self_consistency: Optional[bool] = False
+    samples: Optional[int] = 3
 
 class ChatResponse(BaseModel):
     session_id: str
@@ -27,6 +29,7 @@ class ChatResponse(BaseModel):
     status: str = "success"
     sources: Optional[List[Dict[str, Any]]] = None
     sources_data: Optional[Dict[str, Any]] = None
+    self_consistency: Optional[Dict[str, Any]] = None
 
 class DocumentAnalyzeRequest(BaseModel):
     doc_id: str = "doc-1"
@@ -103,11 +106,14 @@ async def chat_endpoint(request: ChatRequest):
             session_id=request.session_id,
             provider=request.provider,
             model=request.model,
-            image_data=request.image_data
+            image_data=request.image_data,
+            self_consistency=request.self_consistency or False,
+            samples=request.samples or 3
         )
 
         sources_list = res.raw_response.get("sources") if isinstance(res.raw_response, dict) else None
         sources_data_payload = res.raw_response.get("sources_data") if isinstance(res.raw_response, dict) else None
+        sc_payload = res.raw_response.get("self_consistency") if isinstance(res.raw_response, dict) else None
 
         # Autonomous Memory Reflection (Blueprint §7): Extract durable user facts/preferences
         try:
@@ -123,7 +129,8 @@ async def chat_endpoint(request: ChatRequest):
             latency_ms=res.metrics.latency_ms,
             status="success",
             sources=sources_list,
-            sources_data=sources_data_payload
+            sources_data=sources_data_payload,
+            self_consistency=sc_payload
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -143,7 +150,9 @@ async def chat_stream_endpoint(request: ChatRequest):
                 session_id=request.session_id,
                 provider=request.provider,
                 model=request.model,
-                image_data=request.image_data
+                image_data=request.image_data,
+                self_consistency=request.self_consistency or False,
+                samples=request.samples or 3
             ):
                 if isinstance(chunk, dict):
                     payload = json.dumps(chunk)

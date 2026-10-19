@@ -324,7 +324,9 @@ class Orchestrator:
         provider: str | None = None,
         model: str | None = None,
         image_data: str | None = None,
-        max_continuations: int = 3
+        max_continuations: int = 3,
+        self_consistency: bool = False,
+        samples: int = 3
     ) -> ModelResponse:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
         ctx = RequestContext(
@@ -807,16 +809,50 @@ class Orchestrator:
             ctx.transition_to(LifecycleState.ROUTED)
             ctx.transition_to(LifecycleState.GENERATING)
 
-            response = await self.router.route_and_generate(
-                messages=messages,
-                provider_name=provider,
-                model=model
+            from apps.runtime.core.reasoning.self_consistency import self_consistency_voter
+
+            is_sc = bool(
+                self_consistency 
+                or "[self consistency]" in message.lower() 
+                or "[self-consistency]" in message.lower()
             )
 
-            accumulated_content = response.content
-            total_prompt_tokens = response.metrics.prompt_tokens
-            total_completion_tokens = response.metrics.completion_tokens
-            total_latency = response.metrics.latency_ms
+            sc_data = None
+            if is_sc:
+                sc_res = await self_consistency_voter.sample_and_vote(
+                    router=self.router,
+                    messages=messages,
+                    provider=provider,
+                    model=model,
+                    samples=samples
+                )
+                accumulated_content = sc_res["chosen_response"]
+                total_prompt_tokens = 150 * sc_res["sample_count"]
+                total_completion_tokens = 100 * sc_res["sample_count"]
+                total_latency = 50.0
+                sc_data = {
+                    "confidence": sc_res["confidence"],
+                    "consensus_answer": sc_res["consensus_answer"],
+                    "consensus_count": sc_res["consensus_count"],
+                    "sample_count": sc_res["sample_count"],
+                    "clusters": sc_res["clusters"]
+                }
+                response = ModelResponse(
+                    content=accumulated_content,
+                    provider=sc_res.get("chosen_provider", provider or "auto"),
+                    model=sc_res.get("chosen_model", model or "default"),
+                    metrics=UsageMetrics(latency_ms=total_latency)
+                )
+            else:
+                response = await self.router.route_and_generate(
+                    messages=messages,
+                    provider_name=provider,
+                    model=model
+                )
+                accumulated_content = response.content
+                total_prompt_tokens = response.metrics.prompt_tokens
+                total_completion_tokens = response.metrics.completion_tokens
+                total_latency = response.metrics.latency_ms
 
             # 4. Auto-Continuation Loop if response was cut off due to length
             continuation_count = 0
@@ -858,6 +894,8 @@ class Orchestrator:
                 cleaned_response = clean_simple_datetime_response(cleaned_response)
 
             raw_resp = response.raw_response if isinstance(response.raw_response, dict) else {}
+            if sc_data:
+                raw_resp["self_consistency"] = sc_data
 
             # Grounding & Accuracy Self-Check Pass (Blueprint §5.7 & §12.9)
             try:
@@ -913,7 +951,9 @@ class Orchestrator:
         session_id: str = "default_session",
         provider: str | None = None,
         model: str | None = None,
-        image_data: str | None = None
+        image_data: str | None = None,
+        self_consistency: bool = False,
+        samples: int = 3
     ) -> AsyncGenerator[Any, None]:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
 

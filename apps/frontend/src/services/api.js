@@ -48,10 +48,18 @@ export function logoutUser() {
 }
 
 // Chat API
-export async function sendChatMessage(message, sessionId = 'default_session', provider, model, imageData = null) {
+export async function sendChatMessage(message, sessionId = 'default_session', provider, model, imageData = null, selfConsistency = false, samples = 3) {
   return fetchApi('/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, session_id: sessionId, provider, model, image_data: imageData }),
+    body: JSON.stringify({
+      message,
+      session_id: sessionId,
+      provider,
+      model,
+      image_data: imageData,
+      self_consistency: selfConsistency,
+      samples
+    }),
   });
 }
 
@@ -61,6 +69,8 @@ export async function streamChatMessage({
   provider = null,
   model = null,
   imageData = null,
+  selfConsistency = false,
+  samples = 3,
   onChunk,
   onToken,
   onStep,
@@ -82,7 +92,9 @@ export async function streamChatMessage({
         session_id: sessionId,
         provider,
         model,
-        image_data: imageData
+        image_data: imageData,
+        self_consistency: selfConsistency,
+        samples
       }),
       signal
     });
