@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity } from 'lucide-react';
-import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry } from '../../../services/api';
+import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry, exportMemorySnapshot, importMemorySnapshot } from '../../../services/api';
 import NewKnowledgeBaseModal from './memory/NewKnowledgeBaseModal';
 import AddMemoryModal from './memory/AddMemoryModal';
 import SearchMemoriesModal from './memory/SearchMemoriesModal';
@@ -109,7 +109,18 @@ export default function ControlMemory() {
     }
   };
 
-  const handleExportMemories = () => {
+  const handleExportMemories = async () => {
+    try {
+      const res = await exportMemorySnapshot();
+      if (res && res.status === 'success') {
+        showFeedback(`Snapshot exported: ${res.filename}`);
+        return;
+      }
+    } catch (err) {
+      console.warn('Backend snapshot export failed, falling back to client JSON:', err);
+    }
+
+    // Client fallback
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
       exported_at: new Date().toISOString(),
       knowledge_bases: knowledgeBases,
@@ -131,8 +142,20 @@ export default function ControlMemory() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const itemsToImport = Array.isArray(parsed) ? parsed : (parsed.memories || []);
 
+      // Try full Snapshot restoration first (Blueprint §7.5)
+      if (parsed && (parsed.format === 'reteh_memory_snapshot' || parsed.tables)) {
+        const restoreRes = await importMemorySnapshot(parsed, 'merge');
+        if (restoreRes && restoreRes.status === 'success') {
+          const counts = restoreRes.restored || {};
+          await loadData();
+          showFeedback(`Restored snapshot: ${counts.memories || 0} memories, ${counts.knowledge_bases || 0} KBs, ${counts.kb_documents || 0} docs, ${counts.kb_chunks || 0} chunks.`);
+          return;
+        }
+      }
+
+      // Legacy memory list import fallback
+      const itemsToImport = Array.isArray(parsed) ? parsed : (parsed.memories || []);
       if (itemsToImport.length === 0) {
         showFeedback('No memory records found in file.');
         return;
@@ -152,7 +175,7 @@ export default function ControlMemory() {
       await loadData();
       showFeedback(`Imported ${count} memories into SQLite.`);
     } catch (err) {
-      alert(`Invalid JSON format: ${err.message}`);
+      alert(`Invalid JSON snapshot format: ${err.message}`);
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }

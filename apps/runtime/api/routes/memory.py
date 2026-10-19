@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Query, UploadFile, File
+import json
+import time
+from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Response
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from apps.runtime.memory.repository import memory_repository
@@ -352,4 +354,64 @@ async def auto_extract_facts(payload: FactExtractRequest):
         return {"extracted": facts, "count": len(facts)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fact extraction failed: {e}")
+
+
+class SnapshotRestoreRequest(BaseModel):
+    snapshot: Dict[str, Any] = Field(..., description="Full snapshot dictionary")
+    merge_mode: str = Field("merge", description="'merge' to upsert, or 'replace' to clear and restore")
+
+
+@router.get("/snapshot")
+async def get_snapshot_info():
+    """
+    Returns high-level statistics and metadata about the current memory snapshot.
+    """
+    try:
+        snapshot = await memory_repository.create_snapshot()
+        return {
+            "status": "available",
+            "version": snapshot.get("version", "1.0.0"),
+            "format": snapshot.get("format", "reteh_memory_snapshot"),
+            "created_at_iso": snapshot.get("created_at_iso"),
+            "stats": snapshot.get("stats", {}),
+            "curated_files": list(snapshot.get("curated_files", {}).keys())
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to generate snapshot summary: {e}")
+
+
+@router.get("/snapshot/export")
+async def export_snapshot_endpoint():
+    """
+    One-Click Memory Snapshot & Backup Export (Blueprint §7.5):
+    Returns full downloadable JSON snapshot containing SQLite tables,
+    chunks, knowledge bases, sessions, messages, and curated memory files.
+    """
+    try:
+        snapshot = await memory_repository.create_snapshot()
+        content = json.dumps(snapshot, indent=2)
+        filename = f"reteh_memory_snapshot_{int(snapshot.get('created_at', time.time()))}.json"
+        return Response(
+            content=content,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Export failed: {e}")
+
+
+@router.post("/snapshot/import")
+async def import_snapshot_endpoint(payload: SnapshotRestoreRequest):
+    """
+    Restores or merges a Memory Snapshot into SQLite and workspace files (Blueprint §7.5).
+    """
+    try:
+        res = await memory_repository.restore_snapshot(
+            snapshot=payload.snapshot,
+            merge_mode=payload.merge_mode
+        )
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Snapshot restoration failed: {e}")
+
 

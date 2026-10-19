@@ -935,5 +935,243 @@ class MemoryRepository:
     ) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self._search_decayed_memories_sync, query, top_k, lambda_decay, min_score)
 
+    def _create_snapshot_sync(self) -> Dict[str, Any]:
+        """
+        Creates a comprehensive, portable JSON-serializable Memory Snapshot (Blueprint §7.5).
+        Includes SQLite tables (memories, knowledge_bases, kb_documents, kb_chunks, sessions, messages)
+        and workspace curated memory markdown files.
+        """
+        self.db._init_db_sync()
+        now = time.time()
+        snapshot: Dict[str, Any] = {
+            "version": "1.0.0",
+            "format": "reteh_memory_snapshot",
+            "created_at": now,
+            "created_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "tables": {},
+            "curated_files": {},
+            "stats": {}
+        }
+
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+
+            # 1. memories
+            cur = conn.execute("SELECT id, key, value, category, created_at, updated_at FROM memories")
+            snapshot["tables"]["memories"] = [dict(r) for r in cur.fetchall()]
+
+            # 2. knowledge_bases
+            cur = conn.execute("SELECT id, name, type, desc, memories, status, created_at, updated_at FROM knowledge_bases")
+            snapshot["tables"]["knowledge_bases"] = [dict(r) for r in cur.fetchall()]
+
+            # 3. kb_documents
+            cur = conn.execute("SELECT id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at FROM kb_documents")
+            snapshot["tables"]["kb_documents"] = [dict(r) for r in cur.fetchall()]
+
+            # 4. kb_chunks (content, chunk_index, token_count, metadata, created_at)
+            cur = conn.execute("SELECT id, kb_id, doc_id, chunk_index, content, token_count, metadata, created_at FROM kb_chunks")
+            snapshot["tables"]["kb_chunks"] = [dict(r) for r in cur.fetchall()]
+
+            # 5. sessions
+            cur = conn.execute("SELECT session_id, created_at, updated_at, summary, metadata FROM sessions")
+            snapshot["tables"]["sessions"] = [dict(r) for r in cur.fetchall()]
+
+            # 6. messages (latest 500 messages)
+            cur = conn.execute("SELECT id, session_id, role, content, timestamp, metadata FROM messages ORDER BY id ASC LIMIT 500")
+            snapshot["tables"]["messages"] = [dict(r) for r in cur.fetchall()]
+
+        # Curated memory files from workspace
+        try:
+            from apps.runtime.tools.sandbox import tool_sandbox
+            ws = tool_sandbox.workspace_path
+            for fname in ["MEMORY.md", "USER.md"]:
+                fpath = ws / fname
+                if fpath.exists():
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        snapshot["curated_files"][fname] = f.read()
+        except Exception:
+            pass
+
+        # Compute summary stats
+        snapshot["stats"] = {
+            "total_memories": len(snapshot["tables"].get("memories", [])),
+            "total_knowledge_bases": len(snapshot["tables"].get("knowledge_bases", [])),
+            "total_documents": len(snapshot["tables"].get("kb_documents", [])),
+            "total_chunks": len(snapshot["tables"].get("kb_chunks", [])),
+            "total_sessions": len(snapshot["tables"].get("sessions", [])),
+            "total_messages": len(snapshot["tables"].get("messages", [])),
+        }
+
+        return snapshot
+
+    async def create_snapshot(self) -> Dict[str, Any]:
+        return await asyncio.to_thread(self._create_snapshot_sync)
+
+    def _restore_snapshot_sync(self, snapshot: Dict[str, Any], merge_mode: str = "merge") -> Dict[str, Any]:
+        """
+        Restores a Memory Snapshot into SQLite and workspace files (Blueprint §7.5).
+        merge_mode: 'merge' (default, upserts/merges records) or 'replace' (cleans existing records first).
+        """
+        self.db._init_db_sync()
+        if not isinstance(snapshot, dict) or (snapshot.get("format") != "reteh_memory_snapshot" and "tables" not in snapshot and "memories" not in snapshot):
+            raise ValueError("Invalid snapshot structure: missing format or tables")
+
+        tables = snapshot.get("tables", {})
+        # Fallback if raw list of memories or legacy backup format
+        if not tables and "memories" in snapshot:
+            tables = {"memories": snapshot["memories"]}
+            if "knowledge_bases" in snapshot:
+                tables["knowledge_bases"] = snapshot["knowledge_bases"]
+
+        now = time.time()
+        restored_counts = {
+            "memories": 0,
+            "knowledge_bases": 0,
+            "kb_documents": 0,
+            "kb_chunks": 0,
+            "sessions": 0,
+            "messages": 0,
+            "curated_files": 0
+        }
+
+        with sqlite3.connect(self.db.db_path) as conn:
+            if merge_mode == "replace":
+                conn.execute("DELETE FROM kb_chunks")
+                conn.execute("DELETE FROM kb_documents")
+                conn.execute("DELETE FROM knowledge_bases")
+                conn.execute("DELETE FROM memories")
+                conn.execute("DELETE FROM messages")
+                conn.execute("DELETE FROM sessions")
+
+            # 1. Restore memories
+            for m in tables.get("memories", []):
+                key = m.get("key") or m.get("title")
+                val = m.get("value") or m.get("content")
+                cat = m.get("category") or "general"
+                c_at = m.get("created_at") or now
+                u_at = m.get("updated_at") or now
+                if key and val:
+                    conn.execute(
+                        "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=?, category=?, updated_at=?",
+                        (key, val, cat, c_at, u_at, val, cat, u_at)
+                    )
+                    restored_counts["memories"] += 1
+
+            # 2. Restore knowledge_bases
+            for kb in tables.get("knowledge_bases", []):
+                kb_id = kb.get("id")
+                name = kb.get("name")
+                kb_type = kb.get("type", "Documentation")
+                desc = kb.get("desc", "")
+                memories_cnt = kb.get("memories", 0)
+                status = kb.get("status", "Synced")
+                c_at = kb.get("created_at") or now
+                u_at = kb.get("updated_at") or now
+                if kb_id and name:
+                    conn.execute(
+                        "INSERT INTO knowledge_bases (id, name, type, desc, memories, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=?, type=?, desc=?, memories=?, status=?, updated_at=?",
+                        (kb_id, name, kb_type, desc, memories_cnt, status, c_at, u_at, name, kb_type, desc, memories_cnt, status, u_at)
+                    )
+                    restored_counts["knowledge_bases"] += 1
+
+            # 3. Restore kb_documents
+            for doc in tables.get("kb_documents", []):
+                doc_id = doc.get("id")
+                kb_id = doc.get("kb_id")
+                filename = doc.get("filename")
+                filepath = doc.get("filepath")
+                file_type = doc.get("file_type", "text")
+                file_size = doc.get("file_size", 0)
+                total_chunks = doc.get("total_chunks", 0)
+                c_at = doc.get("created_at") or now
+                if doc_id and kb_id and filename:
+                    conn.execute(
+                        "INSERT INTO kb_documents (id, kb_id, filename, filepath, file_type, file_size, total_chunks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET filename=?, filepath=?, total_chunks=?",
+                        (doc_id, kb_id, filename, filepath, file_type, file_size, total_chunks, c_at, filename, filepath, total_chunks)
+                    )
+                    restored_counts["kb_documents"] += 1
+
+            # 4. Restore kb_chunks
+            for chk in tables.get("kb_chunks", []):
+                chk_id = chk.get("id")
+                kb_id = chk.get("kb_id")
+                doc_id = chk.get("doc_id")
+                chk_idx = chk.get("chunk_index", 0)
+                content = chk.get("content", "")
+                token_count = chk.get("token_count", 0)
+                metadata = chk.get("metadata", "{}")
+                c_at = chk.get("created_at") or now
+                if chk_id and kb_id and doc_id and content:
+                    # Generate embedding vector for restored chunk
+                    emb_vec = embedding_engine.get_embedding_sync(content)
+                    emb_blob = embedding_engine.serialize_vector(emb_vec)
+                    conn.execute(
+                        "INSERT INTO kb_chunks (id, kb_id, doc_id, chunk_index, content, token_count, embedding, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET content=?, token_count=?, embedding=?",
+                        (chk_id, kb_id, doc_id, chk_idx, content, token_count, emb_blob, metadata, c_at, content, token_count, emb_blob)
+                    )
+                    # Sync to FTS index
+                    try:
+                        conn.execute(
+                            "INSERT INTO kb_chunks_fts (rowid, chunk_id, kb_id, content) VALUES ((SELECT rowid FROM kb_chunks WHERE id=?), ?, ?, ?)",
+                            (chk_id, chk_id, kb_id, content)
+                        )
+                    except Exception:
+                        pass
+                    restored_counts["kb_chunks"] += 1
+
+            # 5. Restore sessions
+            for s in tables.get("sessions", []):
+                s_id = s.get("session_id")
+                c_at = s.get("created_at") or now
+                u_at = s.get("updated_at") or now
+                summary = s.get("summary")
+                metadata = s.get("metadata", "{}")
+                if s_id:
+                    conn.execute(
+                        "INSERT INTO sessions (session_id, created_at, updated_at, summary, metadata) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET summary=?, updated_at=?",
+                        (s_id, c_at, u_at, summary, metadata, summary, u_at)
+                    )
+                    restored_counts["sessions"] += 1
+
+            # 6. Restore messages
+            for msg in tables.get("messages", []):
+                s_id = msg.get("session_id")
+                role = msg.get("role")
+                content = msg.get("content")
+                ts = msg.get("timestamp") or now
+                metadata = msg.get("metadata", "{}")
+                if s_id and role and content:
+                    conn.execute(
+                        "INSERT INTO messages (session_id, role, content, timestamp, metadata) VALUES (?, ?, ?, ?, ?)",
+                        (s_id, role, content, ts, metadata)
+                    )
+                    restored_counts["messages"] += 1
+
+            conn.commit()
+
+        # Restore curated markdown files
+        curated_files = snapshot.get("curated_files", {})
+        if curated_files:
+            try:
+                from apps.runtime.tools.sandbox import tool_sandbox
+                ws = tool_sandbox.workspace_path
+                for fname, content in curated_files.items():
+                    if fname in ["MEMORY.md", "USER.md"] and content:
+                        with open(ws / fname, "w", encoding="utf-8") as f:
+                            f.write(content)
+                        restored_counts["curated_files"] += 1
+            except Exception:
+                pass
+
+        return {
+            "status": "success",
+            "merge_mode": merge_mode,
+            "restored": restored_counts,
+            "timestamp": now
+        }
+
+    async def restore_snapshot(self, snapshot: Dict[str, Any], merge_mode: str = "merge") -> Dict[str, Any]:
+        return await asyncio.to_thread(self._restore_snapshot_sync, snapshot, merge_mode)
+
 # Singleton Repository Instance
 memory_repository = MemoryRepository()

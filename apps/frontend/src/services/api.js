@@ -488,6 +488,45 @@ export async function clearMemoryCache() {
   });
 }
 
+// Memory Snapshot & Backup Export (Blueprint §7.5)
+export async function fetchMemorySnapshotInfo() {
+  return fetchApi('/memory/snapshot');
+}
+
+export async function exportMemorySnapshot() {
+  try {
+    const res = await fetch('/api/memory/snapshot/export');
+    if (!res.ok) throw new Error(`Snapshot export error: ${res.status}`);
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/);
+    const filename = match ? match[1] : `reteh_memory_snapshot_${Date.now()}.json`;
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return { status: 'success', filename };
+  } catch (err) {
+    console.warn('[API] Snapshot export failed:', err);
+    return null;
+  }
+}
+
+export async function importMemorySnapshot(snapshotData, mergeMode = 'merge') {
+  return fetchApi('/memory/snapshot/import', {
+    method: 'POST',
+    body: JSON.stringify({
+      snapshot: snapshotData,
+      merge_mode: mergeMode,
+    }),
+  });
+}
+
 export async function fetchKbDocuments(kbId) {
   return fetchApi(`/memory/knowledge-bases/${kbId}/documents`);
 }
