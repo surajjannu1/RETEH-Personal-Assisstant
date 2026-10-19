@@ -2003,11 +2003,23 @@ export default function ChatView() {
       }
     }
 
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
   };
+
+  const adjustTextareaHeight = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(el.scrollHeight, 180);
+    el.style.height = `${Math.max(26, nextHeight)}px`;
+  };
+
+  useEffect(() => {
+    adjustTextareaHeight(heroInputRef.current);
+    adjustTextareaHeight(bottomInputRef.current);
+  }, [inputMsg]);
 
 
   useEffect(() => {
@@ -2861,9 +2873,6 @@ export default function ChatView() {
 
   const handleSend = async (e, overrideText = null, isVoice = false) => {
     e?.preventDefault();
-    if (document.activeElement && typeof document.activeElement.blur === 'function') {
-      document.activeElement.blur();
-    }
     const userTyped = (overrideText !== null ? overrideText : inputMsg).trim();
     if (!userTyped && !attachedFile) return;
 
@@ -2881,6 +2890,8 @@ export default function ChatView() {
       };
       setQueuedMessages(prev => [...(Array.isArray(prev) ? prev : []), queuedItem]);
       setInputMsg('');
+      if (heroInputRef.current) heroInputRef.current.style.height = '26px';
+      if (bottomInputRef.current) bottomInputRef.current.style.height = '26px';
       return;
     }
 
@@ -2924,6 +2935,8 @@ export default function ChatView() {
 
     setMessages(prev => [...(Array.isArray(prev) ? prev : []), userMessage]);
     setInputMsg('');
+    if (heroInputRef.current) heroInputRef.current.style.height = '26px';
+    if (bottomInputRef.current) bottomInputRef.current.style.height = '26px';
     setIsThinking(true);
 
     try {
@@ -3551,14 +3564,15 @@ export default function ChatView() {
                 style={{
                   width: '100%',
                   position: 'relative',
-                  padding: '6px 10px 6px 14px',
+                  padding: '8px 10px 8px 14px',
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-end',
                   gap: '8px',
-                  borderRadius: '9999px',
+                  borderRadius: '24px',
                   background: 'rgba(18, 18, 22, 0.85)',
                   border: '1px solid var(--border-glow)',
-                  boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)'
+                  boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)',
+                  transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
                 }}
               >
                 {slashMenuOpen && (
@@ -3571,7 +3585,7 @@ export default function ChatView() {
                   />
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, paddingBottom: '3px' }}>
                   <ComposerActionMenu
                     isOpen={isActionMenuOpen}
                     onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
@@ -3631,7 +3645,8 @@ export default function ChatView() {
                     border: '1px solid rgba(59, 130, 246, 0.4)',
                     color: '#60a5fa',
                     fontSize: '0.8rem',
-                    flexShrink: 0
+                    flexShrink: 0,
+                    marginBottom: '3px'
                   }}>
                     <Globe size={13} />
                     <span>Web Search On</span>
@@ -3657,7 +3672,8 @@ export default function ChatView() {
                     border: '1px solid rgba(234, 179, 8, 0.4)',
                     color: '#facc15',
                     fontSize: '0.8rem',
-                    flexShrink: 0
+                    flexShrink: 0,
+                    marginBottom: '3px'
                   }}>
                     <Sparkles size={13} />
                     <span>Task Mode</span>
@@ -3683,7 +3699,8 @@ export default function ChatView() {
                     border: '1px solid rgba(139, 92, 246, 0.4)',
                     color: '#c084fc',
                     fontSize: '0.8rem',
-                    flexShrink: 0
+                    flexShrink: 0,
+                    marginBottom: '3px'
                   }}>
                     <FileText size={13} />
                     <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -3705,10 +3722,10 @@ export default function ChatView() {
                   </div>
                 )}
 
-                <input
+                <textarea
                   ref={heroInputRef}
-                  type="text"
-                  placeholder="Ask RETEH anything... (Type / for skills)"
+                  rows={1}
+                  placeholder="Ask RETEH anything... (Type / for skills, Shift+Enter for new line)"
                   value={inputMsg}
                   onChange={(e) => handleInputChange(e.target.value)}
                   onKeyDown={handleInputKeyDown}
@@ -3720,7 +3737,15 @@ export default function ChatView() {
                     color: 'var(--text-primary)',
                     fontFamily: 'inherit',
                     fontSize: '0.95rem',
-                    padding: '6px 8px'
+                    lineHeight: '1.45',
+                    padding: '4px 6px',
+                    resize: 'none',
+                    overflowY: 'auto',
+                    minHeight: '26px',
+                    maxHeight: '180px',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'break-word',
+                    boxSizing: 'border-box'
                   }}
                 />
 
@@ -3735,14 +3760,15 @@ export default function ChatView() {
                     border: '1px solid rgba(239, 68, 68, 0.5)',
                     color: '#f87171',
                     fontSize: '0.8rem',
-                    flexShrink: 0
+                    flexShrink: 0,
+                    marginBottom: '3px'
                   }}>
                     <Mic size={13} className="spin-slow" />
                     <span>Listening...</span>
                   </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, paddingBottom: '2px' }}>
                   <button
                     type="button"
                     onClick={handleToggleVoiceInput}
@@ -4635,14 +4661,15 @@ export default function ChatView() {
                 width: '100%',
                 maxWidth: '840px',
                 position: 'relative',
-                padding: '6px 10px 6px 14px',
+                padding: '8px 10px 8px 14px',
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'flex-end',
                 gap: '8px',
-                borderRadius: '9999px',
+                borderRadius: '24px',
                 background: 'rgba(18, 18, 22, 0.85)',
                 border: '1px solid var(--border-glow)',
-                boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)'
+                boxShadow: '0 8px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(139, 92, 246, 0.15)',
+                transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
               }}
             >
               {slashMenuOpen && (
@@ -4655,7 +4682,7 @@ export default function ChatView() {
                 />
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, paddingBottom: '3px' }}>
                 <ComposerActionMenu
                   isOpen={isActionMenuOpen}
                   onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
@@ -4715,7 +4742,8 @@ export default function ChatView() {
                   border: '1px solid rgba(59, 130, 246, 0.4)',
                   color: '#60a5fa',
                   fontSize: '0.8rem',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  marginBottom: '3px'
                 }}>
                   <Globe size={13} />
                   <span>Web Search On</span>
@@ -4741,7 +4769,8 @@ export default function ChatView() {
                   border: '1px solid rgba(234, 179, 8, 0.4)',
                   color: '#facc15',
                   fontSize: '0.8rem',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  marginBottom: '3px'
                 }}>
                   <Sparkles size={13} />
                   <span>Task Mode</span>
@@ -4767,7 +4796,8 @@ export default function ChatView() {
                   border: '1px solid rgba(139, 92, 246, 0.4)',
                   color: '#c084fc',
                   fontSize: '0.8rem',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  marginBottom: '3px'
                 }}>
                   <FileText size={13} />
                   <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -4789,10 +4819,10 @@ export default function ChatView() {
                 </div>
               )}
 
-              <input
+              <textarea
                 ref={bottomInputRef}
-                type="text"
-                placeholder="Type a message... (Type / for skills)"
+                rows={1}
+                placeholder="Type a message... (Type / for skills, Shift+Enter for new line)"
                 value={inputMsg}
                 onChange={(e) => handleInputChange(e.target.value)}
                 onKeyDown={handleInputKeyDown}
@@ -4804,7 +4834,15 @@ export default function ChatView() {
                   color: 'var(--text-primary)',
                   fontFamily: 'inherit',
                   fontSize: '0.95rem',
-                  padding: '6px 8px'
+                  lineHeight: '1.45',
+                  padding: '4px 6px',
+                  resize: 'none',
+                  overflowY: 'auto',
+                  minHeight: '26px',
+                  maxHeight: '180px',
+                  wordBreak: 'break-word',
+                  overflowWrap: 'break-word',
+                  boxSizing: 'border-box'
                 }}
               />
 
@@ -4819,14 +4857,15 @@ export default function ChatView() {
                   border: '1px solid rgba(239, 68, 68, 0.5)',
                   color: '#f87171',
                   fontSize: '0.8rem',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  marginBottom: '3px'
                 }}>
                   <Mic size={13} className="spin-slow" />
                   <span>Listening...</span>
                 </div>
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, paddingBottom: '2px' }}>
                 <button
                   type="button"
                   onClick={handleToggleVoiceInput}
