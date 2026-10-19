@@ -144,6 +144,35 @@ async def search_memory(q: str = Query(..., description="Query text to search ac
         raise HTTPException(status_code=500, detail=f"Search failed: {e}")
 
 
+@router.get("/search-decayed")
+async def search_decayed_memories_endpoint(
+    q: str = Query(..., description="Query to search decayed memories"),
+    decay_rate: float = Query(0.05, description="Exponential decay rate lambda"),
+    top_k: int = Query(5, description="Max results to return"),
+    min_score: float = Query(0.15, description="Minimum score threshold")
+):
+    """
+    Time-Decayed Memory Search (Blueprint §7.3):
+    S_final = S_similarity * exp(-lambda * delta_days),
+    with permanent rules and pinned facts exempted from decay.
+    """
+    try:
+        results = await memory_repository.search_decayed_memories(
+            query=q.strip(),
+            top_k=top_k,
+            lambda_decay=decay_rate,
+            min_score=min_score
+        )
+        return {
+            "query": q.strip(),
+            "decay_rate": decay_rate,
+            "total": len(results),
+            "results": results
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Decayed memory search failed: {e}")
+
+
 @router.post("/clear")
 async def clear_memory_cache():
     """Runs SQLite WAL checkpoint and memory optimization."""

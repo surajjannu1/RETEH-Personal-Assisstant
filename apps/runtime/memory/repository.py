@@ -1,5 +1,6 @@
 import time
 import json
+import math
 import sqlite3
 import asyncio
 from typing import List, Dict, Any, Optional
@@ -738,6 +739,106 @@ class MemoryRepository:
 
     async def auto_extract_facts(self, text: str) -> List[Dict[str, str]]:
         return await asyncio.to_thread(self._auto_extract_facts_sync, text)
+
+    def _search_decayed_memories_sync(
+        self,
+        query: str,
+        top_k: int = 5,
+        lambda_decay: float = 0.05,
+        min_score: float = 0.15
+    ) -> List[Dict[str, Any]]:
+        """
+        Time-Decayed Memory Scoring (Blueprint §7.3):
+        S_final = S_similarity * exp(-lambda * delta_days)
+        where delta_days = (t_now - t_updated) / 86400.
+        Permanent rules, identity, and pinned preferences are strictly exempted (decay_multiplier = 1.0).
+        """
+        self.db._init_db_sync()
+        clean_q = query.strip()
+        if not clean_q:
+            return []
+
+        q_vec = embedding_engine.get_embedding_sync(clean_q)
+        q_tokens = set(embedding_engine.clean_tokens(clean_q))
+
+        now = time.time()
+        results = []
+
+        with sqlite3.connect(self.db.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.execute("SELECT id, key, value, category, created_at, updated_at FROM memories")
+            rows = cursor.fetchall()
+
+        for r in rows:
+            key = r["key"]
+            val = r["value"]
+            cat = (r["category"] or "general").strip()
+            updated_at = float(r["updated_at"] or now)
+            delta_seconds = max(0.0, now - updated_at)
+            delta_days = delta_seconds / 86400.0
+
+            cat_lower = cat.lower()
+            key_lower = key.lower()
+            val_lower = val.lower()
+
+            # Permanent rules & pinned facts exemption (Blueprint §7.3)
+            is_permanent = (
+                cat_lower in ["rule", "rules", "permanent", "pinned", "identity", "profile", "system"]
+                or "rule" in cat_lower
+                or "identity" in cat_lower
+                or "negative preference" in key_lower
+                or "rule" in key_lower
+                or "pinned" in key_lower
+                or "permanent" in key_lower
+                or any(phrase in val_lower for phrase in ["never use", "always use", "do not use", "prefer to use"])
+            )
+
+            if is_permanent:
+                decay_mult = 1.0
+            else:
+                decay_mult = math.exp(-lambda_decay * delta_days)
+
+            mem_text = f"{key}: {val}"
+            m_vec = embedding_engine.get_embedding_sync(mem_text)
+            sem_sim = embedding_engine.cosine_similarity(q_vec, m_vec)
+
+            m_tokens = set(embedding_engine.clean_tokens(mem_text))
+            overlap = len(q_tokens.intersection(m_tokens)) / max(1, len(q_tokens)) if q_tokens else 0.0
+
+            # Composite similarity combining semantic cosine similarity and token overlap
+            if overlap > 0:
+                sim_score = max(sem_sim, 0.4 * sem_sim + 0.6 * overlap)
+            else:
+                sim_score = sem_sim
+
+            final_score = sim_score * decay_mult
+
+            if final_score >= min_score or (is_permanent and sim_score >= 0.20):
+                results.append({
+                    "id": str(r["id"]),
+                    "key": key,
+                    "value": val,
+                    "category": cat,
+                    "similarity_score": round(sim_score, 4),
+                    "decay_multiplier": round(decay_mult, 4),
+                    "final_score": round(final_score, 4),
+                    "age_days": round(delta_days, 2),
+                    "is_permanent": is_permanent,
+                    "updated_at": updated_at
+                })
+
+        # Sort descending by final time-decayed score
+        results.sort(key=lambda x: x["final_score"], reverse=True)
+        return results[:top_k]
+
+    async def search_decayed_memories(
+        self,
+        query: str,
+        top_k: int = 5,
+        lambda_decay: float = 0.05,
+        min_score: float = 0.15
+    ) -> List[Dict[str, Any]]:
+        return await asyncio.to_thread(self._search_decayed_memories_sync, query, top_k, lambda_decay, min_score)
 
 # Singleton Repository Instance
 memory_repository = MemoryRepository()

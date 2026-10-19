@@ -472,6 +472,16 @@ export async function searchMemory(query) {
   return fetchApi(`/memory/search?${params.toString()}`);
 }
 
+export async function searchDecayedMemory(query, decayRate = 0.05, topK = 5, minScore = 0.15) {
+  const params = new URLSearchParams({
+    q: query,
+    decay_rate: String(decayRate),
+    top_k: String(topK),
+    min_score: String(minScore),
+  });
+  return fetchApi(`/memory/search-decayed?${params.toString()}`);
+}
+
 export async function clearMemoryCache() {
   return fetchApi('/memory/clear', {
     method: 'POST',

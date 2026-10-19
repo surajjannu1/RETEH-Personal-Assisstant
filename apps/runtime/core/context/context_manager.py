@@ -246,6 +246,23 @@ class ContextManager:
             except Exception as e:
                 logger.warning(f"Failed to inject skills into context prompt: {e}")
 
+            # Dynamically inject time-decayed relevant user memories and permanent rules (Blueprint §7.3)
+            try:
+                decayed_mems = await self.memory.search_decayed_memories(new_user_message, top_k=4, min_score=0.20)
+                if decayed_mems:
+                    mem_snippets = []
+                    for m in decayed_mems:
+                        tag = "Permanent Rule" if m.get("is_permanent") else f"Memory (~{int(m.get('age_days', 0))}d ago)"
+                        mem_snippets.append(f"• [{tag}] {m['key']}: {m['value']}")
+                    decay_block = (
+                        "\n[RELEVANT USER MEMORY & PERMANENT RULES (Time-Decayed)]:\n"
+                        + "\n".join(mem_snippets)
+                        + "\nDirective: Strictly respect and enforce permanent rules and personalize answers using relevant memory context."
+                    )
+                    system_content += f"\n{decay_block}"
+            except Exception as e:
+                logger.warning(f"Failed to inject decayed memories: {e}")
+
             # Dynamically inject hybrid-retrieved knowledge base chunks (Blueprint §3.5 & §5 RAG)
             try:
                 retrieved_chunks = await self.memory.hybrid_search_chunks(new_user_message, top_k=3, min_score=0.30)
