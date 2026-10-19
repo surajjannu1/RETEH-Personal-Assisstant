@@ -58,6 +58,8 @@ async def get_session_messages(session_id: str):
         messages = await memory_repository.get_messages(session_id)
         formatted = []
         for idx, m in enumerate(messages):
+            if m.get("role") not in ["user", "assistant"]:
+                continue
             formatted.append({
                 "id": idx + 1,
                 "sender": "user" if m["role"] == "user" else "ai",

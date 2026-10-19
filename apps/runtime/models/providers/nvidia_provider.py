@@ -121,6 +121,9 @@ class NvidiaProvider(BaseModelProvider):
         **kwargs
     ) -> AsyncGenerator[str, None]:
         res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, api_key=api_key, **kwargs)
+        if res.finish_reason == "error" or "API Error" in res.content:
+            yield f"Error: {res.content}"
+            return
         words = res.content.split(" ")
         for i, word in enumerate(words):
             yield word if i == len(words) - 1 else word + " "

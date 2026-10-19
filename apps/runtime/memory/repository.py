@@ -169,7 +169,14 @@ class MemoryRepository:
                 )
                 first_m = m_cur.fetchone()
                 first_txt = clean_session_references(first_m["content"]) if first_m else ""
-                title = first_txt[:40].strip() if first_txt else f"Session {sid[:8]}"
+                
+                clean_id = sid.replace("session_", "").replace("-", "")[:8]
+                if first_txt:
+                    title = first_txt[:40].strip()
+                elif r["summary"]:
+                    title = r["summary"][:40].strip()
+                else:
+                    title = f"Chat #{clean_id}" if clean_id else "New Conversation"
 
                 updated_ts = r["updated_at"] or r["created_at"] or now_ts
                 diff = max(0, now_ts - updated_ts)
@@ -193,17 +200,32 @@ class MemoryRepository:
                     years = max(1, int(diff // 31536000))
                     time_ago = f"{years}y ago"
 
+                # Calculate standard sidebar group bucket
+                if diff < 86400:
+                    group_name = "Today"
+                elif diff < 172800:
+                    group_name = "Yesterday"
+                elif diff < 604800:
+                    group_name = "Previous 7 Days"
+                elif diff < 2592000:
+                    group_name = "Previous 30 Days"
+                else:
+                    group_name = "Earlier"
+
+                preview_text = first_txt[:100] if first_txt else (r["summary"] or "New conversation")
+
                 sessions.append({
                     "id": sid,
                     "session_id": sid,
                     "title": title,
-                    "preview": first_txt[:100] if first_txt else (r["summary"] or "Chat conversation"),
+                    "preview": preview_text,
                     "summary": r["summary"],
                     "message_count": r["message_count"],
                     "created_at": r["created_at"],
                     "updated_at": r["updated_at"],
                     "updated": time_ago,
-                    "formatted_date": formatted_date
+                    "formatted_date": formatted_date,
+                    "group": group_name
                 })
             return sessions
 

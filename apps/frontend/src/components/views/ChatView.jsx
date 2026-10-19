@@ -3257,11 +3257,30 @@ export default function ChatView() {
               No past conversations.<br />Click <strong>+ New</strong> to start a new session.
             </div>
           ) : (
-            ['Today', 'Yesterday', 'Previous 7 Days'].map(groupName => {
-              const groupItems = (conversations || [])
-                .filter(c => c && (c.group === groupName || (groupName === 'Today' && !c.group)))
-                .filter(c => !historySearchQuery.trim() || (c.title && c.title.toLowerCase().includes(historySearchQuery.toLowerCase())));
-              if (!groupItems.length) return null;
+            (() => {
+              const getConvGroup = (c) => {
+                if (c && c.group) return c.group;
+                const ts = c?.updated_at || c?.created_at;
+                if (!ts) return 'Today';
+                const nowSec = Date.now() / 1000;
+                const diff = Math.max(0, nowSec - ts);
+                if (diff < 86400) return 'Today';
+                if (diff < 172800) return 'Yesterday';
+                if (diff < 604800) return 'Previous 7 Days';
+                if (diff < 2592000) return 'Previous 30 Days';
+                return 'Earlier';
+              };
+
+              const timeGroups = ['Today', 'Yesterday', 'Previous 7 Days', 'Previous 30 Days', 'Earlier'];
+              return timeGroups.map(groupName => {
+                const groupItems = (conversations || [])
+                  .filter(c => c && getConvGroup(c) === groupName)
+                  .filter(c => !historySearchQuery.trim() || (
+                    (c.title && c.title.toLowerCase().includes(historySearchQuery.toLowerCase())) ||
+                    (c.preview && c.preview.toLowerCase().includes(historySearchQuery.toLowerCase())) ||
+                    (c.formatted_date && c.formatted_date.toLowerCase().includes(historySearchQuery.toLowerCase()))
+                  ));
+                if (!groupItems.length) return null;
               return (
                 <div key={groupName}>
                   <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase' }}>
@@ -3422,8 +3441,8 @@ export default function ChatView() {
                   </div>
                 </div>
               );
-            })
-          )}
+            });
+          })())}
         </div>
       </div>
 

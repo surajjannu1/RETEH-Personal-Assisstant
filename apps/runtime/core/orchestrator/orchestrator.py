@@ -635,6 +635,8 @@ class Orchestrator:
                 )
 
                 results = coord_res.get("results", [])
+                first_output = results[0].get("output") if results else None
+
                 def format_step_out(out):
                     if out is None:
                         return ""
@@ -663,9 +665,9 @@ class Orchestrator:
                         f"*(Saved to `./workspace/{file_name}`)*"
                     )
                 # If single action produced rich text output (e.g. browser navigation or vision analysis), present it cleanly
-                elif any(r.get("agent") in ["browser", "vision"] for r in results) and first_output:
+                elif any((r.get("target_agent") in ["browser", "vision"] or r.get("agent") in ["browser", "vision"]) for r in results) and first_output:
                     # If browser navigation was requested alongside a conversational question, synthesize a clean answer
-                    if any(r.get("agent") == "browser" for r in results) and any(k in message.lower() for k in ["tell me", "what is", "explain", "summarize", "describe", "find", "why"]):
+                    if any((r.get("target_agent") == "browser" or r.get("agent") == "browser") for r in results) and any(k in message.lower() for k in ["tell me", "what is", "explain", "summarize", "describe", "find", "why"]):
                         try:
                             synth_res = await self.router.route_and_generate(
                                 messages=[
@@ -751,8 +753,17 @@ class Orchestrator:
                         f"If helpful, clearly distinguish this from corporate executives (e.g. prominent CEOs of Indian companies or Indian descent like Sundar Pichai, Satya Nadella)."
                     )
             elif image_data:
-                img_meta = inspect_base64_image(image_data)
-                augmented_message = f"{message}\n\n{img_meta}"
+                try:
+                    from apps.runtime.agents.vision.agent import vision_agent
+                    v_res = await vision_agent.analyze_image(image_data, prompt=message, provider=provider, model=model)
+                    v_obs = v_res.get("visual_observation") or inspect_base64_image(image_data)
+                    augmented_message = (
+                        f"{message}\n\n[ATTACHED IMAGE ANALYSIS & OBSERVATIONS]:\n{v_obs}\n\n"
+                        f"CRITICAL REQUIREMENT: The user has uploaded an image and its visual contents are detailed above. Answer their request directly and comprehensively based on this image. Never say that you cannot access or analyze the image."
+                    )
+                except Exception:
+                    img_meta = inspect_base64_image(image_data)
+                    augmented_message = f"{message}\n\n{img_meta}"
             else:
                 augmented_message = message
 

@@ -46,13 +46,19 @@ class Planner:
     def classify_intent(self, message: str, image_data: str | None = None) -> RequestIntent:
         msg_lower = message.lower().strip()
 
-        # Attached files or document analysis are informational chat queries
-        if "[attached file:" in msg_lower or "attached document" in msg_lower:
-            return RequestIntent.INFORMATIONAL
-
         # 1. Vision Actions with attached images or vision instructions
-        if image_data or "[attached image" in msg_lower or "analyze this image" in msg_lower or "inspect this image" in msg_lower or "image in detail" in msg_lower or "what do you see in this image" in msg_lower:
+        is_image_query = (
+            image_data is not None
+            or "[attached image" in msg_lower
+            or any(k in msg_lower for k in ["analyze this image", "inspect this image", "describe this image", "image in detail", "what do you see in this image"])
+            or (any(ext in msg_lower for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]) and any(v in msg_lower for v in ["analyze", "inspect", "describe", "look at", "see", "view", "what is in"]))
+        )
+        if is_image_query:
             return RequestIntent.ACTION_REQUIRED
+
+        # Attached text files or document analysis are informational chat queries
+        if "[attached file:" in msg_lower or "attached document" in msg_lower or "[document content:" in msg_lower:
+            return RequestIntent.INFORMATIONAL
 
         # 2. Compound Multi-Step Goals (e.g. browse + extract + create file)
         if (
@@ -188,7 +194,7 @@ class Planner:
                 "analyze this image", "inspect this image", "describe this image", 
                 "[attached image", "what is in this image", "describe what you see", 
                 "what's in this image", "tell me about this image", "image in detail"
-            ]):
+            ]) or (any(ext in msg_lower for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]) and any(v in msg_lower for v in ["analyze", "inspect", "describe", "look", "see", "view"])):
                 steps.append(TaskStep(
                     step_id=1,
                     description=message,
