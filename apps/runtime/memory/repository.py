@@ -564,12 +564,17 @@ class MemoryRepository:
         kb_id: str | None = None,
         alpha: float = 0.6,
         top_k: int = 5,
-        min_score: float = 0.35
+        min_score: float = 0.35,
+        rerank_method: str = "rrf",
+        k_constant: int = 60
     ) -> List[Dict[str, Any]]:
         """
-        Hybrid search combining Dense Semantic Embeddings and Sparse BM25 Keyword Search (Blueprint §3.5):
-        Score = alpha * semantic_score + (1 - alpha) * keyword_score
-        Includes similarity threshold (Blueprint §5.3).
+        Hybrid search combining Dense Semantic Embeddings and Sparse BM25 Keyword Search:
+        1. Linear Score (Blueprint §3.5): Score = alpha * semantic_score + (1 - alpha) * keyword_score
+        2. Reciprocal Rank Fusion (RRF) Re-Ranking (Blueprint §5.5):
+           RRF(d) = sum_{m in M} 1 / (k + r_m(d))
+           where M = {dense semantic, sparse BM25}, k = 60 (smoothing constant),
+           r_m(d) is the 1-based rank position in each retriever.
         """
         self.db._init_db_sync()
         clean_q = query.strip()
@@ -649,17 +654,17 @@ class MemoryRepository:
         if not chunks:
             return []
 
-        # 4. Score each chunk
-        scored_results = []
+        # 4. Score each chunk across individual retrievers
+        evaluated_candidates = []
         for chk in chunks:
             chk_id = chk["id"]
             emb_blob = chk["embedding"]
             chk_vec = embedding_engine.deserialize_vector(emb_blob) if emb_blob else None
 
-            # Semantic score via Cosine Similarity
+            # Dense Semantic score via Cosine Similarity
             sem_score = embedding_engine.cosine_similarity(q_vec, chk_vec) if chk_vec is not None else 0.0
 
-            # Keyword score: combination of FTS BM25 and exact word-overlap
+            # Sparse Keyword score: combination of FTS BM25 and exact word-overlap
             c_tokens = set(embedding_engine.clean_tokens(chk["content"]))
             overlap_ratio = len(set(q_tokens).intersection(c_tokens)) / max(1, len(q_tokens))
 
@@ -670,8 +675,48 @@ class MemoryRepository:
                 kw_score = overlap_ratio
                 snippet = chk["content"][:120] + "..."
 
-            # Composite Hybrid Score (Blueprint §3.5 formula)
-            composite_score = round(alpha * sem_score + (1.0 - alpha) * kw_score, 4)
+            evaluated_candidates.append({
+                "chk": chk,
+                "chk_id": chk_id,
+                "snippet": snippet,
+                "sem_score": sem_score,
+                "kw_score": kw_score
+            })
+
+        # 5. Compute RRF ranks (Blueprint §5.5)
+        # Sort for dense ranking (chunks with sem_score > 0.001)
+        dense_sorted = sorted([c for c in evaluated_candidates if c["sem_score"] > 0.001], key=lambda x: x["sem_score"], reverse=True)
+        dense_rank_map = {c["chk_id"]: idx + 1 for idx, c in enumerate(dense_sorted)}
+
+        # Sort for sparse ranking (chunks with kw_score > 0.001)
+        sparse_sorted = sorted([c for c in evaluated_candidates if c["kw_score"] > 0.001], key=lambda x: x["kw_score"], reverse=True)
+        sparse_rank_map = {c["chk_id"]: idx + 1 for idx, c in enumerate(sparse_sorted)}
+
+        max_rrf_val = 2.0 / (k_constant + 1.0)
+
+        scored_results = []
+        for cand in evaluated_candidates:
+            chk = cand["chk"]
+            chk_id = cand["chk_id"]
+            sem_score = cand["sem_score"]
+            kw_score = cand["kw_score"]
+
+            r_dense = dense_rank_map.get(chk_id)
+            r_sparse = sparse_rank_map.get(chk_id)
+
+            rrf_score = 0.0
+            if r_dense is not None:
+                rrf_score += 1.0 / (k_constant + r_dense)
+            if r_sparse is not None:
+                rrf_score += 1.0 / (k_constant + r_sparse)
+
+            norm_rrf = min(1.0, rrf_score / max_rrf_val) if max_rrf_val > 0 else 0.0
+            linear_score = round(alpha * sem_score + (1.0 - alpha) * kw_score, 4)
+
+            if rerank_method == "rrf":
+                composite_score = round(norm_rrf, 4)
+            else:
+                composite_score = linear_score
 
             # Filter by similarity threshold
             if composite_score >= min_score or (sem_score >= 0.20 and kw_score >= 0.20):
@@ -682,14 +727,18 @@ class MemoryRepository:
                     "filename": chk["filename"],
                     "chunk_index": chk["chunk_index"],
                     "content": chk["content"],
-                    "snippet": snippet,
+                    "snippet": cand["snippet"],
                     "score": composite_score,
+                    "rrf_score": round(rrf_score, 6),
+                    "normalized_rrf_score": round(norm_rrf, 4),
+                    "rank_dense": r_dense,
+                    "rank_sparse": r_sparse,
                     "semantic_score": round(sem_score, 3),
                     "keyword_score": round(kw_score, 3),
                     "grounded": bool(composite_score >= 0.40 or sem_score >= 0.40 or kw_score >= 0.40)
                 })
 
-        # Sort descending by composite hybrid score
+        # Sort descending by composite score
         scored_results.sort(key=lambda x: x["score"], reverse=True)
         return scored_results[:top_k]
 
@@ -699,9 +748,55 @@ class MemoryRepository:
         kb_id: str | None = None,
         alpha: float = 0.6,
         top_k: int = 5,
-        min_score: float = 0.35
+        min_score: float = 0.35,
+        rerank_method: str = "rrf",
+        k_constant: int = 60
     ) -> List[Dict[str, Any]]:
-        return await asyncio.to_thread(self._hybrid_search_chunks_sync, query, kb_id, alpha, top_k, min_score)
+        return await asyncio.to_thread(
+            self._hybrid_search_chunks_sync,
+            query,
+            kb_id,
+            alpha,
+            top_k,
+            min_score,
+            rerank_method,
+            k_constant
+        )
+
+    def _rrf_search_chunks_sync(
+        self,
+        query: str,
+        kb_id: str | None = None,
+        top_k: int = 5,
+        k_constant: int = 60,
+        min_score: float = 0.20
+    ) -> List[Dict[str, Any]]:
+        return self._hybrid_search_chunks_sync(
+            query=query,
+            kb_id=kb_id,
+            alpha=0.5,
+            top_k=top_k,
+            min_score=min_score,
+            rerank_method="rrf",
+            k_constant=k_constant
+        )
+
+    async def rrf_search_chunks(
+        self,
+        query: str,
+        kb_id: str | None = None,
+        top_k: int = 5,
+        k_constant: int = 60,
+        min_score: float = 0.20
+    ) -> List[Dict[str, Any]]:
+        return await asyncio.to_thread(
+            self._rrf_search_chunks_sync,
+            query,
+            kb_id,
+            top_k,
+            k_constant,
+            min_score
+        )
 
     def _auto_extract_facts_sync(self, text: str) -> List[Dict[str, str]]:
         """

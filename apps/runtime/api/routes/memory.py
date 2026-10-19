@@ -273,11 +273,13 @@ async def hybrid_search(
     kb_id: Optional[str] = Query(None, description="Optional Knowledge Base filter"),
     alpha: float = Query(0.6, description="Hybrid blend factor: 1.0=pure semantic, 0.0=pure BM25 keyword"),
     top_k: int = Query(5, description="Number of top chunks to return"),
-    min_score: float = Query(0.35, description="Minimum similarity threshold")
+    min_score: float = Query(0.35, description="Minimum similarity threshold"),
+    rerank_method: str = Query("rrf", description="Re-ranking method: 'rrf' (Reciprocal Rank Fusion) or 'linear'"),
+    k_constant: int = Query(60, description="RRF smoothing constant k")
 ):
     """
     Performs Hybrid Search combining Dense Semantic Cosine Similarity and Sparse BM25 Keyword Search
-    implementing Blueprint §3.5 formula: Score = alpha * semantic_score + (1 - alpha) * keyword_score
+    with Reciprocal Rank Fusion (RRF) Re-Ranking (Blueprint §5.5) or Linear Combination (Blueprint §3.5).
     """
     try:
         results = await memory_repository.hybrid_search_chunks(
@@ -285,17 +287,54 @@ async def hybrid_search(
             kb_id=kb_id,
             alpha=alpha,
             top_k=top_k,
-            min_score=min_score
+            min_score=min_score,
+            rerank_method=rerank_method,
+            k_constant=k_constant
         )
         return {
             "query": q,
             "kb_id": kb_id,
             "alpha": alpha,
+            "rerank_method": rerank_method,
+            "k_constant": k_constant,
             "total": len(results),
             "results": results
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Hybrid search failed: {e}")
+
+
+@router.get("/rrf-search")
+async def rrf_search_endpoint(
+    q: str = Query(..., description="Query text to search with RRF re-ranking"),
+    kb_id: Optional[str] = Query(None, description="Optional Knowledge Base filter"),
+    top_k: int = Query(5, description="Number of top chunks to return"),
+    k_constant: int = Query(60, description="RRF smoothing constant k (standard default: 60)"),
+    min_score: float = Query(0.20, description="Minimum similarity threshold")
+):
+    """
+    Reciprocal Rank Fusion (RRF) Re-Ranking Search (Blueprint §5.5):
+    RRF(d) = sum_{m in M} 1 / (k + r_m(d))
+    Fuses dense semantic vector ranking and sparse BM25 trigram keyword ranking.
+    """
+    try:
+        results = await memory_repository.rrf_search_chunks(
+            query=q,
+            kb_id=kb_id,
+            top_k=top_k,
+            k_constant=k_constant,
+            min_score=min_score
+        )
+        return {
+            "query": q,
+            "kb_id": kb_id,
+            "rerank_method": "rrf",
+            "k_constant": k_constant,
+            "total": len(results),
+            "results": results
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"RRF search failed: {e}")
 
 
 class FactExtractRequest(BaseModel):

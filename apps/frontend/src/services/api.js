@@ -514,6 +514,30 @@ export async function deleteKbDocument(docId) {
   });
 }
 
+export async function hybridSearchChunks(query, kbId = null, alpha = 0.6, topK = 5, minScore = 0.35, rerankMethod = 'rrf', kConstant = 60) {
+  const params = new URLSearchParams({
+    q: query,
+    alpha: String(alpha),
+    top_k: String(topK),
+    min_score: String(minScore),
+    rerank_method: rerankMethod,
+    k_constant: String(kConstant),
+  });
+  if (kbId) params.set('kb_id', kbId);
+  return fetchApi(`/memory/hybrid-search?${params.toString()}`);
+}
+
+export async function rrfSearchChunks(query, kbId = null, topK = 5, kConstant = 60, minScore = 0.20) {
+  const params = new URLSearchParams({
+    q: query,
+    top_k: String(topK),
+    k_constant: String(kConstant),
+    min_score: String(minScore),
+  });
+  if (kbId) params.set('kb_id', kbId);
+  return fetchApi(`/memory/rrf-search?${params.toString()}`);
+}
+
 export async function runEvaluationBenchmark() {
   return fetchApi('/benchmark/run');
 }
