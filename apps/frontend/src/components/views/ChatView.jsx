@@ -2781,7 +2781,14 @@ export default function ChatView() {
   const fileInputRef = useRef(null);
   const heroInputRef = useRef(null);
   const bottomInputRef = useRef(null);
-  const [attachedFile, setAttachedFile] = useState(null);
+  const [attachedFiles, setAttachedFiles] = useState([]);
+  const [parsingFileIds, setParsingFileIds] = useState(new Set());
+  const attachedFile = attachedFiles[0] || null;
+  const setAttachedFile = (file) => {
+    if (!file) setAttachedFiles([]);
+    else if (Array.isArray(file)) setAttachedFiles(file);
+    else setAttachedFiles([file]);
+  };
 
   const focusChatInput = () => {
     setTimeout(() => {
@@ -2794,66 +2801,95 @@ export default function ChatView() {
   };
 
   const handleFileSelect = async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
+    const fileList = Array.from(e?.target?.files || []);
+    if (fileList.length === 0) return;
+    if (e?.target) e.target.value = '';
 
-    const fileId = `doc_${Date.now()}`;
-    const isImg = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name);
-
-    // Initial placeholder attachment card while parsing
-    setAttachedFile({
-      id: fileId,
-      name: file.name,
-      size: `${(file.size / 1024).toFixed(1)} KB`,
-      type: isImg ? 'Image' : 'Document',
-      isImage: isImg,
-      ready: false,
-      rawText: ''
+    const newPlaceholders = fileList.map(file => {
+      const fileId = `doc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const isImg = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name);
+      return {
+        file,
+        id: fileId,
+        name: file.name,
+        size: `${(file.size / 1024).toFixed(1)} KB`,
+        type: isImg ? 'Image' : 'Document',
+        isImage: isImg,
+        ready: false,
+        rawText: ''
+      };
     });
+
+    setAttachedFiles(prev => [...prev, ...newPlaceholders]);
+    setParsingFileIds(prev => new Set([...prev, ...newPlaceholders.map(p => p.id)]));
     setIsParsingDoc(true);
 
     try {
-      const parsed = await uploadAndParseDocument(file);
-      if (parsed && parsed.status === 'success') {
-        let dataUrl = null;
-        if (isImg) {
-          dataUrl = await new Promise((resolve) => {
-            const r = new FileReader();
-            r.onload = () => resolve(r.result);
-            r.readAsDataURL(file);
+      await Promise.all(newPlaceholders.map(async (placeholder) => {
+        const file = placeholder.file;
+        const isImg = placeholder.isImage;
+        try {
+          let dataUrl = null;
+          if (isImg) {
+            dataUrl = await new Promise((resolve) => {
+              const r = new FileReader();
+              r.onload = () => resolve(r.result);
+              r.onerror = () => resolve(null);
+              r.readAsDataURL(file);
+            });
+          }
+
+          const parsed = await uploadAndParseDocument(file);
+          if (parsed && parsed.status === 'success') {
+            setAttachedFiles(prev => prev.map(f => {
+              if (f.id === placeholder.id) {
+                return {
+                  ...f,
+                  name: parsed.file_name || f.name,
+                  size: parsed.size_str || f.size,
+                  type: parsed.file_type || f.type,
+                  pageCount: parsed.page_count,
+                  wordCount: parsed.word_count,
+                  preview: parsed.preview,
+                  isImage: isImg,
+                  dataUrl: dataUrl,
+                  rawText: parsed.extracted_text || `[Document: ${parsed.file_name}]`,
+                  ready: true
+                };
+              }
+              return f;
+            }));
+          } else {
+            const textContent = await new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onload = (evt) => resolve(evt.target.result || `[Document: ${file.name}]`);
+              reader.onerror = () => resolve(`[Document: ${file.name}]`);
+              reader.readAsText(file);
+            });
+
+            setAttachedFiles(prev => prev.map(f => {
+              if (f.id === placeholder.id) {
+                return {
+                  ...f,
+                  dataUrl: dataUrl,
+                  rawText: textContent,
+                  ready: true
+                };
+              }
+              return f;
+            }));
+          }
+        } catch (err) {
+          console.warn("File parsing error for", file.name, err);
+          setAttachedFiles(prev => prev.map(f => f.id === placeholder.id ? { ...f, ready: true } : f));
+        } finally {
+          setParsingFileIds(prev => {
+            const next = new Set(prev);
+            next.delete(placeholder.id);
+            return next;
           });
         }
-        setAttachedFile({
-          id: fileId,
-          name: parsed.file_name,
-          size: parsed.size_str,
-          type: parsed.file_type,
-          pageCount: parsed.page_count,
-          wordCount: parsed.word_count,
-          preview: parsed.preview,
-          isImage: isImg,
-          dataUrl: dataUrl,
-          rawText: parsed.extracted_text || `[Document: ${parsed.file_name}]`,
-          ready: true
-        });
-      } else {
-        // Fallback to client reader
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          setAttachedFile({
-            id: fileId,
-            name: file.name,
-            size: `${(file.size / 1024).toFixed(1)} KB`,
-            type: file.type || 'Document',
-            isImage: false,
-            rawText: evt.target.result || `[Document: ${file.name}]`,
-            ready: true
-          });
-        };
-        reader.readAsText(file);
-      }
-    } catch (err) {
-      console.warn("File parsing error, falling back:", err);
+      }));
     } finally {
       setIsParsingDoc(false);
       focusChatInput();
@@ -2861,137 +2897,187 @@ export default function ChatView() {
   };
 
   const renderAttachmentThumbnail = () => {
-    if (!attachedFile) return null;
-    const isPdf = attachedFile.name?.toLowerCase().endsWith('.pdf');
+    if (!attachedFiles || attachedFiles.length === 0) return null;
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', paddingLeft: '2px' }}>
-        <div
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        marginBottom: '8px',
+        paddingLeft: '2px',
+        paddingBottom: '4px',
+        overflowX: 'auto',
+        maxWidth: '100%',
+        scrollbarWidth: 'thin'
+      }}>
+        {attachedFiles.map((file) => {
+          const isPdf = file.name?.toLowerCase().endsWith('.pdf');
+          const isParsingThis = parsingFileIds.has(file.id) || !file.ready;
+          return (
+            <div
+              key={file.id}
+              style={{
+                width: '76px',
+                height: '76px',
+                borderRadius: '14px',
+                position: 'relative',
+                overflow: 'hidden',
+                background: isPdf ? '#1e1e24' : 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                flexShrink: 0,
+                cursor: 'pointer'
+              }}
+              onClick={() => {
+                if (file.dataUrl && file.isImage) {
+                  window.open(file.dataUrl, '_blank');
+                }
+              }}
+            >
+              {file.isImage && file.dataUrl ? (
+                <img
+                  src={file.dataUrl}
+                  alt={file.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#26262a' }}>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '6px 8px 0 8px', gap: '3px' }}>
+                    <div style={{ width: '32px', height: '3px', background: 'rgba(255, 255, 255, 0.25)', borderRadius: '2px' }} />
+                    <div style={{ width: '24px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
+                    <div style={{ width: '28px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
+                  </div>
+                  <div
+                    style={{
+                      background: 'rgba(15, 15, 18, 0.95)',
+                      borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                      padding: '4px 6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      width: '100%',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    {isPdf ? (
+                      <div style={{
+                        background: '#ef4444',
+                        color: '#ffffff',
+                        fontSize: '0.55rem',
+                        fontWeight: 800,
+                        padding: '1px 3px',
+                        borderRadius: '3px',
+                        lineHeight: '1',
+                        flexShrink: 0
+                      }}>
+                        PDF
+                      </div>
+                    ) : (
+                      <FileText size={11} color="#a78bfa" style={{ flexShrink: 0 }} />
+                    )}
+                    <span
+                      style={{
+                        fontSize: '0.62rem',
+                        color: '#e2e8f0',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        width: '100%'
+                      }}
+                      title={file.name}
+                    >
+                      {file.name}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Loading spinner while uploading/parsing */}
+              {isParsingThis && (
+                <div style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: 'rgba(0, 0, 0, 0.65)',
+                  backdropFilter: 'blur(2px)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 3
+                }}>
+                  <div className="chatgpt-upload-spinner" />
+                </div>
+              )}
+
+              {/* Circular remove button (X) hovering on top-right */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setAttachedFiles(prev => prev.filter(f => f.id !== file.id));
+                }}
+                title={`Remove ${file.name}`}
+                style={{
+                  position: 'absolute',
+                  top: '4px',
+                  right: '4px',
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  background: 'rgba(20, 20, 24, 0.85)',
+                  border: '1px solid rgba(255, 255, 255, 0.3)',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  padding: 0,
+                  boxShadow: '0 2px 6px rgba(0, 0, 0, 0.6)',
+                  zIndex: 5
+                }}
+              >
+                <X size={10} strokeWidth={2.5} />
+              </button>
+            </div>
+          );
+        })}
+
+        {/* Add more files button (+) in carousel */}
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title="Add more files"
           style={{
             width: '76px',
             height: '76px',
             borderRadius: '14px',
-            position: 'relative',
-            overflow: 'hidden',
-            background: isPdf ? '#1e1e24' : 'rgba(255, 255, 255, 0.06)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
-            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+            border: '1.5px dashed rgba(255, 255, 255, 0.2)',
+            background: 'rgba(255, 255, 255, 0.03)',
             display: 'flex',
             flexDirection: 'column',
-            justifyContent: 'space-between',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '4px',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
             flexShrink: 0,
-            cursor: 'pointer'
+            transition: 'all 0.2s ease'
           }}
-          onClick={() => {
-            if (attachedFile.dataUrl && attachedFile.isImage) {
-              window.open(attachedFile.dataUrl, '_blank');
-            }
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = 'var(--accent-primary)';
+            e.currentTarget.style.color = 'var(--accent-primary)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.2)';
+            e.currentTarget.style.color = 'var(--text-muted)';
           }}
         >
-          {attachedFile.isImage && attachedFile.dataUrl ? (
-            <img
-              src={attachedFile.dataUrl}
-              alt={attachedFile.name}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : (
-            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#26262a' }}>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '6px 8px 0 8px', gap: '3px' }}>
-                <div style={{ width: '32px', height: '3px', background: 'rgba(255, 255, 255, 0.25)', borderRadius: '2px' }} />
-                <div style={{ width: '24px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
-                <div style={{ width: '28px', height: '3px', background: 'rgba(255, 255, 255, 0.15)', borderRadius: '2px' }} />
-              </div>
-              <div
-                style={{
-                  background: 'rgba(15, 15, 18, 0.95)',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                  padding: '4px 6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  width: '100%',
-                  boxSizing: 'border-box'
-                }}
-              >
-                {isPdf ? (
-                  <div style={{
-                    background: '#ef4444',
-                    color: '#ffffff',
-                    fontSize: '0.55rem',
-                    fontWeight: 800,
-                    padding: '1px 3px',
-                    borderRadius: '3px',
-                    lineHeight: '1',
-                    flexShrink: 0
-                  }}>
-                    PDF
-                  </div>
-                ) : (
-                  <FileText size={11} color="#a78bfa" style={{ flexShrink: 0 }} />
-                )}
-                <span
-                  style={{
-                    fontSize: '0.62rem',
-                    color: '#e2e8f0',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    width: '100%'
-                  }}
-                  title={attachedFile.name}
-                >
-                  {attachedFile.name}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Loading spinner while uploading/parsing (ChatGPT Screenshot 1) */}
-          {isParsingDoc && (
-            <div style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(0, 0, 0, 0.65)',
-              backdropFilter: 'blur(2px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 3
-            }}>
-              <div className="chatgpt-upload-spinner" />
-            </div>
-          )}
-
-          {/* Circular remove button (X) hovering on top-right */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setAttachedFile(null);
-            }}
-            title="Remove attachment"
-            style={{
-              position: 'absolute',
-              top: '4px',
-              right: '4px',
-              width: '18px',
-              height: '18px',
-              borderRadius: '50%',
-              background: 'rgba(20, 20, 24, 0.85)',
-              border: '1px solid rgba(255, 255, 255, 0.3)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              padding: 0,
-              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.6)',
-              zIndex: 5
-            }}
-          >
-            <X size={10} strokeWidth={2.5} />
-          </button>
-        </div>
+          <Plus size={20} />
+          <span style={{ fontSize: '0.65rem', fontWeight: 600 }}>Add More</span>
+        </button>
       </div>
     );
   };
@@ -2999,8 +3085,10 @@ export default function ChatView() {
   const processQueuedItem = (queuedItem) => {
     if (!queuedItem) return;
     setInputMsg(queuedItem.text);
-    if (queuedItem.attachment) {
-      setAttachedFile(queuedItem.attachment);
+    if (queuedItem.attachments && queuedItem.attachments.length > 0) {
+      setAttachedFiles(queuedItem.attachments);
+    } else if (queuedItem.attachment) {
+      setAttachedFiles([queuedItem.attachment]);
     }
     setTimeout(() => {
       handleSend();
@@ -3010,19 +3098,21 @@ export default function ChatView() {
   const handleSend = async (e, overrideText = null, isVoice = false) => {
     e?.preventDefault();
     const userTyped = (overrideText !== null ? overrideText : inputMsg).trim();
-    if (!userTyped && !attachedFile) return;
+    if (!userTyped && (!attachedFiles || attachedFiles.length === 0)) return;
 
     // If AI is currently thinking/processing, put the message into queue!
     if (isThinking) {
-      const currentAttachment = attachedFile;
-      setAttachedFile(null);
-      const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
+      const currentAttachments = [...attachedFiles];
+      setAttachedFiles([]);
+      const fileNamesStr = currentAttachments.map(f => f.name).join(', ');
+      const promptText = userTyped || (currentAttachments.length > 0 ? `Please analyze the attached files: ${fileNamesStr}` : '');
       const queuedItem = {
         id: `queue_${Date.now()}`,
         text: promptText,
         hasTypedText: !!userTyped,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        attachment: currentAttachment
+        attachment: currentAttachments[0] || null,
+        attachments: currentAttachments
       };
       setQueuedMessages(prev => [...(Array.isArray(prev) ? prev : []), queuedItem]);
       setInputMsg('');
@@ -3037,10 +3127,11 @@ export default function ChatView() {
       selectConversation(targetConvId);
     }
 
-    const currentAttachment = attachedFile;
-    setAttachedFile(null);
+    const currentAttachments = [...attachedFiles];
+    setAttachedFiles([]);
 
-    const promptText = userTyped || (currentAttachment ? `Please analyze the attached file: ${currentAttachment.name}` : '');
+    const fileNamesStr = currentAttachments.map(f => f.name).join(', ');
+    const promptText = userTyped || (currentAttachments.length > 0 ? `Please analyze the attached files: ${fileNamesStr}` : '');
     const userTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMessage = {
       id: Date.now(),
@@ -3048,25 +3139,29 @@ export default function ChatView() {
       text: promptText,
       hasTypedText: !!userTyped,
       time: userTime,
-      attachment: currentAttachment
+      attachment: currentAttachments[0] || null,
+      attachments: currentAttachments
     };
 
-    if (currentAttachment) {
-      setDocuments(prev => ({
-        ...(prev || {}),
-        [currentAttachment.id]: {
-          id: currentAttachment.id,
-          name: currentAttachment.name,
-          size: currentAttachment.size,
-          type: currentAttachment.type,
-          rawText: currentAttachment.rawText,
-          score: '94/100',
-          sections: [
-            { title: 'Document Summary', content: `File "${currentAttachment.name}" (${currentAttachment.size}) uploaded successfully into RETEH workspace.` },
-            { title: 'Content Preview', content: currentAttachment.rawText.slice(0, 1000) }
-          ]
-        }
-      }));
+    if (currentAttachments.length > 0) {
+      setDocuments(prev => {
+        const next = { ...(prev || {}) };
+        currentAttachments.forEach(att => {
+          next[att.id] = {
+            id: att.id,
+            name: att.name,
+            size: att.size,
+            type: att.type,
+            rawText: att.rawText || '',
+            score: '94/100',
+            sections: [
+              { title: 'Document Summary', content: `File "${att.name}" (${att.size}) uploaded successfully into RETEH workspace.` },
+              { title: 'Content Preview', content: (att.rawText || '').slice(0, 1000) }
+            ]
+          };
+        });
+        return next;
+      });
     }
 
     setMessages(prev => [...(Array.isArray(prev) ? prev : []), userMessage]);
@@ -3076,17 +3171,18 @@ export default function ChatView() {
     setIsThinking(true);
 
     try {
-      const isImg = currentAttachment && currentAttachment.isImage;
       let fullPrompt = promptText;
-      if (currentAttachment) {
-        if (isImg) {
-          fullPrompt = `${promptText}\n\n[Attached Image: ${currentAttachment.name}]`;
-        } else {
-          const docInfo = currentAttachment.pageCount 
-            ? `${currentAttachment.type}, ${currentAttachment.size}, ${currentAttachment.pageCount} pages, ${currentAttachment.wordCount || ''} words`
-            : `${currentAttachment.type}, ${currentAttachment.size}`;
-          fullPrompt = `${promptText}\n\n[DOCUMENT CONTENT: ${currentAttachment.name} (${docInfo})]:\n${currentAttachment.rawText.slice(0, 15000)}`;
-        }
+      if (currentAttachments.length > 0) {
+        currentAttachments.forEach((att, idx) => {
+          if (att.isImage) {
+            fullPrompt += `\n\n[Attached Image ${idx + 1}: ${att.name}]`;
+          } else {
+            const docInfo = att.pageCount 
+              ? `${att.type}, ${att.size}, ${att.pageCount} pages, ${att.wordCount || ''} words`
+              : `${att.type}, ${att.size}`;
+            fullPrompt += `\n\n[DOCUMENT CONTENT ${idx + 1}: ${att.name} (${docInfo})]:\n${(att.rawText || '').slice(0, 12000)}`;
+          }
+        });
       }
 
       if (webSearchActive) {
@@ -3102,7 +3198,8 @@ export default function ChatView() {
       }
 
       const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
-      const imageDataPayload = isImg ? currentAttachment.dataUrl : null;
+      const firstImage = currentAttachments.find(a => a.isImage && a.dataUrl);
+      const imageDataPayload = firstImage ? firstImage.dataUrl : null;
 
       const aiMsgId = Date.now() + 1;
       const startTime = Date.now();
@@ -3329,6 +3426,7 @@ export default function ChatView() {
         onChange={handleFileSelect}
         style={{ display: 'none' }}
         accept=".pdf,.doc,.docx,.txt,.csv,.json,.py,.js,.png,.jpg,.md,.html"
+        multiple
       />
       
       {/* Left Chat Conversations Sidebar (Collapsible) */}
@@ -3696,6 +3794,14 @@ export default function ChatView() {
               {/* Central Floating Input Capsule (ChatGPT Card Layout) */}
               <form
                 onSubmit={handleSend}
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFileSelect({ target: { files: e.dataTransfer.files } });
+                  }
+                }}
                 className="floating-input-capsule"
                 style={{
                   width: '100%',
@@ -3721,14 +3827,14 @@ export default function ChatView() {
                   />
                 )}
 
-                {/* ChatGPT Top File Attachment Thumbnail */}
+                {/* ChatGPT Top File Attachment Thumbnail(s) Carousel */}
                 {renderAttachmentThumbnail()}
 
                 {/* Main Textarea */}
                 <textarea
                   ref={heroInputRef}
                   rows={1}
-                  placeholder={attachedFile ? "Ask RETEH about this file... (Type / for skills, Shift+Enter for new line)" : "Ask RETEH anything... (Type / for skills, Shift+Enter for new line)"}
+                  placeholder={attachedFiles.length > 0 ? `Ask RETEH about ${attachedFiles.length > 1 ? 'these files' : 'this file'}... (Type / for skills, Shift+Enter for new line)` : "Ask RETEH anything... (Type / for skills, Shift+Enter for new line)"}
                   value={inputMsg}
                   onChange={(e) => handleInputChange(e.target.value)}
                   onKeyDown={handleInputKeyDown}
@@ -3780,8 +3886,8 @@ export default function ChatView() {
                         e.currentTarget.blur();
                         fileInputRef.current?.click();
                       }}
-                      className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
-                      title="Attach File"
+                      className={`capsule-icon-btn ${attachedFiles.length > 0 ? 'active' : ''}`}
+                      title={attachedFiles.length > 0 ? `${attachedFiles.length} file(s) attached — Click to add more` : "Attach Files"}
                     >
                       <Paperclip size={18} />
                     </button>
@@ -3918,7 +4024,7 @@ export default function ChatView() {
                       <button
                         type="submit"
                         className="btn btn-primary"
-                        disabled={!inputMsg.trim() && !attachedFile}
+                        disabled={!inputMsg.trim() && attachedFiles.length === 0}
                         style={{
                           width: '36px',
                           height: '36px',
@@ -4066,110 +4172,141 @@ export default function ChatView() {
                           </div>
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', maxWidth: '80%' }}>
-                          {msg.attachment && (
-                            msg.attachment.isImage && msg.attachment.dataUrl ? (
-                              <div style={{ marginTop: '2px', cursor: 'pointer' }} onClick={() => window.open(msg.attachment.dataUrl, '_blank')}>
-                                <img
-                                  src={msg.attachment.dataUrl}
-                                  alt={msg.attachment.name}
-                                  style={{
-                                    maxWidth: '320px',
-                                    maxHeight: '220px',
-                                    borderRadius: '12px',
-                                    border: '1px solid var(--border-glow)',
-                                    objectFit: 'cover',
-                                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
-                                  }}
-                                  title="Click to view full image"
-                                />
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => {
-                                  setActiveDocId(msg.attachment.id || 'doc-1');
-                                  setIsDocSidebarOpen(true);
-                                }}
-                                className="doc-file-card"
-                                style={{
-                                  cursor: 'pointer',
-                                  background: 'rgba(255, 255, 255, 0.08)',
-                                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                                  borderRadius: '14px',
-                                  padding: '8px 14px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '12px',
-                                  maxWidth: '380px',
-                                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-                                  transition: 'background 0.2s ease, border-color 0.2s ease'
-                                }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'}
-                                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
-                              >
-                                {msg.attachment.name?.toLowerCase().endsWith('.pdf') ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', maxWidth: '85%' }}>
+                          {(() => {
+                            const msgAttachments = (Array.isArray(msg.attachments) && msg.attachments.length > 0)
+                              ? msg.attachments
+                              : (msg.attachment ? [msg.attachment] : []);
+                            if (msgAttachments.length === 0) return null;
+
+                            const imageAttachments = msgAttachments.filter(a => a.isImage && a.dataUrl);
+                            const docAttachments = msgAttachments.filter(a => !a.isImage);
+
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end', width: '100%' }}>
+                                {/* Image Attachments Grid/Row */}
+                                {imageAttachments.length > 0 && (
                                   <div style={{
-                                    width: '36px',
-                                    height: '36px',
-                                    borderRadius: '8px',
-                                    background: 'rgba(239, 68, 68, 0.16)',
-                                    border: '1px solid rgba(239, 68, 68, 0.35)',
-                                    color: '#ef4444',
                                     display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                    fontWeight: 800,
-                                    fontSize: '0.62rem',
-                                    letterSpacing: '0.5px'
+                                    flexWrap: 'wrap',
+                                    gap: '8px',
+                                    justifyContent: 'flex-end',
+                                    marginTop: '2px'
                                   }}>
-                                    PDF
-                                  </div>
-                                ) : (
-                                  <div style={{
-                                    width: '36px',
-                                    height: '36px',
-                                    borderRadius: '8px',
-                                    background: 'rgba(168, 85, 247, 0.15)',
-                                    border: '1px solid rgba(168, 85, 247, 0.3)',
-                                    color: '#c084fc',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0
-                                  }}>
-                                    <FileText size={18} />
+                                    {imageAttachments.map((imgAtt, idx) => (
+                                      <div
+                                        key={imgAtt.id || idx}
+                                        style={{ cursor: 'pointer' }}
+                                        onClick={() => window.open(imgAtt.dataUrl, '_blank')}
+                                      >
+                                        <img
+                                          src={imgAtt.dataUrl}
+                                          alt={imgAtt.name}
+                                          style={{
+                                            maxWidth: imageAttachments.length > 1 ? '160px' : '320px',
+                                            maxHeight: '160px',
+                                            borderRadius: '12px',
+                                            border: '1px solid var(--border-glow)',
+                                            objectFit: 'cover',
+                                            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
+                                          }}
+                                          title={`Click to view full image: ${imgAtt.name}`}
+                                        />
+                                      </div>
+                                    ))}
                                   </div>
                                 )}
-                                <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#ffffff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg.attachment.name}>
-                                    {msg.attachment.name}
-                                  </div>
-                                  <div style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px' }}>
-                                    <span>{msg.attachment.name?.toLowerCase().endsWith('.pdf') ? 'PDF' : (msg.attachment.type || 'Document')}</span>
-                                    {msg.attachment.size && (
-                                      <>
-                                        <span>•</span>
-                                        <span>{msg.attachment.size}</span>
-                                      </>
+
+                                {/* Document Attachments List */}
+                                {docAttachments.map((docAtt, idx) => (
+                                  <div
+                                    key={docAtt.id || idx}
+                                    onClick={() => {
+                                      setActiveDocId(docAtt.id || 'doc-1');
+                                      setIsDocSidebarOpen(true);
+                                    }}
+                                    className="doc-file-card"
+                                    style={{
+                                      cursor: 'pointer',
+                                      background: 'rgba(255, 255, 255, 0.08)',
+                                      border: '1px solid rgba(255, 255, 255, 0.12)',
+                                      borderRadius: '14px',
+                                      padding: '8px 14px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '12px',
+                                      maxWidth: '380px',
+                                      boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+                                      transition: 'background 0.2s ease, border-color 0.2s ease'
+                                    }}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'}
+                                    onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
+                                  >
+                                    {docAtt.name?.toLowerCase().endsWith('.pdf') ? (
+                                      <div style={{
+                                        width: '36px',
+                                        height: '36px',
+                                        borderRadius: '8px',
+                                        background: 'rgba(239, 68, 68, 0.16)',
+                                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                                        color: '#ef4444',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flexShrink: 0,
+                                        fontWeight: 800,
+                                        fontSize: '0.62rem',
+                                        letterSpacing: '0.5px'
+                                      }}>
+                                        PDF
+                                      </div>
+                                    ) : (
+                                      <div style={{
+                                        width: '36px',
+                                        height: '36px',
+                                        borderRadius: '8px',
+                                        background: 'rgba(168, 85, 247, 0.15)',
+                                        border: '1px solid rgba(168, 85, 247, 0.3)',
+                                        color: '#c084fc',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flexShrink: 0
+                                      }}>
+                                        <FileText size={18} />
+                                      </div>
                                     )}
-                                    {msg.attachment.pageCount && (
-                                      <>
-                                        <span>•</span>
-                                        <span>{msg.attachment.pageCount} pages</span>
-                                      </>
-                                    )}
+                                    <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#ffffff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={docAtt.name}>
+                                        {docAtt.name}
+                                      </div>
+                                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px' }}>
+                                        <span>{docAtt.name?.toLowerCase().endsWith('.pdf') ? 'PDF' : (docAtt.type || 'Document')}</span>
+                                        {docAtt.size && (
+                                          <>
+                                            <span>•</span>
+                                            <span>{docAtt.size}</span>
+                                          </>
+                                        )}
+                                        {docAtt.pageCount && (
+                                          <>
+                                            <span>•</span>
+                                            <span>{docAtt.pageCount} pages</span>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <button className="btn-icon" title="Inspect Document" style={{ flexShrink: 0, padding: '4px' }}>
+                                      <Eye size={15} color="#a78bfa" />
+                                    </button>
                                   </div>
-                                </div>
-                                <button className="btn-icon" title="Inspect Document" style={{ flexShrink: 0, padding: '4px' }}>
-                                  <Eye size={15} color="#a78bfa" />
-                                </button>
+                                ))}
                               </div>
-                            )
-                          )}
+                            );
+                          })()}
 
                           {/* Only show the user text bubble if user actually typed a prompt message */}
-                          {(msg.hasTypedText || (msg.text && !msg.text.startsWith('Please analyze the attached file:'))) && (
+                          {(msg.hasTypedText || (msg.text && !msg.text.startsWith('Please analyze the attached'))) && (
                             <div className="user-msg-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexDirection: 'row-reverse', width: '100%', justifyContent: 'flex-start' }}>
                               <div style={{
                                 padding: '10px 18px',
@@ -4799,6 +4936,14 @@ export default function ChatView() {
           <div style={{ padding: '12px 24px 16px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <form
               onSubmit={handleSend}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                  handleFileSelect({ target: { files: e.dataTransfer.files } });
+                }
+              }}
               className="floating-input-capsule"
               style={{
                 width: '100%',
@@ -4825,14 +4970,14 @@ export default function ChatView() {
                 />
               )}
 
-              {/* ChatGPT Top File Attachment Thumbnail */}
+              {/* ChatGPT Top File Attachment Thumbnail(s) Carousel */}
               {renderAttachmentThumbnail()}
 
               {/* Main Textarea */}
               <textarea
                 ref={bottomInputRef}
                 rows={1}
-                placeholder={attachedFile ? "Ask RETEH about this file... (Type / for skills, Shift+Enter for new line)" : "Type a message... (Type / for skills, Shift+Enter for new line)"}
+                placeholder={attachedFiles.length > 0 ? `Ask RETEH about ${attachedFiles.length > 1 ? 'these files' : 'this file'}... (Type / for skills, Shift+Enter for new line)` : "Type a message... (Type / for skills, Shift+Enter for new line)"}
                 value={inputMsg}
                 onChange={(e) => handleInputChange(e.target.value)}
                 onKeyDown={handleInputKeyDown}
@@ -4884,8 +5029,8 @@ export default function ChatView() {
                       e.currentTarget.blur();
                       fileInputRef.current?.click();
                     }}
-                    className={`capsule-icon-btn ${attachedFile ? 'active' : ''}`}
-                    title="Attach File"
+                    className={`capsule-icon-btn ${attachedFiles.length > 0 ? 'active' : ''}`}
+                    title={attachedFiles.length > 0 ? `${attachedFiles.length} file(s) attached — Click to add more` : "Attach Files"}
                   >
                     <Paperclip size={18} />
                   </button>
@@ -5022,7 +5167,7 @@ export default function ChatView() {
                     <button
                       type="submit"
                       className="btn btn-primary"
-                      disabled={!inputMsg.trim() && !attachedFile}
+                      disabled={!inputMsg.trim() && attachedFiles.length === 0}
                       style={{
                         width: '36px',
                         height: '36px',
