@@ -2,7 +2,7 @@ import os
 import time
 import httpx
 from typing import List, Dict, Any, AsyncGenerator
-from apps.runtime.models.providers.base import BaseModelProvider, is_valid_api_key
+from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
 
 class NvidiaProvider(BaseModelProvider):
@@ -31,7 +31,7 @@ class NvidiaProvider(BaseModelProvider):
 
     async def is_available(self) -> bool:
         key = self.get_api_key()
-        return is_valid_api_key(key)
+        return bool(key and len(key) > 5)
 
     def _resolve_model(self, model: str | None) -> str:
         if not model or model == "string":
@@ -75,7 +75,7 @@ class NvidiaProvider(BaseModelProvider):
                 "max_tokens": max_tokens
             }
 
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=35.0) as client:
                 res = await client.post("https://integrate.api.nvidia.com/v1/chat/completions", headers=headers, json=payload)
                 if res.status_code != 200:
                     err_detail = res.json().get("detail", res.text[:200]) if res.headers.get("content-type", "").startswith("application/json") else res.text[:200]

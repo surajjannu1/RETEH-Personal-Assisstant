@@ -2,7 +2,7 @@ import os
 import time
 import httpx
 from typing import List, Dict, Any, AsyncGenerator
-from apps.runtime.models.providers.base import BaseModelProvider, is_valid_api_key
+from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
 
 class GoogleProvider(BaseModelProvider):
@@ -20,7 +20,7 @@ class GoogleProvider(BaseModelProvider):
         return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
     async def is_available(self) -> bool:
-        return is_valid_api_key(self.api_key)
+        return bool(self.api_key and len(self.api_key.strip()) > 5)
 
     async def generate(
         self,
@@ -44,28 +44,8 @@ class GoogleProvider(BaseModelProvider):
             )
 
         try:
-            contents = []
-            for m in messages:
-                role = "user" if m.get("role") in ["user", "system"] else "model"
-                raw_content = m.get("content", "")
-                parts = []
-                if isinstance(raw_content, list):
-                    for item in raw_content:
-                        if isinstance(item, dict):
-                            if item.get("type") == "text":
-                                parts.append({"text": item.get("text", "")})
-                            elif item.get("type") == "image_url":
-                                img_url = item.get("image_url", {}).get("url", "")
-                                if img_url.startswith("data:") and ";base64," in img_url:
-                                    header, b64_data = img_url.split(";base64,", 1)
-                                    mime_type = header.replace("data:", "")
-                                    parts.append({"inline_data": {"mime_type": mime_type, "data": b64_data}})
-                elif isinstance(raw_content, str):
-                    parts.append({"text": raw_content})
-                else:
-                    parts.append({"text": str(raw_content)})
-                contents.append({"role": role, "parts": parts})
-
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent?key={self.api_key}"
+            contents = [{"role": "user" if m.get("role") in ["user", "system"] else "model", "parts": [{"text": m.get("content", "")}]} for m in messages]
             payload = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
 
             async with httpx.AsyncClient(timeout=30.0) as client:

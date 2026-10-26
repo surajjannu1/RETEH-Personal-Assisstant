@@ -1,7 +1,7 @@
 import urllib.request
 import json
 
-url = "http://127.0.0.1:8000/api/models"
+url = "http://localhost:8000/api/models"
 try:
     with urllib.request.urlopen(url, timeout=5) as resp:
         data = json.loads(resp.read().decode('utf-8'))
