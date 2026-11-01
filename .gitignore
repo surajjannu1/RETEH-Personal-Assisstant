@@ -14,7 +14,9 @@ ENV/
 *.db
 *.db-shm
 *.db-wal
+*.db.gz
 mj_memory.db
+workspace/backups/
 
 # Logs & Documentation Ignore
 logs/*.log
