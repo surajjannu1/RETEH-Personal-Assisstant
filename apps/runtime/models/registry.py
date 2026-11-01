@@ -51,7 +51,14 @@ class ModelRegistry:
 
         nvidia_p = NvidiaProvider()
         self.register_provider("nvidia", nvidia_p)
-        for m in ["nvidia/llama-3.1-nemotron-70b-instruct", "nvidia/nemotron-3.5-lightning-30b-a3b", "meta/llama-3.3-70b-instruct"]:
+        for m in [
+            "google/diffusiongemma-26b-a4b-it",
+            "diffusiongemma",
+            "nvidia/llama-3.1-nemotron-70b-instruct",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-3.2-11b-vision-instruct"
+        ]:
             self._model_to_provider_map[m] = "nvidia"
 
         mistral_p = MistralProvider()

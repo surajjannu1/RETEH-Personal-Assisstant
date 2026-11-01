@@ -9,12 +9,12 @@ class NvidiaProvider(BaseModelProvider):
     """NVIDIA NIM Provider (nvidia/nemotron-3.5-lightning-30b-a3b, meta/llama-3.3-70b-instruct, etc.)"""
 
     VALID_MODELS = {
+        "google/diffusiongemma-26b-a4b-it",
         "nvidia/nemotron-3.5-lightning-30b-a3b",
-        "meta/llama-3.3-70b-instruct",
-        "nvidia/llama-3.1-nemotron-70b-instruct"
+        "meta/llama-3.3-70b-instruct"
     }
 
-    def __init__(self, default_model: str = "meta/llama-3.2-11b-vision-instruct"):
+    def __init__(self, default_model: str = "google/diffusiongemma-26b-a4b-it"):
         self.default_model = default_model
 
     @property
@@ -34,10 +34,11 @@ class NvidiaProvider(BaseModelProvider):
         return is_valid_api_key(key)
 
     def _resolve_model(self, model: str | None) -> str:
-        if not model or model == "string":
+        if not model or model == "string" or model.lower().startswith("auto"):
             return self.default_model
-        if "nemotron" in model.lower() or "llama-3.1" in model.lower() or "llama-3.3" in model.lower():
-            return "meta/llama-3.2-11b-vision-instruct"
+        # If requested model is a deprecated Llama/Nemotron variant, fall back to our active working model
+        if any(d in model.lower() for d in ["llama-3.1", "llama-3.2", "llama-3.3", "nemotron"]):
+            return self.default_model
         return model
 
     async def generate(

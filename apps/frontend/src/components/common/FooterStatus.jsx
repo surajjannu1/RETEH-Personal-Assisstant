@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Cpu, HardDrive, Layers, ChevronDown, CheckCircle2, Server, Zap, Mic, MicOff, Sparkles } from 'lucide-react';
-import { fetchSystemStatus, fetchMemory } from '../../services/api';
+import { fetchSystemStatus, fetchMemory, fetchModels } from '../../services/api';
 import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
 
 const SHOW_PLUGINS_FOOTER = false;
@@ -9,7 +9,13 @@ export default function FooterStatus() {
   const canvasRef = useRef(null);
   const footerRef = useRef(null);
   const voiceAssistant = useVoiceAssistant();
-  const [activePill, setActivePill] = useState(null); // 'ollama' | 'plugins' | 'memory' | null
+  const [activePill, setActivePill] = useState(null); // 'model' | 'plugins' | 'memory' | null
+  const [activeModelInfo, setActiveModelInfo] = useState({
+    name: 'NVIDIA NIM Active',
+    modelTag: 'google/diffusiongemma-26b-a4b-it',
+    provider: 'NVIDIA NIM',
+    status: 'Operational'
+  });
   const [sysStatus, setSysStatus] = useState({
     cpu: 15,
     ramPercent: 68,
@@ -23,6 +29,7 @@ export default function FooterStatus() {
     const loadStats = async () => {
       const status = await fetchSystemStatus();
       const mem = await fetchMemory();
+      const modelsData = await fetchModels();
       if (!isMounted) return;
       if (status && status.system_resources) {
         setSysStatus(prev => ({
@@ -38,6 +45,17 @@ export default function FooterStatus() {
           ...prev,
           vectorItems: `${mem.stats.vector_items || 4200}`
         }));
+      }
+      if (modelsData && modelsData.models && modelsData.models.length > 0) {
+        const active = modelsData.models.find(m => m.badge === 'Active Default') || modelsData.models.find(m => m.status === 'Enabled') || modelsData.models[0];
+        if (active) {
+          setActiveModelInfo({
+            name: active.name,
+            modelTag: active.tag,
+            provider: active.provider,
+            status: active.status || 'Operational'
+          });
+        }
       }
     };
 
@@ -187,10 +205,10 @@ export default function FooterStatus() {
 
       {/* Right Stats Pills */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative' }}>
-        {/* Ollama Pill */}
+        {/* Active AI Model Pill */}
         <div style={{ position: 'relative' }}>
           <div 
-            onClick={() => setActivePill(prev => prev === 'ollama' ? null : 'ollama')}
+            onClick={() => setActivePill(prev => prev === 'model' ? null : 'model')}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -198,22 +216,22 @@ export default function FooterStatus() {
               padding: '2px 8px',
               borderRadius: 'var(--radius-full)',
               background: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(16, 185, 129, 0.2)',
+              border: '1px solid rgba(16, 185, 129, 0.25)',
               color: '#34d399',
               cursor: 'pointer'
             }}
           >
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#34d399' }} />
-            <span>Ollama Connected</span>
-            <ChevronDown size={12} style={{ transform: activePill === 'ollama' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+            <span>{activeModelInfo.provider === 'NVIDIA NIM' ? 'NVIDIA NIM Connected' : `${activeModelInfo.name || 'AI Engine'} Active`}</span>
+            <ChevronDown size={12} style={{ transform: activePill === 'model' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
           </div>
 
-          {activePill === 'ollama' && (
+          {activePill === 'model' && (
             <div className="glass-card" style={{
               position: 'absolute',
               bottom: 'calc(100% + 8px)',
               right: 0,
-              width: '260px',
+              width: '280px',
               padding: '14px',
               zIndex: 50,
               display: 'flex',
@@ -223,12 +241,13 @@ export default function FooterStatus() {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--accent-emerald)' }}>
                 <Server size={16} />
-                <span>Ollama Engine Active</span>
+                <span>{activeModelInfo.provider} Engine Active</span>
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Endpoint: http://localhost:11434<br/>
-                Version: v0.1.32<br/>
-                Active Model: Llama 3.1 8B Instruct
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
+                <strong>Active Model:</strong> {activeModelInfo.name}<br/>
+                <strong>Model Tag:</strong> {activeModelInfo.modelTag}<br/>
+                <strong>Provider:</strong> {activeModelInfo.provider}<br/>
+                <strong>Status:</strong> <span style={{ color: '#34d399' }}>● Operational</span>
               </div>
             </div>
           )}
