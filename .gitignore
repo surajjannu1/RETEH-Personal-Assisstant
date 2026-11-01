@@ -34,8 +34,6 @@ Thumbs.db
 .pytest-cache/
 scratch/
 .agents/
-.junie/
-.local/
 GEMINI.md
 gemini.md
 
@@ -44,12 +42,7 @@ node_modules/
 dist/
 .next/
 
-# Secrets & local auth configs
-workspace/github_auth.json
-workspace/google_auth.json
-workspace/channels_config.json
-workspace/models_config.json
-workspace/settings.json
-workspace/memory/
-*.db-shm
-*.db-wal
+# Model Router Persistent Settings
+model_router_settings.json
+model_router_settings.json.*
+

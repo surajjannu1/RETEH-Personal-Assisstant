@@ -33,8 +33,39 @@ import {
   ChevronLeft, 
   Activity,
   FolderGit2,
-  GitBranch
+  GitBranch,
+  Calendar
 } from 'lucide-react';
+
+const getDefaultDueDate = (offsetDays = 30) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().split('T')[0];
+};
+
+const formatDateForInput = (val) => {
+  if (!val) return getDefaultDueDate();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  const parsed = new Date(val);
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString().split('T')[0];
+  }
+  return getDefaultDueDate();
+};
+
+const formatDisplayDate = (val) => {
+  if (!val) return 'Not set';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    try {
+      const [y, m, d] = val.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch {
+      return val;
+    }
+  }
+  return val;
+};
 
 export default function ProjectsView({ currentUser, onOpenProject }) {
   const [activeSubTab, setActiveSubTab] = useState('all');
@@ -60,6 +91,8 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState(null);
+  const [deletingProjectId, setDeletingProjectId] = useState(null);
+  const [deleteRemoteRepo, setDeleteRemoteRepo] = useState(true);
   const [gitStatus, setGitStatus] = useState({ hostGitUsername: 'Reena-2005', hostGitEmail: '', githubConnected: false });
   const [projectForm, setProjectForm] = useState({
     name: '',
@@ -69,7 +102,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     createGithubRepo: true,
     githubToken: '',
     isPrivateRepo: false,
-    dueDate: 'Next Month',
+    dueDate: getDefaultDueDate(),
     status: 'In Progress',
     progress: '0',
     tasks: '0 / 5',
@@ -82,7 +115,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     owner: 'Reena-2005',
     gitUsername: 'Reena-2005',
     githubRepoUrl: '',
-    dueDate: 'Next Month',
+    dueDate: getDefaultDueDate(),
     status: 'In Progress',
     progress: '0',
     tasks: '0 / 5',
@@ -266,7 +299,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       createGithubRepo: true,
       githubToken: '',
       isPrivateRepo: false,
-      dueDate: 'Next Month',
+      dueDate: getDefaultDueDate(),
       status: 'In Progress',
       progress: '0',
       tasks: '0 / 5',
@@ -300,7 +333,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       createGithubRepo: Boolean(projectForm.createGithubRepo),
       githubToken: projectForm.githubToken ? projectForm.githubToken.trim() : null,
       isPrivateRepo: Boolean(projectForm.isPrivateRepo),
-      dueDate: projectForm.dueDate || 'Next Month',
+      dueDate: projectForm.dueDate || getDefaultDueDate(),
       status: projectForm.status || 'In Progress',
       members: parsedMembers.members,
       memberRoles: parsedMembers.memberRoles,
@@ -331,7 +364,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       owner: defaultOwner,
       gitUsername: defaultOwner,
       githubRepoUrl: project.githubRepoUrl || '',
-      dueDate: project.dueDate || 'Next Month',
+      dueDate: formatDateForInput(project.dueDate),
       status: project.status || 'In Progress',
       progress: String(project.progress || 0),
       tasks: project.tasks || '0 / 5',
@@ -358,7 +391,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       owner: gitUser,
       gitUsername: gitUser,
       githubRepoUrl: editForm.githubRepoUrl || '',
-      dueDate: editForm.dueDate || 'Next Month',
+      dueDate: editForm.dueDate || getDefaultDueDate(),
       status: editForm.status || 'In Progress',
       members: parsedMembers.members,
       memberRoles: parsedMembers.memberRoles,
@@ -379,7 +412,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       owner: '',
       gitUsername: '',
       githubRepoUrl: '',
-      dueDate: 'Next Month',
+      dueDate: getDefaultDueDate(),
       status: 'In Progress',
       progress: '0',
       tasks: '0 / 5',
@@ -403,7 +436,7 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
     const project = projects.find(p => p.id === deletingProjectId);
     const projectName = project?.name || 'Project';
 
-    const res = await deleteProject(deletingProjectId);
+    const res = await deleteProject(deletingProjectId, deleteRemoteRepo);
     if (res && res.deleted) {
       setProjects(prev => prev.filter(p => p.id !== deletingProjectId));
       setProjectTaskMap(prev => {
@@ -414,7 +447,11 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
       if (selectedProjectId === deletingProjectId) {
         setSelectedProjectId(null);
       }
-      pushActivity(projectName, 'deleted', 'Project was removed from the workspace');
+      const remoteNote = res.githubRepoDeleted ? ' and remote GitHub repository' : '';
+      pushActivity(projectName, 'deleted', `Project${remoteNote} was removed`);
+      if (res.githubMessage) {
+        setOperationError(res.githubMessage);
+      }
     } else {
       setOperationError('Project could not be deleted. Check your connection and try again.');
     }
@@ -938,9 +975,32 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                                   {p.name}
                                 </div>
                               </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                {p.gitUsername ? <span style={{ color: 'var(--text-secondary)', marginRight: '6px' }}>@{p.gitUsername}</span> : null}
-                                {p.desc}
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                {p.gitUsername ? <span style={{ color: 'var(--text-secondary)' }}>@{p.gitUsername}</span> : null}
+                                <span>{p.desc}</span>
+                                {p.githubRepoUrl && (
+                                  <a
+                                    href={p.githubRepoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      fontSize: '0.7rem',
+                                      color: 'var(--accent-indigo)',
+                                      textDecoration: 'none',
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(99, 102, 241, 0.1)',
+                                      border: '1px solid rgba(99, 102, 241, 0.25)'
+                                    }}
+                                    title={`GitHub: ${p.githubRepoUrl}`}
+                                  >
+                                    <FolderGit2 size={11} /> GitHub ↗
+                                  </a>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1016,7 +1076,32 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                       >
                         {project.name}
                       </h3>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{project.desc}</p>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', margin: '4px 0 0 0' }}>{project.desc}</p>
+                      {project.githubRepoUrl && (
+                        <div style={{ marginTop: '6px' }}>
+                          <a
+                            href={project.githubRepoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '0.7rem',
+                              color: 'var(--accent-indigo)',
+                              textDecoration: 'none',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              background: 'rgba(99, 102, 241, 0.1)',
+                              border: '1px solid rgba(99, 102, 241, 0.25)'
+                            }}
+                            title={`GitHub: ${project.githubRepoUrl}`}
+                          >
+                            <FolderGit2 size={11} /> GitHub Repo ↗
+                          </a>
+                        </div>
+                      )}
                     </div>
                     {project.starred && <Star size={15} fill="currentColor" color="var(--accent-indigo)" />}
                   </div>
@@ -1180,9 +1265,21 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
               <button type="button" className="btn-icon" onClick={() => { setIsDeleteModalOpen(false); setDeletingProjectId(null); }}><X size={18} /></button>
             </div>
 
-            <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
               Are you sure you want to delete <strong>{projects.find(p => p.id === deletingProjectId)?.name || 'this project'}</strong>? This action cannot be undone.
             </p>
+
+            {Boolean(projects.find(p => p.id === deletingProjectId)?.githubRepoUrl) && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '0.8rem', color: 'var(--text-primary)', background: 'rgba(239, 68, 68, 0.08)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.25)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={deleteRemoteRepo}
+                  onChange={(e) => setDeleteRemoteRepo(e.target.checked)}
+                  style={{ width: '15px', height: '15px', accentColor: '#ef4444' }}
+                />
+                <span>Also delete repository from GitHub (<strong>{projects.find(p => p.id === deletingProjectId)?.name}</strong>)</span>
+              </label>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
               <button type="button" className="btn" onClick={() => { setIsDeleteModalOpen(false); setDeletingProjectId(null); }}>Cancel</button>
@@ -1279,13 +1376,64 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Due Date</label>
-                    <input
-                      type="text"
-                      value={projectForm.dueDate}
-                      onChange={(e) => setProjectForm(prev => ({ ...prev, dueDate: e.target.value }))}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Due Date</label>
+                      {projectForm.dueDate && (
+                        <span style={{ fontSize: '0.7rem', color: 'var(--accent-indigo)', fontWeight: 500 }}>
+                          {formatDisplayDate(projectForm.dueDate)}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="date"
+                        value={formatDateForInput(projectForm.dueDate)}
+                        onChange={(e) => setProjectForm(prev => ({ ...prev, dueDate: e.target.value }))}
+                        onClick={(e) => { try { e.target.showPicker?.(); } catch (_) {} }}
+                        min={new Date().toISOString().split('T')[0]}
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px 8px 32px',
+                          borderRadius: 'var(--radius-md)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-primary)',
+                          colorScheme: 'dark',
+                          outline: 'none',
+                          cursor: 'pointer'
+                        }}
+                      />
+                      <Calendar size={15} style={{ position: 'absolute', left: '10px', color: 'var(--accent-indigo)', pointerEvents: 'none' }} />
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      {[
+                        { label: '+1W', days: 7 },
+                        { label: '+2W', days: 14 },
+                        { label: '+1M', days: 30 },
+                        { label: '+3M', days: 90 }
+                      ].map(p => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setProjectForm(prev => ({ ...prev, dueDate: getDefaultDueDate(p.days) }))}
+                          title={`Set deadline to ${p.days} days from today`}
+                          style={{
+                            padding: '2px 8px',
+                            fontSize: '0.68rem',
+                            borderRadius: '4px',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            background: 'rgba(255, 255, 255, 0.04)',
+                            color: 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(99, 102, 241, 0.2)'; e.currentTarget.style.color = '#fff'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.04)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1460,13 +1608,63 @@ export default function ProjectsView({ currentUser, onOpenProject }) {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '4px' }}>Due Date</label>
-                    <input
-                      type="text"
-                      value={editForm.dueDate}
-                      onChange={(e) => setEditForm(prev => ({ ...prev, dueDate: e.target.value }))}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', outline: 'none' }}
-                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Due Date</label>
+                      {editForm.dueDate && (
+                        <span style={{ fontSize: '0.7rem', color: 'var(--accent-indigo)', fontWeight: 500 }}>
+                          {formatDisplayDate(editForm.dueDate)}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type="date"
+                        value={formatDateForInput(editForm.dueDate)}
+                        onChange={(e) => setEditForm(prev => ({ ...prev, dueDate: e.target.value }))}
+                        onClick={(e) => { try { e.target.showPicker?.(); } catch (_) {} }}
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px 8px 32px',
+                          borderRadius: 'var(--radius-md)',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-primary)',
+                          colorScheme: 'dark',
+                          outline: 'none',
+                          cursor: 'pointer'
+                        }}
+                      />
+                      <Calendar size={15} style={{ position: 'absolute', left: '10px', color: 'var(--accent-indigo)', pointerEvents: 'none' }} />
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      {[
+                        { label: '+1W', days: 7 },
+                        { label: '+2W', days: 14 },
+                        { label: '+1M', days: 30 },
+                        { label: '+3M', days: 90 }
+                      ].map(p => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setEditForm(prev => ({ ...prev, dueDate: getDefaultDueDate(p.days) }))}
+                          title={`Set deadline to ${p.days} days from today`}
+                          style={{
+                            padding: '2px 8px',
+                            fontSize: '0.68rem',
+                            borderRadius: '4px',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            background: 'rgba(255, 255, 255, 0.04)',
+                            color: 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(99, 102, 241, 0.2)'; e.currentTarget.style.color = '#fff'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.04)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 

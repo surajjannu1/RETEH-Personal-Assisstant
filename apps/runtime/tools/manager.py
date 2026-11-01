@@ -14,6 +14,22 @@ class ToolManager:
     async def execute_tool(self, tool_name: str, **kwargs) -> ToolResult:
         start_time = time.time()
         resolved_name = self.registry.resolve_tool_name(tool_name, kwargs) or tool_name
+
+        # Enforce plugin enabled status
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            if not plugin_manager.is_tool_enabled(resolved_name):
+                plugin = plugin_manager.get_plugin_for_tool(resolved_name)
+                p_name = plugin["name"] if plugin else "Parent Plugin"
+                return ToolResult(
+                    tool=tool_name,
+                    status="error",
+                    error=f"Tool '{resolved_name}' cannot be executed because plugin '{p_name}' is currently disabled in Settings > Plugins.",
+                    duration_ms=0.0
+                )
+        except Exception:
+            pass
+
         tool_func = self.registry.get_tool(resolved_name)
         if not tool_func:
             return ToolResult(

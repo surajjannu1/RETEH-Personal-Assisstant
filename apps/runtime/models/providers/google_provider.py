@@ -2,7 +2,7 @@ import os
 import time
 import httpx
 from typing import List, Dict, Any, AsyncGenerator
-from apps.runtime.models.providers.base import BaseModelProvider, is_valid_api_key
+from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
 
 class GoogleProvider(BaseModelProvider):
@@ -20,7 +20,7 @@ class GoogleProvider(BaseModelProvider):
         return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
     async def is_available(self) -> bool:
-        return is_valid_api_key(self.api_key)
+        return bool(self.api_key and len(self.api_key.strip()) > 5)
 
     async def generate(
         self,

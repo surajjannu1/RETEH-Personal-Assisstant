@@ -62,6 +62,19 @@ async def configure_channel(req: ChannelConfigRequest):
     """Configure credentials for Telegram, Discord, or WhatsApp."""
     try:
         updated = await channel_manager.configure_channel(req.channel, req.config)
+
+        try:
+            from apps.runtime.notifications.service import notification_service
+            notification_service.emit(
+                title=f"📡 Channel Connected: {req.channel.capitalize()}",
+                message=f"OmniRoute gateway for '{req.channel}' configured and active.",
+                type="integration",
+                severity="info",
+                metadata={"channel": req.channel}
+            )
+        except Exception:
+            pass
+
         return {
             "status": "configured",
             "channel": req.channel,
@@ -79,6 +92,19 @@ async def disconnect_channel(req: ChannelDisconnectRequest):
     """Disconnect and revoke credentials for a channel."""
     try:
         status = await channel_manager.disconnect_channel(req.channel)
+
+        try:
+            from apps.runtime.notifications.service import notification_service
+            notification_service.emit(
+                title=f"🔌 Channel Disconnected: {req.channel.capitalize()}",
+                message=f"OmniRoute gateway for '{req.channel}' was disconnected.",
+                type="integration",
+                severity="warning",
+                metadata={"channel": req.channel}
+            )
+        except Exception:
+            pass
+
         return {"status": "disconnected", "channel": req.channel, "details": status}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

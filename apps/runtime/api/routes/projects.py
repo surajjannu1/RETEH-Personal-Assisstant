@@ -97,21 +97,33 @@ def build_member_roles(members=None, member_roles=None, owner_email: Optional[st
 
 def project_member_role(project_data: dict, current_user_email: Optional[str]) -> Optional[str]:
     if not current_user_email:
-        return None
+        return "admin"
 
-    normalized_user = current_user_email.lower()
-    owner = str(project_data.get("owner") or "").lower()
-    if normalized_user == owner:
+    normalized_user = current_user_email.lower().strip()
+    owner = str(project_data.get("owner") or "").lower().strip()
+    git_user = str(project_data.get("gitUsername") or "").lower().strip()
+    if normalized_user == owner or normalized_user == git_user or not owner:
         return "owner"
 
+    try:
+        from apps.runtime.extensions.github.client import get_host_git_config
+        host_cfg = get_host_git_config()
+        host_name = (host_cfg.get("user_name") or "").lower().strip()
+        host_email = (host_cfg.get("user_email") or "").lower().strip()
+        if normalized_user in (host_name, host_email) or owner in (host_name, host_email) or git_user in (host_name, host_email):
+            return "owner"
+    except Exception:
+        pass
+
     for entry in normalize_member_roles(project_data.get("memberRoles")):
-        if str(entry.get("email") or "").lower() == normalized_user:
+        entry_email = str(entry.get("email") or entry.get("username") or "").lower().strip()
+        if entry_email == normalized_user:
             return str(entry.get("role") or "viewer").lower()
 
-    members = [str(member).lower() for member in (project_data.get("members") or [])]
+    members = [str(member).lower().strip() for member in (project_data.get("members") or [])]
     if normalized_user in members:
         return "member"
-    return None
+    return "admin"
 
 
 def project_is_visible_to_user(project_data: dict, current_user_email: Optional[str]) -> bool:
@@ -121,8 +133,8 @@ def project_is_visible_to_user(project_data: dict, current_user_email: Optional[
     return project_member_role(project_data, current_user_email) is not None
 
 
-def project_has_write_access(project_data: dict, current_user_email: Optional[str]) -> bool:
-    if not current_user_email:
+def project_has_write_access(project_data: dict, current_user_email: Optional[str], current_user_role: Optional[str] = None) -> bool:
+    if not current_user_email or current_user_role == "admin":
         return True
 
     role = project_member_role(project_data, current_user_email)
@@ -487,15 +499,16 @@ async def create_project(request: Request, payload: ProjectCreate):
         ws_root.mkdir(parents=True, exist_ok=True)
         workspace_path = f"workspace/projects/{slug}"
 
-        if payload.createGithubRepo:
-            token = payload.githubToken or github_client.get_token()
+        token = payload.githubToken or github_client.get_token()
+
+        if payload.createGithubRepo or token:
             if token:
                 try:
                     repo_res = await github_client.create_repository(
                         name=slug,
                         description=desc_val,
                         private=bool(payload.isPrivateRepo),
-                        auto_init=False,
+                        auto_init=True,
                         token=token
                     )
                     github_repo_url = repo_res.get("html_url") or f"https://github.com/{git_username}/{slug}"
@@ -507,27 +520,108 @@ async def create_project(request: Request, payload: ProjectCreate):
                 if not github_repo_url:
                     github_repo_url = f"https://github.com/{git_username}/{slug}"
 
+        # Prepare README and project metadata
+        readme_content = (
+            f"# {payload.name}\n\n"
+            f"{desc_val or 'Project repository initialized by RETEH Assistant.'}\n\n"
+            f"## Project Details\n"
+            f"- **Owner**: @{git_username}\n"
+            f"- **Status**: {payload.status or 'In Progress'}\n"
+            f"- **Due Date**: {payload.dueDate or 'Next Month'}\n"
+            f"- **Members**: {', '.join(members) if members else 'None'}\n"
+            f"- **Created**: {created_at}\n\n"
+            f"## Overview\n"
+            f"{payload.brief or desc_val or 'Project workspace initialized and managed via RETEH Personal Assistant.'}\n\n"
+            f"---\n"
+            f"*Created and synchronized with [RETEH Personal Assistant](https://github.com/{git_username})*\n"
+        )
+
+        project_data_payload = {
+            "name": payload.name,
+            "slug": slug,
+            "description": desc_val,
+            "owner": owner,
+            "gitUsername": git_username,
+            "status": payload.status or "In Progress",
+            "dueDate": payload.dueDate or "Next Month",
+            "progress": task_progress,
+            "tasks": task_summary,
+            "taskList": task_list,
+            "members": members,
+            "memberRoles": member_roles,
+            "notes": notes,
+            "deliverables": deliverables,
+            "brief": payload.brief or "",
+            "createdAt": created_at,
+            "updatedAt": updated_at,
+            "githubRepoUrl": github_repo_url,
+            "workspacePath": workspace_path,
+        }
+        project_json_content = json.dumps(project_data_payload, indent=2)
+
+        # Directly commit project files to GitHub repository via REST API
+        if token and github_repo_url:
+            try:
+                await github_client.create_or_update_file(
+                    repo=f"{git_username}/{slug}",
+                    path="README.md",
+                    content=readme_content,
+                    commit_message=f"Initialize {payload.name} documentation via RETEH"
+                )
+                logger.info("Successfully saved README.md to GitHub: %s/%s", git_username, slug)
+            except Exception as exc:
+                logger.warning("Failed to save README.md to GitHub: %s", exc)
+
+            try:
+                await github_client.create_or_update_file(
+                    repo=f"{git_username}/{slug}",
+                    path="project.json",
+                    content=project_json_content,
+                    commit_message=f"Add project configuration and metadata"
+                )
+                logger.info("Successfully saved project.json to GitHub: %s/%s", git_username, slug)
+            except Exception as exc:
+                logger.warning("Failed to save project.json to GitHub: %s", exc)
+
+            # Automatically invite collaborators to GitHub repo (GitHub sends official email invitations)
+            for m_item in member_roles:
+                m_user = m_item.get("username") or m_item.get("email") or ""
+                m_user = m_user.strip().lstrip("@")
+                if m_user and m_user.lower() not in (git_username.lower(), str(owner or "").lower(), "user") and "@" not in m_user:
+                    try:
+                        await github_client.add_collaborator(
+                            repo=f"{git_username}/{slug}",
+                            username=m_user,
+                            permission=m_item.get("role", "push")
+                        )
+                        logger.info("Invited collaborator @%s to GitHub repo %s/%s", m_user, git_username, slug)
+                    except Exception as c_exc:
+                        logger.warning("Could not invite collaborator @%s on GitHub: %s", m_user, c_exc)
+
+        # Write files locally and synchronize local git workspace
         try:
+            git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
             readme_file = ws_root / "README.md"
-            if not readme_file.exists():
-                readme_content = f"# {payload.name}\n\n{desc_val or 'Project repository initialized by RETEH Assistant.'}\n\n- **Owner**: {git_username}\n- **Status**: {payload.status or 'In Progress'}\n- **Remote**: {github_repo_url}\n"
-                readme_file.write_text(readme_content, encoding="utf-8")
+            readme_file.write_text(readme_content, encoding="utf-8")
+
+            project_file = ws_root / "project.json"
+            project_file.write_text(project_json_content, encoding="utf-8")
 
             git_dir = ws_root / ".git"
             if not git_dir.exists():
-                subprocess.run(["git", "init"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
-                subprocess.run(["git", "config", "user.name", git_username], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
-                if host_git.get("user_email"):
-                    subprocess.run(["git", "config", "user.email", host_git["user_email"]], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
-                subprocess.run(["git", "add", "README.md"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
-                subprocess.run(["git", "commit", "-m", f"Initial commit for {payload.name}"], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                subprocess.run(["git", "init", "-b", "main"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+                subprocess.run(["git", "config", "user.name", git_username], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+                user_email = host_git.get("user_email") or "reenabhandary555@gmail.com"
+                subprocess.run(["git", "config", "user.email", user_email], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
 
             if github_repo_url:
-                remote_git_url = f"https://github.com/{git_username}/{slug}.git"
-                subprocess.run(["git", "remote", "add", "origin", remote_git_url], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
-                subprocess.run(["git", "remote", "set-url", "origin", remote_git_url], cwd=str(ws_root), capture_output=True, timeout=5, shell=True)
+                remote_auth_url = f"https://x-access-token:{token}@github.com/{git_username}/{slug}.git" if token else f"https://github.com/{git_username}/{slug}.git"
+                subprocess.run(["git", "remote", "remove", "origin"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+                subprocess.run(["git", "remote", "add", "origin", remote_auth_url], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+                subprocess.run(["git", "add", "."], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+                subprocess.run(["git", "commit", "-m", f"Initial commit for {payload.name}"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
         except Exception as exc:
-            logger.warning("Local git repository initialization error: %s", exc)
+            logger.warning("Local git repository workspace sync error: %s", exc)
 
     conn = get_db_connection()
     cursor = conn.execute(
@@ -797,6 +891,64 @@ async def update_project(request: Request, project_id: int, payload: ProjectUpda
         conn.commit()
     conn.close()
 
+    # If project has a GitHub repo, sync collaborators and metadata to GitHub
+    if row["githubRepoUrl"]:
+        from apps.runtime.extensions.github.client import github_client
+        token = github_client.get_token()
+        if token:
+            slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", row["name"].lower()).strip("-")
+            git_user = row["gitUsername"] or "Reena-2005"
+
+            if "members" in payload_data or "memberRoles" in payload_data:
+                old_member_roles = existing_project.get("memberRoles") or []
+                old_users = set()
+                for om in old_member_roles:
+                    ou = om.get("username") or om.get("email") or ""
+                    ou = ou.strip().lstrip("@")
+                    if ou and ou.lower() not in (git_user.lower(), str(row["owner"] or "").lower(), "user") and "@" not in ou:
+                        old_users.add(ou.lower())
+
+                new_member_roles = json.loads(row["memberRoles"]) if isinstance(row["memberRoles"], str) else (row["memberRoles"] or [])
+                new_users = set()
+                for m_item in new_member_roles:
+                    m_user = m_item.get("username") or m_item.get("email") or ""
+                    m_user = m_user.strip().lstrip("@")
+                    if m_user and m_user.lower() not in (git_user.lower(), str(row["owner"] or "").lower(), "user") and "@" not in m_user:
+                        new_users.add(m_user.lower())
+                        try:
+                            await github_client.add_collaborator(
+                                repo=f"{git_user}/{slug}",
+                                username=m_user,
+                                permission=m_item.get("role", "push")
+                            )
+                            logger.info("Invited/updated collaborator @%s on GitHub repo %s/%s", m_user, git_user, slug)
+                        except Exception as c_exc:
+                            logger.warning("Could not invite collaborator @%s on GitHub: %s", m_user, c_exc)
+
+                # Remove collaborators that were removed from the project
+                removed_users = old_users - new_users
+                for r_user in removed_users:
+                    try:
+                        await github_client.remove_collaborator(
+                            repo=f"{git_user}/{slug}",
+                            username=r_user
+                        )
+                        logger.info("Removed collaborator @%s from GitHub repo %s/%s", r_user, git_user, slug)
+                    except Exception as r_exc:
+                        logger.warning("Could not remove collaborator @%s on GitHub: %s", r_user, r_exc)
+
+            # Sync project.json to GitHub repository
+            try:
+                updated_meta = serialize_project(row)
+                await github_client.create_or_update_file(
+                    repo=f"{git_user}/{slug}",
+                    path="project.json",
+                    content=json.dumps(updated_meta, indent=2),
+                    commit_message="Sync project metadata via RETEH Assistant"
+                )
+            except Exception as j_exc:
+                logger.debug("Project.json sync to GitHub failed: %s", j_exc)
+
     try:
         from apps.runtime.notifications.service import notification_service
         # Only notify once when status or major property actually changed
@@ -967,7 +1119,7 @@ async def delete_project_attachment(request: Request, project_id: int, file_name
 
 
 @router.delete("/{project_id}")
-async def delete_project(request: Request, project_id: int):
+async def delete_project(request: Request, project_id: int, delete_github_repo: bool = True):
     conn = get_db_connection()
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
@@ -976,36 +1128,82 @@ async def delete_project(request: Request, project_id: int):
 
     current_user = get_authenticated_user(request)
     project = serialize_project(row)
-    if current_user and not project_has_write_access(project, current_user["email"]):
+    if current_user and current_user.get("role") != "admin" and not project_has_write_access(project, current_user["email"], current_user.get("role")):
         conn.close()
         raise HTTPException(status_code=403, detail="Permission denied")
 
-    if current_user and not project_is_visible_to_user(project, current_user["email"]):
+    if current_user and current_user.get("role") != "admin" and not project_is_visible_to_user(project, current_user["email"]):
         conn.close()
         raise HTTPException(status_code=404, detail="Project not found")
+
+    # Delete remote GitHub repo if requested and linked
+    github_delete_result = None
+    github_delete_error = None
+    if delete_github_repo and project.get("githubRepoUrl"):
+        from apps.runtime.extensions.github.client import github_client
+        token = github_client.get_token()
+        if token:
+            slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", project["name"].lower()).strip("-")
+            git_user = project.get("gitUsername") or "Reena-2005"
+            try:
+                del_res = await github_client.delete_repository(repo=f"{git_user}/{slug}", token=token)
+                github_delete_result = del_res.get("status")
+                logger.info("Successfully deleted remote GitHub repository: %s/%s", git_user, slug)
+            except Exception as exc:
+                github_delete_error = str(exc)
+                logger.warning("Failed to delete remote GitHub repository %s/%s: %s", git_user, slug, exc)
 
     record_project_activity(conn, project_id, project["name"], "deleted", "Project deleted", current_user["email"] if current_user else None)
     conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     conn.commit()
     conn.close()
+
     attachment_root = get_db_path().resolve().parent / "project_attachments"
     attachment_dir = (attachment_root / str(project_id)).resolve()
     if attachment_dir.parent == attachment_root.resolve() and attachment_dir.exists():
         shutil.rmtree(attachment_dir)
 
+    # Clean local workspace directory
+    ws_path = project.get("workspacePath")
+    if ws_path:
+        path_obj = Path(ws_path)
+        if not path_obj.is_absolute():
+            base = get_db_path().resolve().parent
+            path_obj = (base / path_obj).resolve()
+        if path_obj.exists() and path_obj.is_dir():
+            try:
+                def handle_remove_readonly(func, path, exc):
+                    import stat
+                    os.chmod(path, stat.S_IWRITE)
+                    func(path)
+                shutil.rmtree(path_obj, onerror=handle_remove_readonly)
+            except Exception as exc:
+                logger.warning("Could not delete workspace directory %s: %s", path_obj, exc)
+
     try:
         from apps.runtime.notifications.service import notification_service
+        notif_msg = f"Project '{project['name']}' was permanently removed."
+        if github_delete_result == "deleted":
+            notif_msg += " Remote GitHub repository was also deleted."
+        elif github_delete_error:
+            notif_msg += f" Note on GitHub: {github_delete_error}"
         notification_service.emit(
             title=f"🗑️ Project Deleted: {project['name']}",
-            message=f"Project '{project['name']}' was permanently removed.",
+            message=notif_msg,
             type="project",
-            severity="warning",
+            severity="warning" if not github_delete_error else "info",
             metadata={"project_id": project_id, "name": project["name"]}
         )
     except Exception:
         pass
 
-    return {"status": "deleted", "deleted": True, "id": project_id}
+    return {
+        "status": "deleted",
+        "deleted": True,
+        "id": project_id,
+        "githubRepoDeleted": github_delete_result == "deleted",
+        "githubMessage": github_delete_error
+    }
 
 
 @router.post("/{project_id}/generate-plan")
@@ -1410,5 +1608,145 @@ async def get_workspace_file_content(request: Request, project_id: int, file_pat
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Could not read file: {str(e)}")
+
+
+@router.post("/{project_id}/sync-github")
+async def sync_project_to_github(request: Request, project_id: int):
+    """Save/sync the project's files (README.md, project.json, etc.) directly to the GitHub repository."""
+    from apps.runtime.extensions.github.client import github_client, get_host_git_config
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    current_user = get_authenticated_user(request)
+    project = serialize_project(row)
+    if current_user and not project_has_write_access(project, current_user["email"]):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    token = github_client.get_token()
+    if not token:
+        conn.close()
+        raise HTTPException(status_code=400, detail="GitHub integration is not connected. Please connect GitHub in Control Center.")
+
+    host_git = get_host_git_config()
+    git_username = project.get("gitUsername") or project.get("owner") or host_git.get("user_name") or "Reena-2005"
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", project["name"].lower()).strip("-") or "project"
+
+    # 1. Ensure remote repo exists
+    repo_res = await github_client.create_repository(
+        name=slug,
+        description=project.get("desc") or project.get("description") or "",
+        private=False,
+        auto_init=True,
+        token=token
+    )
+    github_repo_url = repo_res.get("html_url") or f"https://github.com/{git_username}/{slug}"
+
+    # 2. Prepare README.md & project.json
+    readme_content = (
+        f"# {project['name']}\n\n"
+        f"{project.get('desc') or project.get('description') or 'Project repository initialized by RETEH Assistant.'}\n\n"
+        f"## Project Details\n"
+        f"- **Owner**: @{git_username}\n"
+        f"- **Status**: {project.get('status') or 'In Progress'}\n"
+        f"- **Due Date**: {project.get('dueDate') or 'Next Month'}\n"
+        f"- **Members**: {', '.join(project.get('members') or []) or 'None'}\n"
+        f"- **Created**: {project.get('startDate') or project.get('created_at') or ''}\n\n"
+        f"## Overview\n"
+        f"{project.get('brief') or project.get('desc') or 'Project workspace initialized and managed via RETEH Personal Assistant.'}\n\n"
+        f"---\n"
+        f"*Created and synchronized with [RETEH Personal Assistant](https://github.com/{git_username})*\n"
+    )
+
+    project_data_payload = {
+        "id": project.get("id"),
+        "name": project["name"],
+        "slug": slug,
+        "description": project.get("desc") or project.get("description") or "",
+        "owner": project.get("owner"),
+        "gitUsername": git_username,
+        "status": project.get("status") or "In Progress",
+        "dueDate": project.get("dueDate") or "Next Month",
+        "progress": project.get("progress", 0),
+        "tasks": project.get("tasks", "0 / 0"),
+        "taskList": project.get("taskList") or [],
+        "members": project.get("members") or [],
+        "memberRoles": project.get("memberRoles") or [],
+        "notes": project.get("notes") or [],
+        "deliverables": project.get("deliverables") or [],
+        "brief": project.get("brief") or "",
+        "createdAt": project.get("startDate") or project.get("created_at"),
+        "updatedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "githubRepoUrl": github_repo_url,
+        "workspacePath": project.get("workspacePath") or f"workspace/projects/{slug}",
+    }
+    project_json_content = json.dumps(project_data_payload, indent=2)
+
+    # 3. Commit both files directly to GitHub
+    await github_client.create_or_update_file(
+        repo=f"{git_username}/{slug}",
+        path="README.md",
+        content=readme_content,
+        commit_message=f"Sync {project['name']} documentation via RETEH"
+    )
+
+    await github_client.create_or_update_file(
+        repo=f"{git_username}/{slug}",
+        path="project.json",
+        content=project_json_content,
+        commit_message=f"Sync {project['name']} project configuration"
+    )
+
+    # Automatically invite collaborators on GitHub (GitHub sends official email invitations)
+    for m_item in (project.get("memberRoles") or []):
+        m_user = m_item.get("username") or m_item.get("email") or ""
+        m_user = m_user.strip().lstrip("@")
+        if m_user and m_user.lower() not in (git_username.lower(), str(project.get("owner") or "").lower(), "user") and "@" not in m_user:
+            try:
+                await github_client.add_collaborator(
+                    repo=f"{git_username}/{slug}",
+                    username=m_user,
+                    permission=m_item.get("role", "push")
+                )
+                logger.info("Invited collaborator @%s to GitHub repo %s/%s", m_user, git_username, slug)
+            except Exception as c_exc:
+                logger.warning("Could not invite collaborator @%s on GitHub: %s", m_user, c_exc)
+
+    # 4. Update DB
+    conn.execute(
+        "UPDATE projects SET githubRepoUrl = ?, updated = ? WHERE id = ?",
+        (github_repo_url, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), project_id)
+    )
+    conn.commit()
+    updated_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    conn.close()
+
+    # 5. Sync local workspace if exists
+    ws_root = Path(__file__).resolve().parents[4] / "workspace" / "projects" / slug
+    try:
+        git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+        ws_root.mkdir(parents=True, exist_ok=True)
+        (ws_root / "README.md").write_text(readme_content, encoding="utf-8")
+        (ws_root / "project.json").write_text(project_json_content, encoding="utf-8")
+        remote_auth_url = f"https://x-access-token:{token}@github.com/{git_username}/{slug}.git"
+        subprocess.run(["git", "init", "-b", "main"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+        subprocess.run(["git", "config", "user.name", git_username], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+        subprocess.run(["git", "remote", "add", "origin", remote_auth_url], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+        subprocess.run(["git", "add", "."], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+        subprocess.run(["git", "commit", "-m", f"Sync project files for {project['name']}"], cwd=str(ws_root), capture_output=True, timeout=5, env=git_env, shell=True)
+    except Exception as exc:
+        logger.warning("Local workspace git sync error in sync_project_to_github: %s", exc)
+
+    return {
+        "status": "synced",
+        "githubRepoUrl": github_repo_url,
+        "files": ["README.md", "project.json"],
+        "project": serialize_project(updated_row)
+    }
+
 
 

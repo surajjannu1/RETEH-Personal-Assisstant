@@ -75,6 +75,7 @@ export async function streamChatMessage({
   attachments = null,
   onChunk,
   onToken,
+  onReset,
   onStep,
   onDone,
   onError,
@@ -123,6 +124,11 @@ export async function streamChatMessage({
         if (!line.startsWith('data:')) continue;
         const rawData = line.replace(/^data:\s*/, '').trim();
         if (!rawData) continue;
+
+        if (rawData === '[RESET]') {
+          if (onReset) onReset();
+          continue;
+        }
 
         if (rawData === '[DONE]') {
           if (onDone) onDone();
@@ -279,11 +285,19 @@ export async function fetchProviders() {
   return fetchApi('/models/providers');
 }
 
-export async function testProviderConnection(ollamaHost, openAiKey, anthropicKey) {
+export async function testProviderConnection(ollamaHost, model = null) {
   return fetchApi('/models/providers/test', {
     method: 'POST',
-    body: JSON.stringify({ ollama_host: ollamaHost, openai_key: openAiKey, anthropic_key: anthropicKey }),
+    body: JSON.stringify({ ollama_host: ollamaHost, model }),
   });
+}
+
+export async function fetchModelLatency(model = null, probe = false) {
+  const query = new URLSearchParams();
+  if (model) query.append('model', model);
+  if (probe) query.append('probe', 'true');
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return fetchApi(`/models/latency${qs}`);
 }
 
 export async function updateModelSettings(settings) {
@@ -293,15 +307,34 @@ export async function updateModelSettings(settings) {
   });
 }
 
-export async function addModel(model) {
+export async function fetchRouterStatus() {
+  return fetchApi('/models/router-status');
+}
+
+export async function addModel(modelData) {
   return fetchApi('/models', {
     method: 'POST',
-    body: JSON.stringify(model),
+    body: JSON.stringify(modelData),
   });
 }
 
+export async function updateModelStatus(tag, status) {
+  return fetchApi('/models/status', {
+    method: 'POST',
+    body: JSON.stringify({ tag, status }),
+  });
+}
+
+export async function fetchModelTokenMetrics(model = null) {
+  const query = model ? `?model=${encodeURIComponent(model)}` : '';
+  return fetchApi(`/models/token-metrics${query}`);
+}
+
+
+
+
 export async function deleteModel(tag) {
-  return fetchApi(`/models/${encodeURIComponent(tag)}`, {
+  return fetchApi(/models/, {
     method: 'DELETE',
   });
 }
@@ -395,9 +428,15 @@ export async function updateProject(projectId, project) {
   });
 }
 
-export async function deleteProject(projectId) {
-  return fetchApi(`/projects/${projectId}`, {
+export async function deleteProject(projectId, deleteGithubRepo = true) {
+  return fetchApi(`/projects/${projectId}?delete_github_repo=${deleteGithubRepo}`, {
     method: 'DELETE',
+  });
+}
+
+export async function syncProjectToGithub(projectId) {
+  return fetchApi(`/projects/${projectId}/sync-github`, {
+    method: 'POST',
   });
 }
 

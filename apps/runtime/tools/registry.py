@@ -730,23 +730,55 @@ class ToolRegistry:
 
     def get_tool(self, name: str) -> Callable[..., Any] | None:
         resolved = self.resolve_tool_name(name)
-        return self._tools.get(resolved) if resolved else None
+        if not resolved:
+            return None
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            if not plugin_manager.is_tool_enabled(resolved):
+                return None
+        except Exception:
+            pass
+        return self._tools.get(resolved)
 
     def get_tool_schema(self, name: str) -> Dict[str, Any] | None:
         resolved = self.resolve_tool_name(name)
-        return self._schemas.get(resolved) if resolved else None
+        if not resolved:
+            return None
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            if not plugin_manager.is_tool_enabled(resolved):
+                return None
+        except Exception:
+            pass
+        return self._schemas.get(resolved)
 
     def list_tools(self) -> List[str]:
-        return list(self._tools.keys())
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            return [t for t in self._tools.keys() if plugin_manager.is_tool_enabled(t)]
+        except Exception:
+            return list(self._tools.keys())
 
     def get_all_tool_schemas(self) -> List[Dict[str, Any]]:
-        return list(self._schemas.values())
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            return [s for s in self._schemas.values() if plugin_manager.is_tool_enabled(s["name"])]
+        except Exception:
+            return list(self._schemas.values())
 
     def get_tools_prompt_description(self) -> str:
         """Returns clean markdown formatted prompt describing all available tools and parameters"""
         lines = ["### Available Tools:"]
+        try:
+            from apps.runtime.plugins.manager import plugin_manager
+            is_enabled = plugin_manager.is_tool_enabled
+        except Exception:
+            is_enabled = lambda _: True
+
         for schema in self._schemas.values():
             name = schema["name"]
+            if not is_enabled(name):
+                continue
             desc = schema["description"]
             props = schema["parameters"].get("properties", {})
             req = schema["parameters"].get("required", [])
