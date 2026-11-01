@@ -30,3 +30,11 @@
 
 - **User Name**: Alex *(Category: Profile)*
 - **User Preference: dark mode**: dark mode *(Category: Preference)*
+
+- **User Name**: Suraj not Alex *(Category: Profile)*
+
+- **User Tech Stack**: Python, FastAPI, and Vite *(Category: Preference)*
+- **Theme Preference**: Dark Mode *(Category: Preference)*
+
+- **User Name**: Alex *(Category: Profile)*
+- **User Preference: dark mode**: dark mode *(Category: Preference)*

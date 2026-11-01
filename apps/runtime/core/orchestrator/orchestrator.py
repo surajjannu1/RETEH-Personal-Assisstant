@@ -2,7 +2,7 @@ import uuid
 import re
 import time
 import asyncio
-from typing import AsyncGenerator, Dict, Any, Union
+from typing import AsyncGenerator, Dict, Any, Union, Optional, List
 from apps.runtime.core.orchestrator.lifecycle import RequestContext, LifecycleState
 from apps.runtime.core.context.context_manager import context_manager, ContextManager
 from apps.runtime.models.router import model_router, ModelRouter
@@ -326,7 +326,8 @@ class Orchestrator:
         image_data: str | None = None,
         max_continuations: int = 3,
         self_consistency: bool = False,
-        samples: int = 3
+        samples: int = 3,
+        attachments: Optional[List[Dict[str, Any]]] = None
     ) -> ModelResponse:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
         ctx = RequestContext(
@@ -685,8 +686,47 @@ class Orchestrator:
                 else:
                     response_text = f"MJ Execution Plan Completed:\n{steps_summary}"
 
-                await self.memory.save_message(session_id, role="user", content=message)
-                await self.memory.save_message(session_id, role="assistant", content=response_text)
+                user_meta = {}
+                if attachments:
+                    user_meta["attachments"] = attachments
+                    user_meta["attachment"] = attachments[0]
+                    for att in attachments:
+                        if att.get("name"):
+                            try:
+                                asyncio.create_task(
+                                    self.memory.ingest_document(
+                                        kb_id="kb-attachments",
+                                        filename=att["name"],
+                                        content=att.get("rawText") or att.get("preview") or f"Attached file: {att['name']}",
+                                        filepath=att.get("filepath") or f"./workspace/uploads/{att['name']}",
+                                        file_type=att.get("type", "Document"),
+                                        metadata={"source": "chat_attachment", "session_id": session_id, "size": att.get("size")}
+                                    )
+                                )
+                            except Exception:
+                                pass
+
+                generated_files = self._detect_generated_files(response_text, results=results)
+                ai_meta = {"generated_files": generated_files} if generated_files else {}
+
+                await self.memory.save_message(session_id, role="user", content=message, metadata=user_meta)
+                await self.memory.save_message(session_id, role="assistant", content=response_text, metadata=ai_meta)
+
+                if generated_files:
+                    for gf in generated_files:
+                        try:
+                            asyncio.create_task(
+                                self.memory.ingest_document(
+                                    kb_id="kb-workspace",
+                                    filename=gf["name"],
+                                    content=gf.get("content") or f"Generated file: {gf['name']}",
+                                    filepath=gf.get("path"),
+                                    file_type=gf.get("type", "Document"),
+                                    metadata={"source": "assistant_generated", "session_id": session_id}
+                                )
+                            )
+                        except Exception:
+                            pass
 
                 ctx.transition_to(LifecycleState.COMPLETED)
                 return ModelResponse(
@@ -923,9 +963,49 @@ class Orchestrator:
             except Exception:
                 grounding_check = None
 
-            # Save permanently to SQLite Memory
-            await self.memory.save_message(session_id, role="user", content=message)
-            await self.memory.save_message(session_id, role="assistant", content=cleaned_response)
+            # Save permanently to SQLite Memory with attachments and generated files
+            user_meta = {}
+            if attachments:
+                user_meta["attachments"] = attachments
+                user_meta["attachment"] = attachments[0]
+                for att in attachments:
+                    if att.get("name"):
+                        try:
+                            asyncio.create_task(
+                                self.memory.ingest_document(
+                                    kb_id="kb-attachments",
+                                    filename=att["name"],
+                                    content=att.get("rawText") or att.get("preview") or f"Attached file: {att['name']}",
+                                    filepath=att.get("filepath") or f"./workspace/uploads/{att['name']}",
+                                    file_type=att.get("type", "Document"),
+                                    metadata={"source": "chat_attachment", "session_id": session_id, "size": att.get("size")}
+                                )
+                            )
+                        except Exception:
+                            pass
+
+            generated_files = self._detect_generated_files(cleaned_response)
+            ai_meta = {"generated_files": generated_files} if generated_files else {}
+
+            await self.memory.save_message(session_id, role="user", content=message, metadata=user_meta)
+            await self.memory.save_message(session_id, role="assistant", content=cleaned_response, metadata=ai_meta)
+
+            if generated_files:
+                for gf in generated_files:
+                    try:
+                        asyncio.create_task(
+                            self.memory.ingest_document(
+                                kb_id="kb-workspace",
+                                filename=gf["name"],
+                                content=gf.get("content") or f"Generated file: {gf['name']}",
+                                filepath=gf.get("path"),
+                                file_type=gf.get("type", "Document"),
+                                metadata={"source": "assistant_generated", "session_id": session_id}
+                            )
+                        )
+                    except Exception:
+                        pass
+
             try:
                 from apps.runtime.memory.daemon import memory_daemon
                 memory_daemon.enqueue_turn(session_id, message, cleaned_response)
@@ -969,7 +1049,8 @@ class Orchestrator:
         model: str | None = None,
         image_data: str | None = None,
         self_consistency: bool = False,
-        samples: int = 3
+        samples: int = 3,
+        attachments: Optional[List[Dict[str, Any]]] = None
     ) -> AsyncGenerator[Any, None]:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
 
@@ -1197,9 +1278,31 @@ class Orchestrator:
 
         full_content = []
         user_saved = False
+
+        user_meta = {}
+        if attachments:
+            user_meta["attachments"] = attachments
+            user_meta["attachment"] = attachments[0]
+            # Automatically ingest attached files into SQLite memory knowledge base (FTS5 + Vector Embeddings)
+            for att in attachments:
+                if att.get("name"):
+                    try:
+                        asyncio.create_task(
+                            self.memory.ingest_document(
+                                kb_id="kb-attachments",
+                                filename=att["name"],
+                                content=att.get("rawText") or att.get("preview") or f"Attached file: {att['name']}",
+                                filepath=att.get("filepath") or f"./workspace/uploads/{att['name']}",
+                                file_type=att.get("type", "Document"),
+                                metadata={"source": "chat_attachment", "session_id": session_id, "size": att.get("size")}
+                            )
+                        )
+                    except Exception:
+                        pass
+
         try:
-            # Commit the user prompt to memory immediately
-            await self.memory.save_message(session_id, role="user", content=message)
+            # Commit the user prompt to memory immediately with attachment metadata
+            await self.memory.save_message(session_id, role="user", content=message, metadata=user_meta)
             user_saved = True
 
             async for chunk in self.router.route_and_stream(
@@ -1212,20 +1315,129 @@ class Orchestrator:
         finally:
             if not user_saved:
                 try:
-                    await self.memory.save_message(session_id, role="user", content=message)
+                    await self.memory.save_message(session_id, role="user", content=message, metadata=user_meta)
                 except Exception:
                     pass
             complete_response = "".join(full_content)
             if complete_response.strip():
+                # Detect any generated files (created via tools or outputted with filename headers)
+                generated_files = self._detect_generated_files(complete_response)
+                ai_meta = {"generated_files": generated_files} if generated_files else {}
+
                 try:
-                    await self.memory.save_message(session_id, role="assistant", content=complete_response)
+                    await self.memory.save_message(session_id, role="assistant", content=complete_response, metadata=ai_meta)
                 except Exception:
                     pass
+
+                # Ingest generated files directly into SQLite memory knowledge base for future retrieval
+                if generated_files:
+                    for gf in generated_files:
+                        try:
+                            asyncio.create_task(
+                                self.memory.ingest_document(
+                                    kb_id="kb-workspace",
+                                    filename=gf["name"],
+                                    content=gf.get("content") or f"Generated file: {gf['name']}",
+                                    filepath=gf.get("path"),
+                                    file_type=gf.get("type", "Document"),
+                                    metadata={"source": "assistant_generated", "session_id": session_id}
+                                )
+                            )
+                        except Exception:
+                            pass
+
                 try:
                     from apps.runtime.memory.daemon import memory_daemon
                     memory_daemon.enqueue_turn(session_id, message, complete_response)
                 except Exception:
                     pass
+
+    def _detect_generated_files(self, text: str, results: List[Dict[str, Any]] | None = None) -> List[Dict[str, Any]]:
+        """
+        Detects files generated by the assistant during action execution or conversation,
+        ensuring they exist on disk in ./workspace/ and capturing metadata.
+        """
+        from pathlib import Path
+        from apps.runtime.config import settings
+        generated = []
+        seen_names = set()
+
+        # 1. Inspect direct tool results from coordinator execution
+        if results:
+            for r in results:
+                fp = r.get("file_path") or (r.get("input", {}).get("file_path") if isinstance(r.get("input"), dict) else None)
+                code_content = r.get("code_content")
+                if fp:
+                    fname = Path(fp).name
+                    if fname not in seen_names:
+                        seen_names.add(fname)
+                        sz = f"{len(code_content)} B" if code_content else "Saved"
+                        generated.append({
+                            "name": fname,
+                            "path": str(fp),
+                            "size": sz,
+                            "type": "Code" if any(fname.endswith(ext) for ext in [".js", ".py", ".html", ".css", ".ts", ".jsx", ".tsx"]) else "Document",
+                            "content": code_content,
+                            "timestamp": time.time()
+                        })
+
+        # 2. Inspect text patterns: *(Saved to ./workspace/filename.ext)* or created file filename.ext
+        saved_patterns = [
+            r'\*\(Saved to \.?/?(?:workspace/)?([^\)\s]+)\)\*',
+            r'Saved to [`\']?\.?/?(?:workspace/)?([a-zA-Z0-9_\-\.\/]+)[`\']?',
+            r'created (?:a file named|file) [`\']?([a-zA-Z0-9_\-\.]+\.[a-zA-Z0-9]+)[`\']?'
+        ]
+        for pat in saved_patterns:
+            for m in re.finditer(pat, text, re.IGNORECASE):
+                cleaned_name = m.group(1).strip("`'\",.)")
+                fname = Path(cleaned_name).name
+                if fname not in seen_names and "." in fname:
+                    seen_names.add(fname)
+                    disk_target = settings.workspace_dir / fname
+                    file_size_str = "Saved"
+                    file_content = None
+                    if disk_target.exists() and disk_target.is_file():
+                        sz = disk_target.stat().st_size
+                        file_size_str = f"{(sz / 1024):.1f} KB" if sz >= 1024 else f"{sz} B"
+                        try:
+                            file_content = disk_target.read_text(encoding="utf-8", errors="ignore")[:10000]
+                        except Exception:
+                            pass
+                    generated.append({
+                        "name": fname,
+                        "path": f"./workspace/{fname}",
+                        "size": file_size_str,
+                        "type": "Code" if any(fname.endswith(ext) for ext in [".js", ".py", ".html", ".css", ".ts", ".jsx", ".tsx"]) else "Document",
+                        "content": file_content,
+                        "timestamp": time.time()
+                    })
+
+        # 3. Detect code blocks with explicit filename headers (### filename.ext or ```lang:filename.ext)
+        code_block_pat = r'(?:###\s+([a-zA-Z0-9_\-\.]+\.[a-zA-Z0-9]+)|```[a-zA-Z0-9_-]+:([a-zA-Z0-9_\-\.]+\.[a-zA-Z0-9]+))\n([\s\S]*?)```'
+        for m in re.finditer(code_block_pat, text):
+            fname = m.group(1) or m.group(2)
+            code = m.group(3)
+            if fname and fname not in seen_names and "." in fname:
+                seen_names.add(fname)
+                disk_target = settings.workspace_dir / fname
+                if not disk_target.exists() and code.strip():
+                    try:
+                        disk_target.parent.mkdir(parents=True, exist_ok=True)
+                        disk_target.write_text(code, encoding="utf-8")
+                    except Exception:
+                        pass
+                sz = len(code.encode("utf-8"))
+                file_size_str = f"{(sz / 1024):.1f} KB" if sz >= 1024 else f"{sz} B"
+                generated.append({
+                    "name": fname,
+                    "path": f"./workspace/{fname}",
+                    "size": file_size_str,
+                    "type": "Code" if any(fname.endswith(ext) for ext in [".js", ".py", ".html", ".css", ".ts", ".jsx", ".tsx"]) else "Document",
+                    "content": code[:10000],
+                    "timestamp": time.time()
+                })
+
+        return generated
 
 # Global Singleton Orchestrator Instance
 orchestrator = Orchestrator()

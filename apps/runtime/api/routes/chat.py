@@ -1,11 +1,14 @@
 from fastapi import APIRouter, HTTPException, UploadFile, File, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
+from pathlib import Path
 import io
 import re
+import time
 import json
 import asyncio
+from apps.runtime.config import settings
 from apps.runtime.core.orchestrator.orchestrator import orchestrator
 from apps.runtime.memory.repository import memory_repository
 
@@ -19,6 +22,7 @@ class ChatRequest(BaseModel):
     image_data: Optional[str] = None
     self_consistency: Optional[bool] = False
     samples: Optional[int] = 3
+    attachments: Optional[List[Dict[str, Any]]] = None
 
 class ChatResponse(BaseModel):
     session_id: str
@@ -50,8 +54,6 @@ async def list_conversations(limit: Optional[int] = Query(None, description="Opt
     except Exception as e:
         return {"conversations": []}
 
-from apps.runtime.memory.repository import memory_repository
-
 @router.get("/chat/messages/{session_id}")
 async def get_session_messages(session_id: str):
     try:
@@ -60,11 +62,24 @@ async def get_session_messages(session_id: str):
         for idx, m in enumerate(messages):
             if m.get("role") not in ["user", "assistant"]:
                 continue
+            meta = m.get("metadata") or {}
+            atts = meta.get("attachments") or ([meta.get("attachment")] if meta.get("attachment") else [])
+            gen_files = meta.get("generated_files") or []
+            
+            ts = m.get("timestamp")
+            if ts and isinstance(ts, (int, float)):
+                time_str = time.strftime("%I:%M %p", time.localtime(ts)).lstrip("0")
+            else:
+                time_str = meta.get("time", "Recent")
+
             formatted.append({
-                "id": idx + 1,
+                "id": m.get("id") or (idx + 1),
                 "sender": "user" if m["role"] == "user" else "ai",
                 "text": m["content"],
-                "time": "Recent"
+                "time": time_str,
+                "attachment": meta.get("attachment") or (atts[0] if atts else None),
+                "attachments": atts,
+                "generated_files": gen_files
             })
         return {"messages": formatted}
     except Exception as e:
@@ -118,7 +133,8 @@ async def chat_endpoint(request: ChatRequest):
             model=request.model,
             image_data=request.image_data,
             self_consistency=request.self_consistency or False,
-            samples=request.samples or 3
+            samples=request.samples or 3,
+            attachments=request.attachments
         )
 
         sources_list = res.raw_response.get("sources") if isinstance(res.raw_response, dict) else None
@@ -162,7 +178,8 @@ async def chat_stream_endpoint(request: ChatRequest):
                 model=request.model,
                 image_data=request.image_data,
                 self_consistency=request.self_consistency or False,
-                samples=request.samples or 3
+                samples=request.samples or 3,
+                attachments=request.attachments
             ):
                 if isinstance(chunk, dict):
                     payload = json.dumps(chunk)
@@ -292,10 +309,36 @@ async def parse_document_endpoint(file: UploadFile = File(...)):
 
         word_count = len(re.findall(r'\b\w+\b', extracted_text)) if extracted_text else 0
 
+        # 1. Persist the physical uploaded file into workspace/uploads/ so it survives and is accessible
+        uploads_dir = settings.workspace_dir / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        file_path_disk = uploads_dir / filename
+        try:
+            with open(file_path_disk, "wb") as f_out:
+                f_out.write(content_bytes)
+        except Exception:
+            pass
+
+        # 2. Ingest uploaded file directly into SQLite memory knowledge base (FTS5 + Vector Embeddings)
+        try:
+            asyncio.create_task(
+                memory_repository.ingest_document(
+                    kb_id="kb-attachments",
+                    filename=filename,
+                    content=extracted_text if extracted_text.strip() else f"Uploaded file: {filename} ({size_str})",
+                    filepath=f"./workspace/uploads/{filename}",
+                    file_type=file_type,
+                    metadata={"source": "chat_upload", "size_str": size_str, "page_count": page_count}
+                )
+            )
+        except Exception:
+            pass
+
         return {
             "status": "success",
             "file_name": filename,
             "file_type": file_type,
+            "filepath": f"./workspace/uploads/{filename}",
             "size_str": size_str,
             "size_bytes": size_bytes,
             "page_count": page_count,
@@ -304,6 +347,37 @@ async def parse_document_endpoint(file: UploadFile = File(...)):
             "preview": preview,
             "ready": True
         }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/chat/files/download")
+async def download_chat_file(path: str = Query(..., description="File path relative to workspace or filename")):
+    """
+    Downloads or retrieves any file stored in workspace or uploaded in chats.
+    """
+    try:
+        clean_path = path.replace("\\", "/").strip()
+        if clean_path.startswith("./"):
+            clean_path = clean_path[2:]
+        if clean_path.startswith("workspace/"):
+            clean_path = clean_path[10:]
+
+        target = (settings.workspace_dir / clean_path).resolve()
+        if not str(target).startswith(str(settings.workspace_dir.resolve())):
+            raise HTTPException(status_code=403, detail="Access denied: outside workspace")
+
+        if not target.exists() or not target.is_file():
+            # Check in uploads subdirectory
+            target_upload = settings.workspace_dir / "uploads" / clean_path
+            if target_upload.exists() and target_upload.is_file():
+                target = target_upload
+            else:
+                raise HTTPException(status_code=404, detail=f"File not found: '{path}'")
+
+        return FileResponse(target, filename=target.name)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

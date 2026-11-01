@@ -94,18 +94,34 @@ class MemoryRepository:
     async def save_message(self, session_id: str, role: str, content: str, metadata: Dict[str, Any] | None = None):
         await asyncio.to_thread(self._save_message_sync, session_id, role, content, metadata)
 
-    def _get_messages_sync(self, session_id: str, limit: int = 50) -> List[Dict[str, str]]:
+    def _get_messages_sync(self, session_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         self.db._init_db_sync()
         with sqlite3.connect(self.db.db_path) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.execute(
-                "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ?",
+                "SELECT id, role, content, timestamp, metadata FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT ?",
                 (session_id, limit)
             )
             rows = cursor.fetchall()
-            return [{"role": row["role"], "content": clean_session_references(row["content"])} for row in rows]
+            out = []
+            for row in rows:
+                meta = {}
+                raw_meta = row["metadata"] if "metadata" in row.keys() else None
+                if raw_meta:
+                    try:
+                        meta = json.loads(raw_meta) if isinstance(raw_meta, str) else raw_meta
+                    except Exception:
+                        meta = {}
+                out.append({
+                    "id": row["id"],
+                    "role": row["role"],
+                    "content": clean_session_references(row["content"]),
+                    "timestamp": row["timestamp"],
+                    "metadata": meta
+                })
+            return out
 
-    async def get_messages(self, session_id: str, limit: int = 50) -> List[Dict[str, str]]:
+    async def get_messages(self, session_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self._get_messages_sync, session_id, limit)
 
     def _delete_all_sessions_sync(self) -> int:
