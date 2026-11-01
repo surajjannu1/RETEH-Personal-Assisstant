@@ -926,6 +926,11 @@ class Orchestrator:
             # Save permanently to SQLite Memory
             await self.memory.save_message(session_id, role="user", content=message)
             await self.memory.save_message(session_id, role="assistant", content=cleaned_response)
+            try:
+                from apps.runtime.memory.daemon import memory_daemon
+                memory_daemon.enqueue_turn(session_id, message, cleaned_response)
+            except Exception:
+                pass
 
             # Combine Document Citations and Web Sources into sources array
             doc_citations = grounding_check.get("citations", []) if grounding_check else []
@@ -1191,17 +1196,36 @@ class Orchestrator:
         await asyncio.sleep(0.04)
 
         full_content = []
-        async for chunk in self.router.route_and_stream(
-            messages=messages,
-            provider_name=provider,
-            model=model
-        ):
-            full_content.append(chunk)
-            yield chunk
+        user_saved = False
+        try:
+            # Commit the user prompt to memory immediately
+            await self.memory.save_message(session_id, role="user", content=message)
+            user_saved = True
 
-        complete_response = "".join(full_content)
-        await self.memory.save_message(session_id, role="user", content=message)
-        await self.memory.save_message(session_id, role="assistant", content=complete_response)
+            async for chunk in self.router.route_and_stream(
+                messages=messages,
+                provider_name=provider,
+                model=model
+            ):
+                full_content.append(chunk)
+                yield chunk
+        finally:
+            if not user_saved:
+                try:
+                    await self.memory.save_message(session_id, role="user", content=message)
+                except Exception:
+                    pass
+            complete_response = "".join(full_content)
+            if complete_response.strip():
+                try:
+                    await self.memory.save_message(session_id, role="assistant", content=complete_response)
+                except Exception:
+                    pass
+                try:
+                    from apps.runtime.memory.daemon import memory_daemon
+                    memory_daemon.enqueue_turn(session_id, message, complete_response)
+                except Exception:
+                    pass
 
 # Global Singleton Orchestrator Instance
 orchestrator = Orchestrator()

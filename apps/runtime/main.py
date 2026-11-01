@@ -39,11 +39,35 @@ async def startup_event():
     except Exception as e:
         log.warning(f"Could not start messaging channels: {e}")
 
+    try:
+        from apps.runtime.memory.maintenance import database_maintenance
+        database_maintenance.start()
+    except Exception as e:
+        log.warning(f"Could not start database maintenance daemon: {e}")
+
+    try:
+        from apps.runtime.memory.daemon import memory_daemon
+        memory_daemon.start()
+    except Exception as e:
+        log.warning(f"Could not start memory extraction daemon: {e}")
+
 @app.on_event("shutdown")
 async def shutdown_event():
     try:
         from apps.runtime.notifications.channels.manager import channel_manager
         await channel_manager.stop_all()
+    except Exception:
+        pass
+
+    try:
+        from apps.runtime.memory.daemon import memory_daemon
+        await memory_daemon.stop()
+    except Exception:
+        pass
+
+    try:
+        from apps.runtime.memory.maintenance import database_maintenance
+        await database_maintenance.stop()
     except Exception:
         pass
 

@@ -451,3 +451,64 @@ async def import_snapshot_endpoint(payload: SnapshotRestoreRequest):
         raise HTTPException(status_code=500, detail=f"Snapshot restoration failed: {e}")
 
 
+class BackupRestorePayload(BaseModel):
+    filename: str = Field(..., description="Backup filename (e.g. mj_memory_20261101.db.gz)")
+
+
+class BackupCreatePayload(BaseModel):
+    label: Optional[str] = Field(None, description="Optional custom label for the backup")
+
+
+@router.get("/backups")
+async def list_database_backups():
+    """Lists compressed SQLite daily backups from workspace/backups/."""
+    from apps.runtime.memory.maintenance import database_maintenance
+    backups = await database_maintenance.list_backups()
+    status = await database_maintenance.get_maintenance_status()
+    return {"backups": backups, "status": status}
+
+
+@router.post("/backups/create")
+async def create_database_backup(payload: Optional[BackupCreatePayload] = None):
+    """Creates an atomic, transaction-safe compressed backup of mj_memory.db."""
+    from apps.runtime.memory.maintenance import database_maintenance
+    label = payload.label if payload else None
+    res = await database_maintenance.create_backup(custom_label=label)
+    if res.get("status") == "error":
+        raise HTTPException(status_code=500, detail=res.get("error", "Backup failed"))
+    return res
+
+
+@router.post("/backups/restore")
+async def restore_database_backup(payload: BackupRestorePayload):
+    """Restores mj_memory.db from a compressed .db.gz backup archive."""
+    from apps.runtime.memory.maintenance import database_maintenance
+    res = await database_maintenance.restore_backup(payload.filename)
+    if res.get("status") == "error":
+        raise HTTPException(status_code=500, detail=res.get("error", "Restore failed"))
+    return res
+
+
+@router.get("/maintenance")
+async def get_maintenance_overview():
+    """Returns database size, WAL file size, last checkpoint, and backup statistics."""
+    from apps.runtime.memory.maintenance import database_maintenance
+    return await database_maintenance.get_maintenance_status()
+
+
+@router.post("/maintenance/checkpoint")
+async def trigger_wal_checkpoint(mode: str = Query("TRUNCATE", description="WAL checkpoint mode (TRUNCATE, PASSIVE, FULL)")):
+    """Forces an immediate SQLite WAL checkpoint and PRAGMA optimize."""
+    from apps.runtime.memory.maintenance import database_maintenance
+    res = await database_maintenance.run_wal_checkpoint(mode=mode)
+    return res
+
+
+@router.get("/daemon/status")
+async def get_memory_daemon_status():
+    """Returns status and recent extractions of the automated memory daemon."""
+    from apps.runtime.memory.daemon import memory_daemon
+    return memory_daemon.get_status()
+
+
+

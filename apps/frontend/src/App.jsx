@@ -112,8 +112,6 @@ export default function App() {
     switch (activeTab) {
       case 'home':
         return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />;
-      case 'chat':
-        return <ChatView />;
       case 'projects':
         return <ProjectsView currentUser={authUser} onOpenProject={handleOpenProjectDetails} />;
       case 'project-details':
@@ -178,8 +176,17 @@ export default function App() {
             </button>
 
             {/* View Renderer Body */}
-            <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-              {renderCurrentView()}
+            <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', position: 'relative' }}>
+              {/* Keep ChatView mounted always so active streams, generation state, and message tree are never lost on tab change */}
+              <div style={{ flex: 1, height: '100%', display: activeTab === 'chat' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                <ChatView />
+              </div>
+
+              {activeTab !== 'chat' && (
+                <div style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                  {renderCurrentView()}
+                </div>
+              )}
             </main>
 
             {/* Footer Status Bar */}

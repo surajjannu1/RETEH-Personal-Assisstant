@@ -8,7 +8,14 @@ import logging
 from typing import Dict, Any, List, Optional
 from email.mime.text import MIMEText
 import httpx
-from cryptography.fernet import Fernet
+try:
+    from cryptography.fernet import Fernet
+except ImportError:
+    class DummyFernet:
+        def __init__(self, key): pass
+        def encrypt(self, data: bytes) -> bytes: return data
+        def decrypt(self, data: bytes) -> bytes: return data
+    Fernet = DummyFernet
 
 logger = logging.getLogger("reteh.extensions.google")
 

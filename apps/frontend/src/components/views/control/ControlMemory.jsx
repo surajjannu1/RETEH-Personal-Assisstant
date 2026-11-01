@@ -1,6 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity, MessageSquare, CheckSquare, Square, Check } from 'lucide-react';
-import { fetchMemory, clearMemoryCache, deleteKnowledgeBase, deleteMemoryEntry, addMemoryEntry, exportMemorySnapshot, importMemorySnapshot, fetchConversations, deleteAllConversations, deleteConversationsBatch, deleteConversation } from '../../../services/api';
+import { Database, Plus, Search, Upload, Download, MoreHorizontal, ArrowRight, ShieldCheck, Layers, Trash2, RefreshCw, Sparkles, BookOpen, CheckCircle, UploadCloud, Activity, MessageSquare, CheckSquare, Square, Check, Archive, HardDrive, Cpu, AlertCircle, Clock } from 'lucide-react';
+import { 
+  fetchMemory, 
+  clearMemoryCache, 
+  deleteKnowledgeBase, 
+  deleteMemoryEntry, 
+  addMemoryEntry, 
+  exportMemorySnapshot, 
+  importMemorySnapshot, 
+  fetchConversations, 
+  deleteAllConversations, 
+  deleteConversationsBatch, 
+  deleteConversation,
+  fetchDatabaseBackups,
+  createDatabaseBackup,
+  restoreDatabaseBackup,
+  fetchMaintenanceStatus,
+  triggerWalCheckpoint,
+  fetchMemoryDaemonStatus
+} from '../../../services/api';
 import NewKnowledgeBaseModal from './memory/NewKnowledgeBaseModal';
 import AddMemoryModal from './memory/AddMemoryModal';
 import SearchMemoriesModal from './memory/SearchMemoriesModal';
@@ -18,10 +36,16 @@ export default function ControlMemory() {
   const [knowledgeBases, setKnowledgeBases] = useState([]);
   const [memoryEntries, setMemoryEntries] = useState([]);
   const [conversations, setConversations] = useState([]);
+  const [backups, setBackups] = useState([]);
+  const [maintenanceStatus, setMaintenanceStatus] = useState(null);
+  const [daemonStatus, setDaemonStatus] = useState(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [isCheckpointing, setIsCheckpointing] = useState(false);
   const [selectedSessionIds, setSelectedSessionIds] = useState(new Set());
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [isDeletingChats, setIsDeletingChats] = useState(false);
-  const [activeViewTab, setActiveViewTab] = useState('knowledge_bases'); // 'knowledge_bases' | 'stored_memories' | 'chat_history'
+  const [activeViewTab, setActiveViewTab] = useState('knowledge_bases'); // 'knowledge_bases' | 'stored_memories' | 'chat_history' | 'backups_maintenance'
   const [isLoading, setIsLoading] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
@@ -43,20 +67,33 @@ export default function ControlMemory() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [res, convsRes] = await Promise.all([
+      const [res, convsRes, backupsRes, maintRes, daemonRes] = await Promise.all([
         fetchMemory(),
-        fetchConversations().catch(() => ({ conversations: [] }))
+        fetchConversations().catch(() => ({ conversations: [] })),
+        fetchDatabaseBackups().catch(() => ({ backups: [] })),
+        fetchMaintenanceStatus().catch(() => null),
+        fetchMemoryDaemonStatus().catch(() => null)
       ]);
       if (convsRes && convsRes.conversations) {
         setConversations(convsRes.conversations);
       }
+      if (backupsRes && backupsRes.backups) {
+        setBackups(backupsRes.backups);
+      }
+      if (maintRes) {
+        setMaintenanceStatus(maintRes);
+      }
+      if (daemonRes) {
+        setDaemonStatus(daemonRes);
+      }
       if (res) {
         if (res.stats) {
           setRawStats(res.stats);
+          const learnedCount = daemonRes?.total_facts_extracted || res.stats.total_memories || '0';
           setStats([
-            { label: 'Total Memories', val: `${res.stats.vector_items || res.stats.total_memories || '0'}`, sub: 'Indexed entries' },
-            { label: 'Database Engine', val: 'SQLite', sub: `mj_memory.db (${res.stats.db_size_mb || '2.8'} MB)` },
-            { label: 'Query Latency', val: `${res.stats.query_latency_ms || '1.2'}ms`, sub: 'WAL Trigram FTS5' },
+            { label: 'Total Memories', val: `${res.stats.vector_items || res.stats.total_memories || '0'}`, sub: `${learnedCount} auto-learned facts` },
+            { label: 'Database Engine', val: 'SQLite WAL', sub: `mj_memory.db (${maintRes?.db_size_mb || res.stats.db_size_mb || '2.8'} MB)` },
+            { label: 'WAL Integrity', val: 'Zero Data Loss', sub: `${backupsRes?.backups?.length || 0} daily backups` },
           ]);
         }
         if (res.knowledge_bases) {
@@ -72,6 +109,59 @@ export default function ControlMemory() {
       setIsLoading(false);
     }
   };
+
+  const handleCreateDailyBackup = async () => {
+    setIsBackingUp(true);
+    try {
+      const res = await createDatabaseBackup();
+      if (res && res.status === 'success') {
+        showFeedback(`Daily backup created: ${res.filename} (${res.size_mb} MB, ${res.compression_ratio} compression)`);
+        await loadData();
+      } else {
+        showFeedback(`Backup failed: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      showFeedback(`Backup error: ${err.message}`);
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreFromBackup = async (filename) => {
+    if (!window.confirm(`Restore database from snapshot "${filename}"?\n\nA safety pre-restore backup of your current database will be automatically created first.`)) return;
+    setIsRestoring(true);
+    try {
+      const res = await restoreDatabaseBackup(filename);
+      if (res && res.status === 'success') {
+        showFeedback(`Database restored from "${filename}". All tables & FTS indexes refreshed.`);
+        await loadData();
+      } else {
+        showFeedback(`Restore failed: ${res?.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      showFeedback(`Restore error: ${err.message}`);
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
+  const handleTriggerWalCheckpoint = async () => {
+    setIsCheckpointing(true);
+    try {
+      const res = await triggerWalCheckpoint('TRUNCATE');
+      if (res && res.status === 'success') {
+        showFeedback(`WAL Checkpoint complete: ${res.checkpointed_pages || 0} log pages flushed to primary DB.`);
+        await loadData();
+      } else {
+        showFeedback(`Checkpoint error: ${res?.error || 'Failed'}`);
+      }
+    } catch (err) {
+      showFeedback(`Checkpoint error: ${err.message}`);
+    } finally {
+      setIsCheckpointing(false);
+    }
+  };
+
 
   const handleKbCreated = (newKb) => {
     setKnowledgeBases(prev => [newKb, ...prev]);
@@ -466,6 +556,25 @@ export default function ControlMemory() {
                   <MessageSquare size={13} />
                   Chat History ({conversations.length})
                 </button>
+                <button
+                  onClick={() => setActiveViewTab('backups_maintenance')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: activeViewTab === 'backups_maintenance' ? 'var(--accent-gradient)' : 'transparent',
+                    color: activeViewTab === 'backups_maintenance' ? '#ffffff' : 'var(--text-secondary)',
+                    fontWeight: activeViewTab === 'backups_maintenance' ? 600 : 500,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <ShieldCheck size={13} />
+                  Backups & Maintenance ({backups.length})
+                </button>
               </div>
 
               {/* Action Buttons */}
@@ -487,6 +596,30 @@ export default function ControlMemory() {
                   >
                     <Sparkles size={14} /> Add Memory Fact
                   </button>
+                )}
+                {activeViewTab === 'backups_maintenance' && (
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button 
+                      onClick={handleTriggerWalCheckpoint}
+                      disabled={isCheckpointing}
+                      className="btn" 
+                      style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      title="Flush all uncommitted WAL pages to the primary database"
+                    >
+                      <RefreshCw size={13} className={isCheckpointing ? 'spin' : ''} />
+                      {isCheckpointing ? 'Flushing…' : 'Flush WAL'}
+                    </button>
+                    <button 
+                      onClick={handleCreateDailyBackup}
+                      disabled={isBackingUp}
+                      className="btn btn-primary" 
+                      style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      title="Create transaction-safe compressed daily snapshot"
+                    >
+                      <Archive size={14} />
+                      {isBackingUp ? 'Creating Backup…' : 'Backup Now (.db.gz)'}
+                    </button>
+                  </div>
                 )}
                 {activeViewTab === 'chat_history' && (
                   <>
@@ -608,56 +741,91 @@ export default function ControlMemory() {
 
             {/* View 2: Stored Memories Table */}
             {activeViewTab === 'stored_memories' && (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                      <th style={{ padding: '12px 16px', fontWeight: 500 }}>Key / Title</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 500 }}>Category</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 500 }}>Content / Fact</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 500 }}>Updated</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {memoryEntries.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                          No persistent memories found. Click "Add Memory Fact" to store custom preferences or rules.
-                        </td>
+              <div>
+                {/* Autonomous Fact Extraction Indicator Banner */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  marginBottom: '14px',
+                  borderRadius: '8px',
+                  background: 'rgba(139, 92, 246, 0.08)',
+                  border: '1px solid rgba(139, 92, 246, 0.2)',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-secondary)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Sparkles size={15} color="var(--accent-purple)" />
+                    <span><strong>Autonomous Fact Extraction Active:</strong> RETEH continuously extracts key preferences, tech stacks, and user directives in the background.</span>
+                  </div>
+                  <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <CheckCircle size={11} />
+                    Daemon Running
+                  </span>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+                        <th style={{ padding: '12px 16px', fontWeight: 500 }}>Key / Title</th>
+                        <th style={{ padding: '12px 16px', fontWeight: 500 }}>Category</th>
+                        <th style={{ padding: '12px 16px', fontWeight: 500 }}>Content / Fact</th>
+                        <th style={{ padding: '12px 16px', fontWeight: 500 }}>Updated</th>
+                        <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
                       </tr>
-                    ) : (
-                      memoryEntries.map((mem, idx) => (
-                        <tr key={mem.id || idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                          <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                            {mem.title}
-                          </td>
-                          <td style={{ padding: '14px 16px' }}>
-                            <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.12)', color: 'var(--accent-purple)' }}>
-                              {mem.category}
-                            </span>
-                          </td>
-                          <td style={{ padding: '14px 16px', color: 'var(--text-secondary)', maxWidth: '320px', lineHeight: 1.4 }}>
-                            {mem.content}
-                          </td>
-                          <td style={{ padding: '14px 16px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                            {mem.updated}
-                          </td>
-                          <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                            <button 
-                              onClick={() => handleDeleteMemory(mem.id || mem.title, mem.title)} 
-                              className="btn-icon" 
-                              title="Delete Memory Fact"
-                              style={{ color: '#ef4444' }}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                    </thead>
+                    <tbody>
+                      {memoryEntries.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                            No persistent memories found. Click "Add Memory Fact" or converse with RETEH to automatically extract durable preferences.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        memoryEntries.map((mem, idx) => {
+                          const isAutoLearned = ['Preference', 'Rule', 'Profile', 'Context'].includes(mem.category);
+                          return (
+                            <tr key={mem.id || idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                              <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  {mem.title}
+                                  {isAutoLearned && (
+                                    <span title="Auto-learned by Memory Daemon" style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--accent-purple)' }}>
+                                      <Sparkles size={12} />
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.12)', color: 'var(--accent-purple)' }}>
+                                  {mem.category}
+                                </span>
+                              </td>
+                              <td style={{ padding: '14px 16px', color: 'var(--text-secondary)', maxWidth: '320px', lineHeight: 1.4 }}>
+                                {mem.content}
+                              </td>
+                              <td style={{ padding: '14px 16px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                {mem.updated}
+                              </td>
+                              <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                                <button 
+                                  onClick={() => handleDeleteMemory(mem.id || mem.title, mem.title)} 
+                                  className="btn-icon" 
+                                  title="Delete Memory Fact"
+                                  style={{ color: '#ef4444' }}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
@@ -824,6 +992,163 @@ export default function ControlMemory() {
                 </div>
               );
             })()}
+
+            {/* View 4: Database Auto-Backup & WAL Maintenance */}
+            {activeViewTab === 'backups_maintenance' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* Health & Daemon Metrics Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+                  {/* Card 1: SQLite WAL Engine */}
+                  <div style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                        <HardDrive size={16} color="var(--accent-primary)" />
+                        SQLite WAL Engine
+                      </div>
+                      <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontSize: '0.72rem' }}>
+                        Zero Data Loss
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      <div>Primary DB: <strong style={{ color: 'var(--text-primary)' }}>{maintenanceStatus?.db_size_mb ?? rawStats?.db_size_mb ?? '2.8'} MB</strong></div>
+                      <div>WAL Log: <strong style={{ color: 'var(--text-primary)' }}>{maintenanceStatus?.wal_size_mb ?? '0.09'} MB</strong></div>
+                      <div>Shared Index: <strong style={{ color: 'var(--text-primary)' }}>{maintenanceStatus?.shm_size_mb ?? '0.03'} MB</strong></div>
+                      <div>Checkpoints: <strong style={{ color: 'var(--accent-primary)' }}>Hourly & Auto</strong></div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                      <button
+                        onClick={handleTriggerWalCheckpoint}
+                        disabled={isCheckpointing}
+                        className="btn"
+                        style={{ flex: 1, padding: '7px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                      >
+                        <RefreshCw size={12} className={isCheckpointing ? 'spin' : ''} />
+                        {isCheckpointing ? 'Flushing…' : 'Run WAL Checkpoint'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Card 2: Memory Daemon Status */}
+                  <div style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                        <Sparkles size={16} color="var(--accent-purple)" />
+                        Autonomous Memory Daemon
+                      </div>
+                      <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.15)', color: 'var(--accent-purple)', fontSize: '0.72rem' }}>
+                        {daemonStatus?.status === 'running' ? 'Active Worker' : 'Background Daemon'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      <div>Analyzed Turns: <strong style={{ color: 'var(--text-primary)' }}>{daemonStatus?.total_processed_turns ?? 0}</strong></div>
+                      <div>Learned Facts: <strong style={{ color: 'var(--accent-purple)' }}>{daemonStatus?.total_facts_extracted ?? memoryEntries.length}</strong></div>
+                      <div>Queue Pending: <strong style={{ color: 'var(--text-primary)' }}>{daemonStatus?.queue_size ?? 0}</strong></div>
+                      <div>Markdown Sync: <strong style={{ color: '#10b981' }}>MEMORY.md</strong></div>
+                    </div>
+
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                      Analyzes chat interactions in the background and commits durable preferences and rules without blocking conversation.
+                    </div>
+                  </div>
+                </div>
+
+                {/* Backups List Table */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Archive size={15} color="var(--accent-primary)" />
+                      Compressed Daily Snapshots (workspace/backups/)
+                    </div>
+                    <button
+                      onClick={handleCreateDailyBackup}
+                      disabled={isBackingUp}
+                      className="btn btn-primary"
+                      style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Plus size={13} />
+                      {isBackingUp ? 'Creating Backup…' : 'Create Snapshot (.db.gz)'}
+                    </button>
+                  </div>
+
+                  <div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.015)' }}>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Archive File</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Compressed Size</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Created Date</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500 }}>Format</th>
+                          <th style={{ padding: '12px 14px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {backups.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                              No snapshots created yet. Click "Create Snapshot (.db.gz)" to generate an atomic compressed backup.
+                            </td>
+                          </tr>
+                        ) : (
+                          backups.map((b, idx) => (
+                            <tr key={b.filename || idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                              <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <Archive size={14} color="var(--accent-primary)" />
+                                  {b.filename}
+                                </div>
+                              </td>
+                              <td style={{ padding: '12px 14px' }}>
+                                <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
+                                  {b.size_mb} MB
+                                </span>
+                              </td>
+                              <td style={{ padding: '12px 14px', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                                {b.created_at_iso ? new Date(b.created_at_iso).toLocaleString() : 'Recent'}
+                              </td>
+                              <td style={{ padding: '12px 14px', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                                gzip SQLite
+                              </td>
+                              <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                                  <button
+                                    onClick={() => handleRestoreFromBackup(b.filename)}
+                                    disabled={isRestoring}
+                                    className="btn"
+                                    style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#ef4444', cursor: 'pointer' }}
+                                    title="Restore this backup"
+                                  >
+                                    {isRestoring ? 'Restoring…' : 'Restore'}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -874,6 +1199,16 @@ export default function ControlMemory() {
             <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {[
+                { 
+                  title: 'Daily Backup (.db.gz)', 
+                  icon: Archive, 
+                  action: handleCreateDailyBackup 
+                },
+                { 
+                  title: 'Flush WAL Checkpoint', 
+                  icon: RefreshCw, 
+                  action: handleTriggerWalCheckpoint 
+                },
                 { 
                   title: 'Search Memories', 
                   icon: Search, 

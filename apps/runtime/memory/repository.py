@@ -1058,31 +1058,15 @@ class MemoryRepository:
         """
         if not text:
             return []
-
-        extracted = []
-        patterns = [
-            (r'(?i)(?:my name is|i am called|call me)\s+([A-Za-z0-9_\s]{1,30})', "User Identity", "Profile"),
-            (r'(?i)(?:i prefer|my preference is|always use|prefer to use)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "User Preference", "Preference"),
-            (r'(?i)(?:don\'t use|never use|do not use)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "Negative Preference", "Rule"),
-            (r'(?i)(?:i am working on|my project is|the project is)\s+([^!?\n]+?)(?=\.\s+|\.$|!|\?|\n|$)', "Current Project", "Context"),
-        ]
-
-        now = time.time()
-        for pat, key_prefix, category in patterns:
-            match = re.search(pat, text)
-            if match:
-                val = match.group(1).strip()
-                if len(val) >= 3 and not any(w in val.lower() for w in ["fuck", "shit", "test", "something"]):
-                    key = f"{key_prefix}: {val[:30]}"
-                    with sqlite3.connect(self.db.db_path) as conn:
-                        conn.execute(
-                            "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
-                            (key, val, category, now, now, val, now)
-                        )
-                        conn.commit()
-                    extracted.append({"key": key, "value": val, "category": category})
-
-        return extracted
+        try:
+            from apps.runtime.memory.extractor import fact_extractor
+            extracted = fact_extractor.extract_from_patterns_sync(text)
+            if extracted:
+                fact_extractor.commit_facts_sync(extracted)
+            return extracted
+        except Exception as e:
+            logger.warning(f"Error in auto_extract_facts_sync: {e}")
+            return []
 
     async def auto_extract_facts(self, text: str) -> List[Dict[str, str]]:
         return await asyncio.to_thread(self._auto_extract_facts_sync, text)

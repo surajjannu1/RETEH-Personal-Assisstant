@@ -553,6 +553,39 @@ export async function importMemorySnapshot(snapshotData, mergeMode = 'merge') {
   });
 }
 
+// Database Auto-Backup & Maintenance
+export async function fetchDatabaseBackups() {
+  return fetchApi('/memory/backups');
+}
+
+export async function createDatabaseBackup(label = null) {
+  return fetchApi('/memory/backups/create', {
+    method: 'POST',
+    body: JSON.stringify({ label }),
+  });
+}
+
+export async function restoreDatabaseBackup(filename) {
+  return fetchApi('/memory/backups/restore', {
+    method: 'POST',
+    body: JSON.stringify({ filename }),
+  });
+}
+
+export async function fetchMaintenanceStatus() {
+  return fetchApi('/memory/maintenance');
+}
+
+export async function triggerWalCheckpoint(mode = 'TRUNCATE') {
+  return fetchApi(`/memory/maintenance/checkpoint?mode=${encodeURIComponent(mode)}`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchMemoryDaemonStatus() {
+  return fetchApi('/memory/daemon/status');
+}
+
 export async function fetchKbDocuments(kbId) {
   return fetchApi(`/memory/knowledge-bases/${kbId}/documents`);
 }
