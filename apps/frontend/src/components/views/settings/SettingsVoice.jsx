@@ -470,7 +470,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 1: Voice Synthesis Engine (No truncated dropdown text) */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Voice Synthesis Engine
           </label>
@@ -497,7 +497,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 2: Active Neural Voice */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Active Neural Voice
           </label>
@@ -533,7 +533,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 3: Voice Preview & Playback Banner */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Voice Audition Sample
           </label>
@@ -576,7 +576,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 4: Speaking Style */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Speaking Style
           </label>
@@ -611,7 +611,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 5: Speech Speed (with Min/Max labels & Reset to 1.0x link) */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9' }}>
               Speech Speed: <strong style={{ color: '#c084fc' }}>{speechSpeed.toFixed(2)}x</strong>
@@ -662,7 +662,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 6: Playback Volume (with Min/Max labels) */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9' }}>
               Playback Volume: <strong style={{ color: '#c084fc' }}>{volume}%</strong>
@@ -718,7 +718,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 1: Input Audio Device (Full Device Name, no truncation) */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Input Audio Device
           </label>
@@ -754,39 +754,18 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 2: Wake Word Hotphrase & Test Hotword Button */}
-        <div>
-          <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
-            Wake Word Hotphrase
-          </label>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-            <input
-              type="text"
-              value={wakeWordText}
-              onChange={e => {
-                const val = e.target.value;
-                setWakeWordText(val);
-                persistChanges({ wakeWordText: val });
-              }}
-              style={{
-                flex: 1,
-                minHeight: '44px',
-                padding: '0 14px',
-                borderRadius: '8px',
-                background: '#0d1017',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                color: '#ffffff',
-                fontSize: '0.875rem',
-                outline: 'none',
-                fontFamily: 'monospace'
-              }}
-            />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', minHeight: '28px', gap: '8px', flexWrap: 'wrap' }}>
+            <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9' }}>
+              Wake Word Hotphrase
+            </label>
             <button
               type="button"
               onClick={voiceAssistant?.testHotword}
               style={{
-                minHeight: '44px',
-                padding: '0 16px',
-                borderRadius: '8px',
+                height: '28px',
+                padding: '0 10px',
+                borderRadius: '6px',
                 background: voiceAssistant?.testHotwordResult === 'heard' ? 'rgba(16, 185, 129, 0.2)' :
                             voiceAssistant?.testHotwordResult === 'failed' ? 'rgba(239, 68, 68, 0.2)' :
                             'rgba(139, 92, 246, 0.15)',
@@ -797,44 +776,66 @@ export default function SettingsVoice() {
                        voiceAssistant?.testHotwordResult === 'failed' ? '#f87171' :
                        '#c084fc',
                 fontWeight: 600,
-                fontSize: '0.85rem',
+                fontSize: '0.78rem',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px'
+                gap: '5px'
               }}
             >
               {voiceAssistant?.testHotwordResult === 'listening' ? (
                 <>
-                  <Sparkles size={14} className="spin" />
+                  <Sparkles size={13} className="spin" />
                   <span>Listening...</span>
                 </>
               ) : voiceAssistant?.testHotwordResult === 'heard' ? (
                 <>
-                  <Check size={14} />
+                  <Check size={13} />
                   <span>Heard it ✓</span>
                 </>
               ) : voiceAssistant?.testHotwordResult === 'failed' ? (
                 <>
-                  <AlertTriangle size={14} />
+                  <AlertTriangle size={13} />
                   <span>Try again</span>
                 </>
               ) : (
                 <>
-                  <Sparkles size={14} />
+                  <Sparkles size={13} />
                   <span>Test hotword</span>
                 </>
               )}
             </button>
           </div>
+          <input
+            type="text"
+            value={wakeWordText}
+            onChange={e => {
+              const val = e.target.value;
+              setWakeWordText(val);
+              persistChanges({ wakeWordText: val });
+            }}
+            style={{
+              width: '100%',
+              minHeight: '44px',
+              padding: '0 14px',
+              borderRadius: '8px',
+              background: '#0d1017',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              color: '#ffffff',
+              fontSize: '0.875rem',
+              outline: 'none',
+              fontFamily: 'monospace',
+              boxSizing: 'border-box'
+            }}
+          />
           <div style={{ fontSize: '0.8125rem', color: '#a1a1aa', marginTop: '6px' }}>
             Say this out loud to awaken RETEH automatically from idle.
           </div>
         </div>
 
         {/* Control 3: Input Sensitivity Slider (with Min/Max labels) */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9' }}>
               Input Sensitivity: <strong style={{ color: '#c084fc' }}>{inputSensitivity}%</strong>
@@ -866,7 +867,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 4: Auto Listen Accessible Toggle */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <AccessibleSwitch
             id="switch-auto-listen"
             label="Auto Listen on Wake"
@@ -882,7 +883,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 5: Noise Suppression Accessible Toggle */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <AccessibleSwitch
             id="switch-noise-suppression"
             label="Noise Suppression"
@@ -898,7 +899,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 6: Mic Stream Visualizer (Full-width in grid row) */}
-        <div style={{ gridColumn: '1 / -1' }}>
+        <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9' }}>
               Mic Stream Visualizer
@@ -949,7 +950,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 1: Interrupt RETEH Accessible Toggle */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <AccessibleSwitch
             id="switch-interrupt-reteh"
             label="Interrupt RETEH"
@@ -965,7 +966,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 2: Auto Stop Response Accessible Toggle */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <AccessibleSwitch
             id="switch-auto-stop"
             label="Auto Stop Response"
@@ -981,7 +982,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 3: Silence Cutoff Timeout */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Silence Cutoff Timeout
           </label>
@@ -1016,7 +1017,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 4: Preferred Language */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Preferred Language
           </label>
@@ -1055,7 +1056,7 @@ export default function SettingsVoice() {
         </div>
 
         {/* Control 5: Response Format */}
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '8px', display: 'block' }}>
             Spoken Response Format
           </label>
