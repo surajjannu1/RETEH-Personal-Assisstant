@@ -21,7 +21,7 @@ class VoiceStateMachine:
     ]
 
     WAKE_WORD_PATTERN = re.compile(
-        r'\b(?:hey|hi|hello|ok|okay)?\s*(?:reteh|retech|retail|retel|retai|reta|rete|rethi|retha|retti|rety|ready|rateh|rate|radar|rita|ritha|written|writer|rotate|reader|reddit|peter|assistant)\b',
+        r'\b(?:hey|hi|hello|ok|okay)?\s*(?:reteh|rethe|retech|retesh|retex|retec|reth|rether|retail|retel|retai|reta|rete|rethi|retha|retti|rety|ready|rateh|rate|radar|rita|ritha|ruteh|rathi|ratey|written|writer|rotate|reader|reddit|peter|assistant)\b',
         re.IGNORECASE
     )
 
@@ -158,6 +158,8 @@ def test_initial_state_and_wake_detection():
     assert sm.state == "IDLE"
     assert sm.matches_wake_phrase("Hey RETEH")
     assert sm.matches_wake_phrase("hey reteh")
+    assert sm.matches_wake_phrase("hey rethe")  # User phonetic pronunciation match
+    assert sm.matches_wake_phrase("rethe")
     assert sm.matches_wake_phrase("okay retail")  # Phonetic tolerance
 
     # Normal wake sequence

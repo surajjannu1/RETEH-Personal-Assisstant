@@ -127,7 +127,12 @@ export default function FooterStatus() {
           let bgColor = 'rgba(139, 92, 246, 0.12)';
           let borderColor = 'rgba(139, 92, 246, 0.3)';
 
-          if (isOff) {
+          if (voiceAssistant.errorMessage) {
+            label = 'Mic permission needed (click to grant)';
+            textColor = '#f87171';
+            bgColor = 'rgba(239, 68, 68, 0.18)';
+            borderColor = 'rgba(239, 68, 68, 0.45)';
+          } else if (isOff) {
             label = 'Mic off';
             textColor = 'var(--text-muted)';
             bgColor = 'rgba(255, 255, 255, 0.04)';
@@ -170,9 +175,16 @@ export default function FooterStatus() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  voiceAssistant.toggleMicMute();
+                  if (voiceAssistant.errorMessage) {
+                    voiceAssistant.requestMicPermission?.();
+                  } else {
+                    voiceAssistant.toggleMicMute();
+                  }
                 }}
-                title={isOff ? "Microphone muted. Click to un-mute" : "Microphone active. Click to mute"}
+                title={
+                  voiceAssistant.errorMessage ? "Microphone permission needed. Click to allow" :
+                  isOff ? "Microphone muted. Click to un-mute" : "Microphone active. Click to mute"
+                }
                 style={{
                   background: 'none',
                   border: 'none',
@@ -183,7 +195,9 @@ export default function FooterStatus() {
                   padding: 0
                 }}
               >
-                {isOff ? (
+                {voiceAssistant.errorMessage ? (
+                  <MicOff size={12} color="#f87171" />
+                ) : isOff ? (
                   <MicOff size={12} color="#ef4444" />
                 ) : (
                   <span style={{ 
@@ -199,13 +213,18 @@ export default function FooterStatus() {
 
               <span 
                 onClick={() => {
-                  if (isOff) {
+                  if (voiceAssistant.errorMessage) {
+                    voiceAssistant.requestMicPermission?.();
+                  } else if (isOff) {
                     voiceAssistant.toggleMicMute();
                   } else {
                     voiceAssistant.triggerWakeWord();
                   }
                 }}
-                title={isOff ? "Click to turn mic on" : "Click to trigger voice activation"}
+                title={
+                  voiceAssistant.errorMessage ? "Click to grant microphone permission" :
+                  isOff ? "Click to turn mic on" : "Click to trigger voice activation"
+                }
                 style={{ cursor: 'pointer', fontWeight: 600 }}
               >
                 {label}

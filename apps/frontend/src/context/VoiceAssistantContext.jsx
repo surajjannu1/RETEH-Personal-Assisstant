@@ -4,8 +4,8 @@ import { generateSpeechUrl } from '../services/api';
 
 const VoiceAssistantContext = createContext(null);
 
-// Flexible Phonetic Wake Word Pattern matching common STT variants of "Hey RETEH"
-const WAKE_WORD_PATTERN = /\b(?:hey|hi|hello|ok|okay)?\s*(?:reteh|retech|retail|retel|retai|reta|rete|rethi|retha|retti|rety|ready|rateh|rate|radar|rita|ritha|written|writer|rotate|reader|reddit|peter|assistant)\b/i;
+// Flexible Phonetic Wake Word Pattern matching common STT variants of "Hey RETEH" (including "rethe", "retesh", "retex", "retec", "reth", "rether", etc.)
+const WAKE_WORD_PATTERN = /\b(?:hey|hi|hello|ok|okay)?\s*(?:reteh|rethe|retech|retesh|retex|retec|reth|rether|retail|retel|retai|reta|rete|rethi|retha|retti|rety|ready|rateh|rate|radar|rita|ritha|ruteh|rathi|ratey|written|writer|rotate|reader|reddit|peter|assistant)\b/i;
 
 export function cleanTextForSpeech(text, format = 'Conversational') {
   if (!text) return '';
@@ -630,6 +630,13 @@ export function VoiceAssistantProvider({ children }) {
     addDebugLog('IDLE', 'Voice interaction cancelled by user.');
   }, [cancelSpeaking, addDebugLog]);
 
+  // Explicitly prompt or re-request mic permission
+  const requestMicPermission = useCallback(async () => {
+    setErrorMessage(null);
+    await setupAudioStream();
+    startRecognitionLoop();
+  }, [setupAudioStream, startRecognitionLoop]);
+
   return (
     <VoiceAssistantContext.Provider value={{
       settings,
@@ -642,6 +649,7 @@ export function VoiceAssistantProvider({ children }) {
       lastTranscript,
       micAudioLevel,
       errorMessage,
+      requestMicPermission,
       debugLogs,
       testHotwordResult,
       testHotword,
