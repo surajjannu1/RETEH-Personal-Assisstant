@@ -45,7 +45,13 @@ export default function ControlMemory() {
   const [selectedSessionIds, setSelectedSessionIds] = useState(new Set());
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [isDeletingChats, setIsDeletingChats] = useState(false);
-  const [activeViewTab, setActiveViewTab] = useState('knowledge_bases'); // 'knowledge_bases' | 'stored_memories' | 'chat_history' | 'backups_maintenance'
+  const [activeViewTab, setActiveViewTabState] = useState(() => {
+    return sessionStorage.getItem('reteh_memory_tab') || 'stored_memories';
+  });
+  const setActiveViewTab = (tab) => {
+    sessionStorage.setItem('reteh_memory_tab', tab);
+    setActiveViewTabState(tab);
+  };
   const [isLoading, setIsLoading] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
@@ -171,6 +177,7 @@ export default function ControlMemory() {
   const handleMemoryAdded = (newEntry) => {
     setMemoryEntries(prev => [newEntry, ...prev]);
     setStats(prev => prev.map(s => s.label === 'Total Memories' ? { ...s, val: `${parseInt(s.val || '0') + 1}` } : s));
+    setRawStats(prev => ({ ...(prev || {}), total_memories: (prev?.total_memories || 0) + 1 }));
     showFeedback(`Memory fact "${newEntry.title}" persisted to SQLite.`);
   };
 
@@ -188,8 +195,9 @@ export default function ControlMemory() {
   const handleDeleteMemory = async (entryId, title) => {
     try {
       await deleteMemoryEntry(entryId);
-      setMemoryEntries(prev => prev.filter(m => m.id !== entryId));
+      setMemoryEntries(prev => prev.filter(m => m.id !== entryId && m.title !== entryId));
       setStats(prev => prev.map(s => s.label === 'Total Memories' ? { ...s, val: `${Math.max(0, parseInt(s.val || '1') - 1)}` } : s));
+      setRawStats(prev => ({ ...(prev || {}), total_memories: Math.max(0, (prev?.total_memories || 1) - 1) }));
       showFeedback(`Memory "${title}" deleted.`);
     } catch (err) {
       console.warn('Failed to delete memory:', err);

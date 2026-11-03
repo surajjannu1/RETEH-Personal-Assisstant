@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { sendChatMessage, streamChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl, fetchGithubStatus, uploadVoiceAudio } from '../../services/api';
+import { sendChatMessage, streamChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchModels, fetchSkills, generateSpeechUrl, fetchGithubStatus, uploadVoiceAudio } from '../../services/api';
 import { 
   Search, 
   Plus, 
@@ -1109,16 +1109,42 @@ function ComposerActionMenu({
 }
 
 function ComposerSubbar({
-  selectedModel,
+  selectedModel = 'Auto (Intelligent Router)',
   onSelectModel,
-  activeProject,
+  activeProject = 'None',
   onSelectProject,
-  projectsList,
-  taskModeActive,
+  projectsList = [],
+  taskModeActive = false,
   onToggleTaskMode,
   onTriggerGithubPrompt,
-  githubStatus
+  githubStatus,
+  modelsList = []
 }) {
+  const disabledTags = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('reteh_disabled_models') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
+
+  // Filter models to strictly those enabled and not disabled by user
+  const safeModels = Array.isArray(modelsList) ? modelsList : [];
+  const safeProjects = Array.isArray(projectsList) ? projectsList : [];
+
+  const enabledModels = safeModels.filter(m => {
+    if (!m || typeof m !== 'object') return false;
+    const isEnabled = m.status === 'Enabled' || m.enabled === true;
+    const isNotDisabled = !disabledTags.includes(m.tag) && !disabledTags.includes(m.name);
+    return isEnabled && isNotDisabled;
+  });
+
+  // Always show Auto first, followed exclusively by active enabled models
+  const modelOptions = [
+    'Auto (Intelligent Router)',
+    ...enabledModels.map(m => m.name || m.tag)
+  ];
   const [modelOpen, setModelOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
@@ -1185,7 +1211,7 @@ function ComposerSubbar({
               zIndex: 1000
             }}
           >
-            {['Auto (Intelligent Router)', 'Claude 3.7 Sonnet', 'GPT-4o', 'Gemini 2.5 Pro', 'DeepSeek R1', 'Local Llama 3.3'].map(m => (
+            {modelOptions.map(m => (
               <button
                 key={m}
                 type="button"
@@ -1196,10 +1222,19 @@ function ComposerSubbar({
                 className="dropdown-item-btn"
                 style={{
                   fontWeight: selectedModel === m ? 600 : 400,
-                  color: selectedModel === m ? '#c084fc' : 'var(--text-primary)'
+                  color: selectedModel === m ? '#c084fc' : 'var(--text-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px'
                 }}
               >
-                {m}
+                <span>{m}</span>
+                {m !== 'Auto (Intelligent Router)' && (
+                  <span style={{ fontSize: '0.68rem', color: '#4ade80', background: 'rgba(74, 222, 128, 0.1)', padding: '1px 6px', borderRadius: '4px' }}>
+                    Enabled
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -1266,7 +1301,7 @@ function ComposerSubbar({
             >
               None (Default)
             </button>
-            {projectsList.map(p => (
+            {(Array.isArray(projectsList) ? projectsList : []).map(p => (
               <button
                 key={p.id || p.name}
                 type="button"
@@ -1284,137 +1319,6 @@ function ComposerSubbar({
         )}
       </div>
 
-      {/* GitHub Integration Pill */}
-      <div style={{ position: 'relative' }}>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setModelOpen(false);
-            setProjectOpen(false);
-            setGithubOpen(!githubOpen);
-          }}
-          className="subbar-pill"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            background: githubStatus?.connected ? 'rgba(34, 197, 94, 0.12)' : 'rgba(255, 255, 255, 0.04)',
-            border: githubStatus?.connected ? '1px solid rgba(34, 197, 94, 0.35)' : '1px solid rgba(255, 255, 255, 0.1)',
-            borderRadius: '9999px',
-            padding: '4px 12px',
-            fontSize: '0.78rem',
-            color: githubStatus?.connected ? '#4ade80' : 'var(--text-secondary)',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease'
-          }}
-          title={githubStatus?.connected ? `Connected as @${githubStatus?.user?.login}` : "GitHub Integration"}
-        >
-          <GitBranch size={13} color={githubStatus?.connected ? "#4ade80" : "var(--text-muted)"} />
-          <span>{githubStatus?.connected ? `@${githubStatus?.user?.login}` : 'GitHub'}</span>
-          <ChevronDown size={12} />
-        </button>
-
-        {githubOpen && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              bottom: '34px',
-              left: 0,
-              background: '#16161a',
-              border: '1px solid var(--border-glow)',
-              borderRadius: '10px',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.85)',
-              padding: '6px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '2px',
-              minWidth: '220px',
-              zIndex: 1000
-            }}
-          >
-            <div style={{ padding: '6px 8px', fontSize: '0.74rem', color: '#a1a1aa', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
-              {githubStatus?.connected ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4ade80' }} />
-                  <span>@{githubStatus?.user?.login} (Connected)</span>
-                </div>
-              ) : (
-                <span>GitHub: Not Connected</span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerGithubPrompt && onTriggerGithubPrompt('/github repos');
-                setGithubOpen(false);
-              }}
-              className="dropdown-item-btn"
-            >
-              <GitBranch size={13} color="#4ade80" />
-              <span>List My Repositories</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerGithubPrompt && onTriggerGithubPrompt('/github status');
-                setGithubOpen(false);
-              }}
-              className="dropdown-item-btn"
-            >
-              <Bot size={13} color="#c084fc" />
-              <span>View Account Status</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerGithubPrompt && onTriggerGithubPrompt('/github issues');
-                setGithubOpen(false);
-              }}
-              className="dropdown-item-btn"
-            >
-              <GitFork size={13} color="#fbbf24" />
-              <span>Check Issues</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerGithubPrompt && onTriggerGithubPrompt('/github prs');
-                setGithubOpen(false);
-              }}
-              className="dropdown-item-btn"
-            >
-              <GitPullRequest size={13} color="#60a5fa" />
-              <span>Check Pull Requests</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Memory Indicator */}
-      <div
-        className="subbar-pill"
-        title="RETEH SQLite Persistent Long-Term Memory Active"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          background: 'rgba(168, 85, 247, 0.08)',
-          border: '1px solid rgba(168, 85, 247, 0.25)',
-          borderRadius: '9999px',
-          padding: '4px 12px',
-          fontSize: '0.78rem',
-          color: '#c084fc'
-        }}
-      >
-        <Brain size={13} color="#c084fc" />
-        <span>Memory: Persistent Sync</span>
-      </div>
 
       {/* Task Mode Toggle Pill */}
       <button
@@ -1591,6 +1495,7 @@ export default function ChatView() {
   });
   const [inputMsg, setInputMsg] = useState('');
   const [selectedModel, setSelectedModel] = useState('Auto (Intelligent Router)');
+  const [modelsList, setModelsList] = useState([]);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
   const [activeProject, setActiveProject] = useState(() => localStorage.getItem('reteh_active_project') || 'None');
@@ -2032,6 +1937,12 @@ export default function ChatView() {
         setProjectsList(res.projects);
       }
     }).catch(() => {});
+
+    fetchModels().then(res => {
+      if (res && Array.isArray(res.models)) {
+        setModelsList(res.models);
+      }
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -2194,6 +2105,18 @@ export default function ChatView() {
         provider: null,
         model: modelPayload,
         signal: abortControllerRef.current.signal,
+        onSources: (sourcesList, sourcesData) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === pairedAiMsgId) {
+              return {
+                ...m,
+                sources: sourcesList,
+                sourcesData: sourcesData
+              };
+            }
+            return m;
+          }));
+        },
         onStep: (stepEvent) => {
           setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
             if (m.id === pairedAiMsgId) {
@@ -2440,6 +2363,18 @@ export default function ChatView() {
         provider: null,
         model: modelPayload,
         signal: abortControllerRef.current.signal,
+        onSources: (sourcesList, sourcesData) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsg.id) {
+              return {
+                ...m,
+                sources: sourcesList,
+                sourcesData: sourcesData
+              };
+            }
+            return m;
+          }));
+        },
         onStep: (stepEvent) => {
           setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
             if (m.id === aiMsg.id) {
@@ -3297,10 +3232,13 @@ export default function ChatView() {
       }
 
       if (activeProject && activeProject !== 'None') {
-        fullPrompt = `${fullPrompt}\n\n[Active Project Context: ${activeProject}]`;
+        const currProj = projectsList.find(p => p.name === activeProject);
+        const projPath = currProj?.workspacePath || `workspace/projects/${activeProject.toLowerCase().replace(/[^a-zA-Z0-9_\-]/g, '')}`;
+        fullPrompt = `${fullPrompt}\n\n[Active Project Context: ${activeProject}]\n[Project Workspace Path: ${projPath}]`;
       }
 
-      const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? selectedModel : null;
+      const selectedModelObj = modelsList.find(m => m.name === selectedModel || m.tag === selectedModel);
+      const modelPayload = selectedModel && !selectedModel.startsWith('Auto') ? (selectedModelObj?.tag || selectedModel) : null;
       const firstImage = currentAttachments.find(a => a.isImage && a.dataUrl);
       const imageDataPayload = firstImage ? firstImage.dataUrl : null;
 
@@ -3332,6 +3270,18 @@ export default function ChatView() {
         imageData: imageDataPayload,
         attachments: currentAttachments,
         signal: abortControllerRef.current.signal,
+        onSources: (sourcesList, sourcesData) => {
+          setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
+            if (m.id === aiMsgId) {
+              return {
+                ...m,
+                sources: sourcesList,
+                sourcesData: sourcesData
+              };
+            }
+            return m;
+          }));
+        },
         onStep: (stepEvent) => {
           setMessages(prev => (Array.isArray(prev) ? prev : []).map(m => {
             if (m.id === aiMsgId) {
@@ -3883,17 +3833,6 @@ export default function ChatView() {
             <div style={{ margin: 'auto', textAlign: 'center', maxWidth: '840px', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', position: 'relative', padding: '20px' }}>
               <div className="ambient-hero-glow" />
               
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                <div style={{ width: '52px', height: '52px', borderRadius: '50%', background: 'var(--accent-gradient)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '1.2rem', fontWeight: 700, boxShadow: 'var(--shadow-glow)', marginBottom: '8px' }}>
-                  RETEH
-                </div>
-                <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
-                  {getGreeting()}
-                </h2>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-                  What would you like RETEH to assist you with today?
-                </p>
-              </div>
 
               {/* Central Floating Input Capsule (ChatGPT Card Layout) */}
               <form
@@ -3966,18 +3905,7 @@ export default function ChatView() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginTop: '2px' }}>
                   {/* Left Toolbar */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    <ComposerActionMenu
-                      isOpen={isActionMenuOpen}
-                      onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                      onUploadClick={() => fileInputRef.current?.click()}
-                      webSearchActive={webSearchActive}
-                      onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
-                      taskModeActive={taskModeActive}
-                      onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                      onScreenAnalyze={handleCaptureScreen}
-                      onTriggerGithubPrompt={handleTriggerGithubPrompt}
-                      githubStatus={githubStatus}
-                    />
+
                     <button
                       type="button"
                       tabIndex={-1}
@@ -3999,15 +3927,6 @@ export default function ChatView() {
                       title="Toggle Live Web Search"
                     >
                       <Globe size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTriggerGithubPrompt('/github repos')}
-                      className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
-                      title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
-                      style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
-                    >
-                      <GitBranch size={18} />
                     </button>
 
                     {webSearchActive && (
@@ -4159,6 +4078,7 @@ export default function ChatView() {
                 onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
                 onTriggerGithubPrompt={handleTriggerGithubPrompt}
                 githubStatus={githubStatus}
+                modelsList={modelsList}
               />
             </div>
           ) : (
@@ -4596,10 +4516,10 @@ export default function ChatView() {
                           })()}
 
                           {/* Web Sources Capsule Bar & Cited Drawer */}
-                          {msg.sources && msg.sources.length > 0 && (
+                          {!msg.isStreaming && msg.sources && msg.sources.length > 0 && (
                             <WebSourcesBar 
                               sources={msg.sources} 
-                              sourcesData={msg.sourcesData}
+                              sourcesData={msg.sourcesData || msg.sources_data}
                               onOpenDrawer={(data, list) => setActiveSourcesDrawer({ data, list })}
                             />
                           )}
@@ -4646,7 +4566,7 @@ export default function ChatView() {
                     )}
 
                     {/* Generated Files Pills / Cards (for files generated by RETEH) */}
-                    {(msg.sender === 'ai' || msg.role === 'assistant') && Array.isArray(msg.generated_files) && msg.generated_files.length > 0 && (
+                    {!msg.isStreaming && (msg.sender === 'ai' || msg.role === 'assistant') && Array.isArray(msg.generated_files) && msg.generated_files.length > 0 && (
                       <div style={{
                         display: 'flex',
                         flexDirection: 'column',
@@ -4743,7 +4663,7 @@ export default function ChatView() {
                     )}
 
                     {/* Message Actions Bar (for AI responses) */}
-                    {msg.sender === 'ai' && (() => {
+                    {!msg.isStreaming && msg.sender === 'ai' && (() => {
                       const pairedUserMsg = (() => {
                         for (let i = idx - 1; i >= 0; i--) {
                           if (messages[i].sender === 'user' || messages[i].role === 'user') {
@@ -5203,18 +5123,7 @@ export default function ChatView() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginTop: '2px' }}>
                 {/* Left Toolbar */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  <ComposerActionMenu
-                    isOpen={isActionMenuOpen}
-                    onToggle={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                    onUploadClick={() => fileInputRef.current?.click()}
-                    webSearchActive={webSearchActive}
-                    onToggleWebSearch={() => setWebSearchActive(!webSearchActive)}
-                    taskModeActive={taskModeActive}
-                    onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
-                    onScreenAnalyze={handleCaptureScreen}
-                    onTriggerGithubPrompt={handleTriggerGithubPrompt}
-                    githubStatus={githubStatus}
-                  />
+
                   <button
                     type="button"
                     tabIndex={-1}
@@ -5236,15 +5145,6 @@ export default function ChatView() {
                     title="Toggle Live Web Search"
                   >
                     <Globe size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerGithubPrompt('/github repos')}
-                    className={`capsule-icon-btn ${githubStatus?.connected ? 'active' : ''}`}
-                    title={githubStatus?.connected ? `GitHub: @${githubStatus?.user?.login} (Click to list repositories)` : "GitHub (Not Connected)"}
-                    style={{ color: githubStatus?.connected ? '#4ade80' : undefined }}
-                  >
-                    <GitBranch size={18} />
                   </button>
 
                   {webSearchActive && (
@@ -5396,6 +5296,7 @@ export default function ChatView() {
               onToggleTaskMode={() => setTaskModeActive(!taskModeActive)}
               onTriggerGithubPrompt={handleTriggerGithubPrompt}
               githubStatus={githubStatus}
+              modelsList={modelsList}
             />
           </div>
         )}

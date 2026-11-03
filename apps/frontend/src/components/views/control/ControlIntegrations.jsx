@@ -58,6 +58,20 @@ const WhatsAppIcon = () => (
 );
 
 // Brand SVG Logos
+const GmailIcon = () => (
+  <svg width="20" height="20" viewBox="0 45 512 410">
+    <g fill="none" fillRule="evenodd">
+      <g fillRule="nonzero">
+        <path fill="#4285F4" d="M34.91 448.818h81.454V251L0 163.727V413.91c0 19.287 15.622 34.91 34.91 34.91z"/>
+        <path fill="#34A853" d="M395.636 448.818h81.455c19.287 0 34.909-15.622 34.909-34.909V163.727L395.636 251z"/>
+        <path fill="#FBBC04" d="M395.636 99.727V251L512 163.727v-46.545c0-43.142-49.25-67.782-83.782-41.891z"/>
+      </g>
+      <path fill="#EA4335" d="M116.364 251V99.727L256 204.455 395.636 99.727V251L256 355.727z"/>
+      <path fill="#C5221F" fillRule="nonzero" d="M0 117.182v46.545L116.364 251V99.727L83.782 75.291C49.25 49.4 0 74.04 0 117.18z"/>
+    </g>
+  </svg>
+);
+
 const DriveIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
     <path d="M7.71 3.5L1.42 14.39L4.57 19.85L10.86 8.96L7.71 3.5Z" fill="#0066DA"/>
@@ -175,6 +189,17 @@ const formatFileSize = (bytes) => {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+// Module-level caches to eliminate cold-mount delays across tabs
+const _integrationsModuleCache = {
+  githubStatus: null,
+  githubRepos: null,
+  githubTimestamp: 0,
+  googleStatus: null,
+  googleData: null,
+  googleTimestamp: 0,
+  channels: null,
+  channelsTimestamp: 0
+};
 export default function ControlIntegrations() {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -218,22 +243,42 @@ export default function ControlIntegrations() {
     loadIntegrationsData();
   }, []);
 
-  const loadGoogleStatus = async () => {
+  const loadGoogleStatus = async (force = false) => {
     try {
+      const now = Date.now();
+      if (!force && _integrationsModuleCache.googleStatus && (now - _integrationsModuleCache.googleTimestamp < 120000)) {
+        setGoogleStatus(_integrationsModuleCache.googleStatus);
+        if (_integrationsModuleCache.googleStatus.client_id) {
+          setGoogleClientIdInput(prev => prev || _integrationsModuleCache.googleStatus.client_id);
+        }
+        if (_integrationsModuleCache.googleStatus.connected) {
+          loadGoogleWorkspaceData(false);
+        }
+        return;
+      }
       const res = await fetchGoogleStatus();
       setGoogleStatus(res);
+      _integrationsModuleCache.googleStatus = res;
+      _integrationsModuleCache.googleTimestamp = now;
       if (res && res.client_id) {
         setGoogleClientIdInput(prev => prev || res.client_id);
       }
       if (res && res.connected) {
-        loadGoogleWorkspaceData();
+        loadGoogleWorkspaceData(force);
       }
     } catch (err) {
       console.warn('Failed to load Google status:', err);
     }
   };
 
-  const loadGoogleWorkspaceData = async () => {
+  const loadGoogleWorkspaceData = async (force = false) => {
+    const now = Date.now();
+    if (!force && _integrationsModuleCache.googleData && (now - _integrationsModuleCache.googleTimestamp < 180000)) {
+      setGmailMessages(_integrationsModuleCache.googleData.messages || []);
+      setCalendarEvents(_integrationsModuleCache.googleData.events || []);
+      setDriveFiles(_integrationsModuleCache.googleData.files || []);
+      return;
+    }
     setIsLoadingGoogleData(true);
     try {
       const [mailRes, calRes, driveRes] = await Promise.allSettled([
@@ -241,15 +286,16 @@ export default function ControlIntegrations() {
         fetchCalendarEvents(null, null, 10),
         fetchDriveFiles('', 20)
       ]);
-      if (mailRes.status === 'fulfilled' && mailRes.value?.messages) {
-        setGmailMessages(mailRes.value.messages);
-      }
-      if (calRes.status === 'fulfilled' && calRes.value?.events) {
-        setCalendarEvents(calRes.value.events);
-      }
-      if (driveRes.status === 'fulfilled' && driveRes.value?.files) {
-        setDriveFiles(driveRes.value.files);
-      }
+      const msgs = mailRes.status === 'fulfilled' && mailRes.value?.messages ? mailRes.value.messages : [];
+      const evts = calRes.status === 'fulfilled' && calRes.value?.events ? calRes.value.events : [];
+      const fls = driveRes.status === 'fulfilled' && driveRes.value?.files ? driveRes.value.files : [];
+
+      setGmailMessages(msgs);
+      setCalendarEvents(evts);
+      setDriveFiles(fls);
+
+      _integrationsModuleCache.googleData = { messages: msgs, events: evts, files: fls };
+      _integrationsModuleCache.googleTimestamp = now;
     } catch (err) {
       console.warn('Failed to load Google workspace data:', err);
     } finally {
@@ -426,8 +472,13 @@ export default function ControlIntegrations() {
     }
   };
 
-  const loadIntegrationsData = async () => {
+  const loadIntegrationsData = async (force = false) => {
     try {
+      const now = Date.now();
+      if (!force && _integrationsModuleCache.channels && (now - _integrationsModuleCache.channelsTimestamp < 120000)) {
+        setChannelData(_integrationsModuleCache.channels);
+        return;
+      }
       const res = await fetchIntegrations();
       if (res && res.channels) {
         const channelMap = {};
@@ -439,29 +490,50 @@ export default function ControlIntegrations() {
           Object.assign(channelMap, res.channels);
         }
         setChannelData(channelMap);
+        _integrationsModuleCache.channels = channelMap;
+        _integrationsModuleCache.channelsTimestamp = now;
       }
     } catch (err) {
       console.warn('Failed to load integrations channels:', err);
     }
   };
 
-  const loadGithubStatus = async () => {
+  const loadGithubStatus = async (force = false) => {
     try {
+      const now = Date.now();
+      if (!force && _integrationsModuleCache.githubStatus && (now - _integrationsModuleCache.githubTimestamp < 120000)) {
+        setGithubStatus(_integrationsModuleCache.githubStatus);
+        if (_integrationsModuleCache.githubStatus.connected) {
+          if (_integrationsModuleCache.githubRepos) {
+            setGithubRepos(_integrationsModuleCache.githubRepos);
+          } else {
+            loadGithubRepos();
+          }
+        }
+        return;
+      }
       const res = await fetchGithubStatus();
       setGithubStatus(res);
+      _integrationsModuleCache.githubStatus = res;
+      _integrationsModuleCache.githubTimestamp = now;
       if (res && res.connected) {
-        loadGithubRepos();
+        loadGithubRepos(force);
       }
     } catch (err) {
       console.warn('Failed to load GitHub status:', err);
     }
   };
 
-  const loadGithubRepos = async () => {
+  const loadGithubRepos = async (force = false) => {
+    if (!force && _integrationsModuleCache.githubRepos) {
+      setGithubRepos(_integrationsModuleCache.githubRepos);
+      return;
+    }
     setIsLoadingRepos(true);
     try {
       const repos = await fetchGithubRepos(20);
       setGithubRepos(repos || []);
+      _integrationsModuleCache.githubRepos = repos || [];
     } catch (err) {
       console.warn('Failed to load GitHub repos:', err);
     } finally {
@@ -507,14 +579,14 @@ export default function ControlIntegrations() {
   const integrations = [
     { 
       id: 'gmail', 
-      name: 'Google Workspace & Gmail', 
+      name: 'Gmail', 
       desc: isGoogleConnected ? `Connected as ${googleStatus?.email} (Inbox & Mail Automation)` : 'Search emails, read messages, and send drafts.', 
-      cat: 'Workspace & Email', 
+      cat: 'Email & Messaging', 
       status: isGoogleConnected ? 'Connected' : 'Disconnected', 
       lastSynced: isGoogleConnected ? 'Active' : '—', 
       usage: isGoogleConnected ? `${gmailMessages.length || 'Active'}` : '0', 
-      sparkColor: 'var(--accent-emerald)', 
-      icon: Mail 
+      sparkColor: '#EA4335', 
+      icon: GmailIcon 
     },
     { 
       id: 'cal', 
@@ -753,8 +825,6 @@ export default function ControlIntegrations() {
                     <th style={{ padding: '12px 16px', fontWeight: 500 }}>Integration</th>
                     <th style={{ padding: '12px 16px', fontWeight: 500 }}>Category</th>
                     <th style={{ padding: '12px 16px', fontWeight: 500 }}>Status</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Last Synced</th>
-                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>Usage (24h)</th>
                     <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -787,35 +857,6 @@ export default function ControlIntegrations() {
                         {getStatusBadge(item.status)}
                       </td>
 
-                      {/* Last Synced */}
-                      <td style={{ padding: '14px 16px', color: 'var(--text-muted)' }}>
-                        {item.lastSynced}
-                      </td>
-
-                      {/* Usage + Sparkline */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '0.85rem', fontWeight: 600, width: '28px' }}>{item.usage}</span>
-                          <svg width="60" height="16" viewBox="0 0 60 16" fill="none">
-                            {isConnected ? (
-                              <path 
-                                d="M0 12 L 12 10 L 24 14 L 36 6 L 48 8 L 60 2" 
-                                stroke="var(--accent-primary)" 
-                                strokeWidth="2" 
-                                fill="none" 
-                              />
-                            ) : (
-                              <path 
-                                d="M0 10 L 60 10" 
-                                stroke="var(--text-muted)" 
-                                strokeWidth="2" 
-                                strokeDasharray="3 3"
-                                fill="none" 
-                              />
-                            )}
-                          </svg>
-                        </div>
-                      </td>
 
                       {/* Actions */}
                       <td style={{ padding: '14px 16px', textAlign: 'right' }}>
@@ -1557,7 +1598,7 @@ export default function ControlIntegrations() {
                       </div>
                     </div>
                     <button 
-                      onClick={loadGoogleWorkspaceData}
+                      onClick={() => loadGoogleWorkspaceData(true)}
                       disabled={isLoadingGoogleData}
                       className="btn-icon" 
                       title="Refresh Google Data"
@@ -1602,7 +1643,7 @@ export default function ControlIntegrations() {
                         onClick={() => setGoogleModalTab('gmail')}
                         title="View Gmail Messages"
                       >
-                        <Mail size={18} color="#60a5fa" />
+                        <GmailIcon />
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Gmail Inbox</span>
                         <strong style={{ fontSize: '1.1rem' }}>{gmailMessages.length} unread</strong>
                       </div>
@@ -1928,7 +1969,7 @@ export default function ControlIntegrations() {
                         gap: '4px'
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '0.8rem', color: '#EA4335' }}>
-                          <Mail size={14} /> Gmail
+                          <GmailIcon /> Gmail
                         </div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
                           Read messages, search unread inbox, and draft emails with explicit confirmation.

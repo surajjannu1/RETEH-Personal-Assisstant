@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from './components/common/Sidebar';
-import FooterStatus from './components/common/FooterStatus';
 import CommandPaletteModal from './components/common/CommandPaletteModal';
 import NewWorkflowModal from './components/common/NewWorkflowModal';
 import { Menu } from 'lucide-react';
@@ -108,32 +107,17 @@ export default function App() {
     setIsMobileSidebarOpen(false);
   };
 
-  const renderCurrentView = () => {
-    switch (activeTab) {
-      case 'home':
-        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />;
-      case 'projects':
-        return <ProjectsView currentUser={authUser} onOpenProject={handleOpenProjectDetails} />;
-      case 'project-details':
-        return (
-          <ProjectDetailsView
-            projectId={activeProjectId}
-            onBack={() => setActiveTab('projects')}
-            currentUser={authUser}
-          />
-        );
-      case 'workflows':
-        return <WorkflowsView onOpenModal={handleOpenWorkflowModal} />;
-      case 'notifications':
-        return <NotificationsCenterView />;
-      case 'control':
-        return <ControlCenterView subTab={subTab} setSubTab={setSubTab} />;
-      case 'settings':
-        return <SettingsView />;
-      default:
-        return <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />;
-    }
-  };
+  // Lazy keep-alive tabs cache: tabs once opened remain mounted to prevent slow reload & lost state
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set([activeTab, 'chat']));
+
+  useEffect(() => {
+    setVisitedTabs(prev => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
 
   return (
     <ErrorBoundary>
@@ -175,22 +159,59 @@ export default function App() {
               <Menu size={18} color="var(--text-primary)" />
             </button>
 
-            {/* View Renderer Body */}
+            {/* View Renderer Body - Tabs kept mounted once visited for 0ms instantaneous switching */}
             <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', position: 'relative' }}>
               {/* Keep ChatView mounted always so active streams, generation state, and message tree are never lost on tab change */}
               <div style={{ flex: 1, height: '100%', display: activeTab === 'chat' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
                 <ChatView />
               </div>
 
-              {activeTab !== 'chat' && (
+              {visitedTabs.has('home') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'home' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <HomeView onNavigate={navigateTo} onOpenWorkflowModal={handleOpenWorkflowModal} />
+                </div>
+              )}
+
+              {visitedTabs.has('projects') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'projects' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <ProjectsView currentUser={authUser} onOpenProject={handleOpenProjectDetails} />
+                </div>
+              )}
+
+              {activeTab === 'project-details' && (
                 <div style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                  {renderCurrentView()}
+                  <ProjectDetailsView
+                    projectId={activeProjectId}
+                    onBack={() => setActiveTab('projects')}
+                    currentUser={authUser}
+                  />
+                </div>
+              )}
+
+              {visitedTabs.has('workflows') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'workflows' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <WorkflowsView onOpenModal={handleOpenWorkflowModal} />
+                </div>
+              )}
+
+              {visitedTabs.has('notifications') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'notifications' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <NotificationsCenterView />
+                </div>
+              )}
+
+              {visitedTabs.has('control') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'control' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <ControlCenterView subTab={subTab} setSubTab={setSubTab} />
+                </div>
+              )}
+
+              {visitedTabs.has('settings') && (
+                <div style={{ flex: 1, height: '100%', display: activeTab === 'settings' ? 'flex' : 'none', flexDirection: 'column', minHeight: 0 }}>
+                  <SettingsView />
                 </div>
               )}
             </main>
-
-            {/* Footer Status Bar */}
-            <FooterStatus />
           </div>
 
           {/* Interactive Modals */}

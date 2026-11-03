@@ -222,7 +222,7 @@ export default function FooterStatus() {
             }}
           >
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#34d399' }} />
-            <span>{activeModelInfo.provider === 'NVIDIA NIM' ? 'NVIDIA NIM Connected' : `${activeModelInfo.name || 'AI Engine'} Active`}</span>
+            <span>{activeModelInfo.provider ? `${activeModelInfo.provider} Connected` : `${activeModelInfo.name || 'AI Engine'} Active`}</span>
             <ChevronDown size={12} style={{ transform: activePill === 'model' ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
           </div>
 

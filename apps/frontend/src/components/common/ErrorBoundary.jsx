@@ -35,7 +35,8 @@ export default class ErrorBoundary extends React.Component {
             borderRadius: '16px',
             background: 'rgba(255, 255, 255, 0.03)',
             border: '1px solid rgba(239, 68, 68, 0.35)',
-            maxWidth: '520px',
+            maxWidth: '680px',
+            width: '90%',
             textAlign: 'center',
             boxShadow: '0 12px 40px rgba(0, 0, 0, 0.7)'
           }}>
@@ -54,9 +55,29 @@ export default class ErrorBoundary extends React.Component {
             <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '8px', color: '#f8fafc' }}>
               Unexpected Application Error
             </h2>
-            <p style={{ fontSize: '0.85rem', color: '#94a3b8', lineHeight: 1.5, marginBottom: '24px' }}>
+            <p style={{ fontSize: '0.85rem', color: '#94a3b8', lineHeight: 1.5, marginBottom: '16px' }}>
               RETEH encountered a runtime exception. Click below to refresh the workspace safely.
             </p>
+
+            {this.state.error && (
+              <pre style={{
+                textAlign: 'left',
+                fontSize: '0.78rem',
+                color: '#f87171',
+                background: 'rgba(0, 0, 0, 0.5)',
+                border: '1px solid rgba(239, 68, 68, 0.25)',
+                padding: '12px 14px',
+                borderRadius: '8px',
+                marginBottom: '20px',
+                overflowX: 'auto',
+                maxHeight: '140px',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word'
+              }}>
+                {this.state.error.message || String(this.state.error)}
+              </pre>
+            )}
+
             <button
               onClick={() => {
                 this.setState({ hasError: false, error: null });
@@ -83,6 +104,7 @@ export default class ErrorBoundary extends React.Component {
         </div>
       );
     }
+
     return this.props.children;
   }
 }

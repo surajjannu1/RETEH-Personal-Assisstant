@@ -46,3 +46,10 @@ dist/
 model_router_settings.json
 model_router_settings.json.*
 
+
+# Credentials & Local Workspace Storage
+workspace/*auth*.json
+workspace/models_vault.json
+workspace/uploads/
+workspace/projects/
+.claude/

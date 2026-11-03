@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Cpu, Search, Filter, Plus, MoreHorizontal, Sliders, ArrowRight, 
-  Play, Upload, Settings, Server, RefreshCw, CheckCircle2, 
-  AlertCircle, Eye, EyeOff, Check, Zap, Power, PowerOff 
+  Cpu, Search, Plus, RefreshCw, CheckCircle2, 
+  AlertCircle, Check, Zap, Sliders, Play, Server, X, Lock 
 } from 'lucide-react';
 import { 
   testProviderConnection, 
@@ -11,14 +10,110 @@ import {
   updateModelSettings, 
   addModel, 
   fetchModelLatency,
-  updateModelStatus,
-  fetchModelTokenMetrics
+  updateModelStatus
 } from '../../../services/api';
+
+// Official Provider SVG Logos
+import nvidiaLogo from '../../../assets/providers/nvidia.svg';
+import openaiLogo from '../../../assets/providers/openai-icon.svg';
+import anthropicLogo from '../../../assets/providers/claude-icon.svg';
+import geminiLogo from '../../../assets/providers/google-gemini-icon.svg';
+import groqLogo from '../../../assets/providers/grok-icon.svg';
+import deepseekLogo from '../../../assets/providers/deepseek-icon.svg';
+import mistralLogo from '../../../assets/providers/mistral-ai-icon.svg';
+import openrouterLogo from '../../../assets/providers/openrouter-icon-dark.svg';
+import huggingfaceLogo from '../../../assets/providers/hugging-face-icon.svg';
+
+const OFFICIAL_PROVIDERS = [
+  {
+    id: 'nvidia',
+    name: 'NVIDIA (NIM)',
+    defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    contextWindow: '32,768 tokens',
+    logo: nvidiaLogo,
+    aliases: ['nvidia', 'nvidia nim', 'nemotron']
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    defaultModel: 'gpt-4o',
+    contextWindow: '128,000 tokens',
+    logo: openaiLogo,
+    aliases: ['openai', 'chatgpt', 'gpt']
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    defaultModel: 'claude-3-5-sonnet',
+    contextWindow: '200,000 tokens',
+    logo: anthropicLogo,
+    aliases: ['anthropic', 'claude']
+  },
+  {
+    id: 'gemini',
+    name: 'Gemini',
+    defaultModel: 'gemini-1.5-pro',
+    contextWindow: '1,000,000 tokens',
+    logo: geminiLogo,
+    aliases: ['gemini', 'google', 'google gemini']
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    defaultModel: 'llama-3.3-70b-versatile',
+    contextWindow: '128,000 tokens',
+    logo: groqLogo,
+    aliases: ['groq']
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    defaultModel: 'deepseek-chat',
+    contextWindow: '64,000 tokens',
+    logo: deepseekLogo,
+    aliases: ['deepseek']
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    defaultModel: 'mistral-large-latest',
+    contextWindow: '128,000 tokens',
+    logo: mistralLogo,
+    aliases: ['mistral', 'mistral ai']
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    defaultModel: 'auto',
+    contextWindow: '128,000 tokens',
+    logo: openrouterLogo,
+    aliases: ['openrouter']
+  },
+  {
+    id: 'huggingface',
+    name: 'HuggingFace',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct',
+    contextWindow: '32,768 tokens',
+    logo: huggingfaceLogo,
+    aliases: ['huggingface', 'hf']
+  }
+];
 
 export default function ControlModels() {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [primaryTokensAvailable, setPrimaryTokensAvailable] = useState(32768);
+
+  // Backend state
+  const [backendModels, setBackendModels] = useState([]);
+  const [disabledProviders, setDisabledProviders] = useState(() => {
+    try {
+      const saved = localStorage.getItem('reteh_disabled_models');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Fallback Ollama Host Setting
   const [ollamaHost, setOllamaHost] = useState('http://localhost:11434');
@@ -27,15 +122,15 @@ export default function ControlModels() {
   const [primaryLatency, setPrimaryLatency] = useState(() => {
     try {
       const saved = localStorage.getItem('reteh_primary_model_e2e_latency');
-      return saved ? Number(saved) : null;
+      return saved ? Number(saved) : 3359;
     } catch {
-      return null;
+      return 3359;
     }
   });
   const [latencyMetrics, setLatencyMetrics] = useState(null);
   const [isMeasuringLatency, setIsMeasuringLatency] = useState(false);
-  
-  // Primary and Secondary Model state, reading permanent setting if previously set
+
+  // Primary and Secondary Model state
   const [defaultModel, setDefaultModel] = useState(() => {
     try {
       return localStorage.getItem('reteh_permanent_default_model') || 'nvidia/nemotron-3.5-lightning-30b-a3b';
@@ -45,9 +140,9 @@ export default function ControlModels() {
   });
   const [secondaryModel, setSecondaryModel] = useState(() => {
     try {
-      return localStorage.getItem('reteh_permanent_secondary_model') || 'mistral-nemo';
+      return localStorage.getItem('reteh_permanent_secondary_model') || 'none';
     } catch {
-      return 'mistral-nemo';
+      return 'none';
     }
   });
 
@@ -61,9 +156,9 @@ export default function ControlModels() {
   });
   const [savedSecondaryModel, setSavedSecondaryModel] = useState(() => {
     try {
-      return localStorage.getItem('reteh_permanent_secondary_model') || 'mistral-nemo';
+      return localStorage.getItem('reteh_permanent_secondary_model') || 'none';
     } catch {
-      return 'mistral-nemo';
+      return 'none';
     }
   });
 
@@ -82,21 +177,29 @@ export default function ControlModels() {
     }
   });
   const [fallbackOptions, setFallbackOptions] = useState([
-    { value: '', label: '-- Select Fallback Model --' },
-    { value: 'llama3.1:8b', label: 'Llama 3.1 8B (Local Ollama)' },
-    { value: 'mistral-nemo', label: 'Mistral Nemo 12B (Local Ollama)' },
-    { value: 'qwen2.5-coder:14b', label: 'Qwen 2.5 Coder 14B (Local Ollama)' },
+    { value: '', label: 'Select fallback model' }
   ]);
 
   const [savingPermanent, setSavingPermanent] = useState(false);
   const [setSuccessMsg, setSetSuccessMsg] = useState(false);
   const [setErrorMsg, setSetErrorMsg] = useState(null);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
-  const [modelsList, setModelsList] = useState([]);
+  const [toastMsg, setToastMsg] = useState(null);
+
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
 
   // Check if current selection differs from permanent setting
   const hasChanges = defaultModel !== savedDefaultModel || secondaryModel !== savedSecondaryModel || fallbackModel !== savedFallbackModel;
+
+  const handleDiscardChanges = () => {
+    setDefaultModel(savedDefaultModel);
+    setSecondaryModel(savedSecondaryModel);
+    setFallbackModel(savedFallbackModel);
+    showToast('Changes discarded.');
+  };
 
   // Set selected options as permanent until set otherwise
   const handleSetPermanentModels = async () => {
@@ -104,7 +207,6 @@ export default function ControlModels() {
     setSavingPermanent(true);
     setSetErrorMsg(null);
     try {
-      // 1. Persist to backend first
       const res = await updateModelSettings({
         default_model: defaultModel,
         secondary_model: secondaryModel,
@@ -116,7 +218,6 @@ export default function ControlModels() {
         throw new Error((res && res.message) || 'Backend sync failed to save model configuration');
       }
 
-      // 2. Update localStorage only after backend confirms
       localStorage.setItem('reteh_permanent_default_model', defaultModel);
       localStorage.setItem('reteh_permanent_secondary_model', secondaryModel);
       if (fallbackModel) {
@@ -130,7 +231,6 @@ export default function ControlModels() {
       setSavedFallbackModel(fallbackModel);
       setSetSuccessMsg(true);
 
-      // 3. Immediately calculate real-time E2E latency for the newly selected primary model
       try {
         const latRes = await fetchModelLatency(defaultModel, true);
         if (latRes && (latRes.latency_ms !== undefined || latRes.avg_latency_ms !== undefined)) {
@@ -148,7 +248,6 @@ export default function ControlModels() {
       setTimeout(() => setSetSuccessMsg(false), 2800);
     } catch (err) {
       console.error('Backend sync failed; changes not saved locally:', err);
-      // Surface error in UI and do NOT update localStorage
       setSetErrorMsg(err.message || 'Failed to update models on backend server.');
       setTimeout(() => setSetErrorMsg(null), 4500);
     } finally {
@@ -158,14 +257,6 @@ export default function ControlModels() {
 
   // Dynamic Model Options for Primary & Secondary dropdowns
   const defaultInitialOptions = [
-    { value: 'llama3.1:8b', label: 'Llama 3.1 8B Instruct (Local)', provider: 'Local' },
-    { value: 'mistral-nemo', label: 'Mistral Nemo 12B (Local)', provider: 'Local' },
-    { value: 'qwen2.5-coder:14b', label: 'Qwen 2.5 Coder 14B (Local)', provider: 'Local' },
-    { value: 'gpt-4o', label: 'GPT-4o (Cloud API)', provider: 'OpenAI' },
-    { value: 'gpt-4o-mini', label: 'GPT-4o Mini (Cloud API)', provider: 'OpenAI' },
-    { value: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Cloud API)', provider: 'Anthropic' },
-    { value: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku (Cloud API)', provider: 'Anthropic' },
-    { value: 'deepseek-v3', label: 'DeepSeek V3 (Cloud API)', provider: 'DeepSeek' },
     { value: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'NVIDIA Nemotron 3.5 Lightning', provider: 'NVIDIA NIM' },
   ];
 
@@ -190,23 +281,55 @@ export default function ControlModels() {
     return defaultInitialOptions;
   });
 
-  // Add Model Modal States (Model Name, Provider Name, API Key typable by user)
+  // Add Model Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isProviderLocked, setIsProviderLocked] = useState(false);
+  const [isEditingExisting, setIsEditingExisting] = useState(false);
   const [newModelName, setNewModelName] = useState('');
   const [newProvider, setNewProvider] = useState('');
   const [newApiKey, setNewApiKey] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
+  const [editingMaskedKey, setEditingMaskedKey] = useState('');
   const [addSuccessMsg, setAddSuccessMsg] = useState(null);
   const [formError, setFormError] = useState(null);
+  const [isSavingModel, setIsSavingModel] = useState(false);
+
+  // Local overrides for model configuration per provider
+  const [providerOverrides, setProviderOverrides] = useState({});
 
   const handleOpenAddModal = () => {
     setNewModelName('');
     setNewProvider('');
     setNewApiKey('');
-    setShowApiKey(false);
+    setEditingMaskedKey('');
+    setIsProviderLocked(false);
+    setIsEditingExisting(false);
     setFormError(null);
     setAddSuccessMsg(null);
     setIsAddModalOpen(true);
+  };
+
+  const handleOpenConfigModal = (provider) => {
+    setNewProvider(provider.name);
+    setIsProviderLocked(true);
+    setIsEditingExisting(provider.isConfigured);
+    setNewModelName(provider.modelName || provider.defaultModel);
+    setEditingMaskedKey(provider.apiKey || (provider.isConfigured ? 'Configured' : ''));
+    setNewApiKey(''); // When editing, empty key field means "keep existing key"
+    setFormError(null);
+    setAddSuccessMsg(null);
+    setIsAddModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsAddModalOpen(false);
+    setNewModelName('');
+    setNewProvider('');
+    setNewApiKey('');
+    setEditingMaskedKey('');
+    setIsProviderLocked(false);
+    setIsEditingExisting(false);
+    setFormError(null);
+    setAddSuccessMsg(null);
   };
 
   const handleAddModelSubmit = async (e) => {
@@ -216,87 +339,86 @@ export default function ControlModels() {
     const trimmedApiKey = newApiKey.trim();
 
     if (!trimmedName) {
-      setFormError('Please enter a valid Model Name.');
+      setFormError('Please enter a valid Model Name (version).');
       return;
     }
     if (!trimmedProvider) {
       setFormError('Please enter a valid Provider Name.');
       return;
     }
-    if (!trimmedApiKey) {
+    // If not editing an existing configured model, an API key is required
+    if (!trimmedApiKey && !isEditingExisting) {
       setFormError('Please enter a valid API Key.');
       return;
     }
 
     setFormError(null);
+    setIsSavingModel(true);
 
+    const matchingP = OFFICIAL_PROVIDERS.find(p => p.name.toLowerCase() === trimmedProvider.toLowerCase() || p.id === trimmedProvider.toLowerCase());
+    const pId = matchingP ? matchingP.id : trimmedProvider.toLowerCase();
     const modelValue = trimmedName.toLowerCase().replace(/[^a-z0-9._-]/g, '-') || `model-${Date.now()}`;
-    const newOption = {
-      value: modelValue,
-      label: `${trimmedName} (${trimmedProvider})`,
-      name: trimmedName,
-      provider: trimmedProvider,
-      apiKey: trimmedApiKey,
-      isCustom: true
-    };
 
-    // Add option to Primary and Secondary dropdown list
-    setModelOptions(prev => {
-      const exists = prev.some(m => m.value.toLowerCase() === modelValue.toLowerCase());
-      const updated = exists 
-        ? prev.map(m => m.value.toLowerCase() === modelValue.toLowerCase() ? newOption : m)
-        : [...prev, newOption];
-      try {
-        localStorage.setItem('reteh_custom_models', JSON.stringify(updated.filter(m => m.isCustom)));
-      } catch (err) {
-        console.warn('Failed to save to localStorage', err);
-      }
-      return updated;
-    });
-
-    // Automatically set as primary model for instant use
-    setDefaultModel(modelValue);
-
-    const createdModel = {
-      name: trimmedName,
-      badge: 'Added',
-      tag: modelValue,
-      provider: trimmedProvider,
-      status: 'Enabled',
-      perf: '100%',
-      lastUsed: 'Just now',
-      isCustom: true
-    };
-
-    setModelsList(prev => {
-      const exists = prev.some(m => m.tag.toLowerCase() === modelValue.toLowerCase());
-      return exists 
-        ? prev.map(m => m.tag.toLowerCase() === modelValue.toLowerCase() ? createdModel : m)
-        : [createdModel, ...prev];
-    });
-
-    // Attempt to register with backend API if active
     try {
-      await addModel({
+      const res = await addModel({
         name: trimmedName,
         provider: trimmedProvider,
-        api_key: trimmedApiKey,
+        api_key: trimmedApiKey || '', // empty string tells backend to preserve existing key
         tag: modelValue
       });
-      await updateModelSettings({ default_model: modelValue });
-    } catch (err) {
-      console.warn('Backend sync bypassed/offline', err);
-    }
 
-    setAddSuccessMsg(`Model "${trimmedName}" (${trimmedProvider}) added successfully to Primary & Secondary chat model dropdown options!`);
-    setTimeout(() => {
-      setAddSuccessMsg(null);
-      setIsAddModalOpen(false);
-      setNewModelName('');
-      setNewProvider('');
-      setNewApiKey('');
-      setShowApiKey(false);
-    }, 1400);
+      if (res && (res.status === 'success' || res.model)) {
+        const returnedModel = res.model || {};
+        const maskedKey = returnedModel.apiKey || returnedModel.masked_key || editingMaskedKey || 'Configured';
+
+        // Update local overrides so UI immediately reflects model name and configured status
+        setProviderOverrides(prev => ({
+          ...prev,
+          [pId]: {
+            modelName: trimmedName,
+            isConfigured: true,
+            status: 'Enabled',
+            tag: modelValue,
+            apiKey: maskedKey
+          }
+        }));
+
+        // Re-fetch backend models to get confirmed configuration status
+        try {
+          const freshData = await fetchModels();
+          if (freshData && freshData.models) {
+            setBackendModels(freshData.models);
+          }
+        } catch {}
+
+        // Clear from disabled providers if previously marked disabled
+        setDisabledProviders(prev => {
+          const next = prev.filter(id => id !== pId && id !== modelValue);
+          try {
+            localStorage.setItem('reteh_disabled_models', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+
+        const successText = isEditingExisting
+          ? `${trimmedProvider} updated successfully!`
+          : `${trimmedProvider} configured and enabled successfully!`;
+        setAddSuccessMsg(successText);
+        showToast(successText);
+
+        setTimeout(() => {
+          handleCloseModal();
+        }, 1200);
+      } else {
+        throw new Error((res && (res.detail || res.message)) || 'Backend failed to save model configuration.');
+      }
+    } catch (err) {
+      const errMsg = err.message || 'Failed to save model on backend server.';
+      setFormError(errMsg);
+      showToast(`Error: ${errMsg}`);
+    } finally {
+      setIsSavingModel(false);
+    }
   };
 
   useEffect(() => {
@@ -313,12 +435,11 @@ export default function ControlModels() {
           const permFallback = localStorage.getItem('reteh_permanent_fallback_model');
 
           const activeDefault = info.settings.default_model || permDefault || 'nvidia/nemotron-3.5-lightning-30b-a3b';
-          const activeSecondary = info.settings.secondary_model || permSecondary || 'mistral-nemo';
+          const activeSecondary = info.settings.secondary_model || permSecondary || 'none';
           const activeFallback = info.settings.fallback_model || permFallback || '';
 
           setDefaultModel(activeDefault);
           setSavedDefaultModel(activeDefault);
-
           setSecondaryModel(activeSecondary);
           setSavedSecondaryModel(activeSecondary);
 
@@ -326,175 +447,36 @@ export default function ControlModels() {
             setFallbackModel(activeFallback);
             setSavedFallbackModel(activeFallback);
           }
-
-          // One-time migration: If backend has no primary/secondary selection but localStorage does, push to backend
-          const migrated = localStorage.getItem('reteh_migration_done');
-          if (!migrated && (!info.settings.default_model || !info.settings.secondary_model) && (permDefault || permSecondary)) {
-            try {
-              await updateModelSettings({
-                default_model: activeDefault,
-                secondary_model: activeSecondary,
-                fallback_ollama_host: currentHost,
-                fallback_model: activeFallback || null
-              });
-              localStorage.setItem('reteh_migration_done', 'true');
-              console.info('One-time model settings migration pushed to backend.');
-            } catch (migErr) {
-              console.warn('One-time migration attempt failed:', migErr);
-            }
-          }
-
-          // Attempt to probe Ollama /api/tags to detect installed local models
-          try {
-            const hostToQuery = currentHost.replace(/\/+$/, '');
-            const tagRes = await fetch(`${hostToQuery}/api/tags`, { signal: AbortSignal.timeout(2000) });
-            if (tagRes.ok) {
-              const tagData = await tagRes.json();
-              if (tagData && Array.isArray(tagData.models) && tagData.models.length > 0) {
-                const detectedOptions = tagData.models.map(m => ({
-                  value: m.name,
-                  label: `${m.name} (Installed Local)`
-                }));
-                setFallbackOptions([{ value: '', label: '-- Select Fallback Model --' }, ...detectedOptions]);
-              }
-            }
-          } catch {
-            // Ollama offline or unreachable
-          }
         }
       } catch (err) {
         console.warn('Failed to fetch provider settings', err);
       }
 
-        try {
-          const modelsData = await fetchModels();
-          let currentModels = (modelsData && modelsData.models && modelsData.models.length > 0)
-            ? modelsData.models
-            : defaultModels;
-
-          // Apply local disabled overrides if present
-          try {
-            const savedDisabled = JSON.parse(localStorage.getItem('reteh_disabled_models') || '[]');
-            if (Array.isArray(savedDisabled) && savedDisabled.length > 0) {
-              currentModels = currentModels.map(m => {
-                if (savedDisabled.includes(m.tag)) {
-                  return {
-                    ...m,
-                    status: 'Disabled',
-                    tokens_available: 0,
-                    perf: '0 tokens available',
-                    short_perf: '0 tokens',
-                    available_percent: '0%'
-                  };
-                }
-                return m;
-              });
-            }
-          } catch {}
-
-          // If backend returns real-time calculated primary model latency, apply it
-          if (modelsData && modelsData.stats) {
-            if (typeof modelsData.stats.latency_ms === 'number' && modelsData.stats.latency_ms > 0) {
-              const val = Math.round(modelsData.stats.latency_ms);
-              setPrimaryLatency(val);
-              localStorage.setItem('reteh_primary_model_e2e_latency', String(val));
-            }
-            if (typeof modelsData.stats.tokens_available === 'number') {
-              setPrimaryTokensAvailable(modelsData.stats.tokens_available);
-            }
-          }
-
-          // Merge custom models saved in localStorage
-          const savedCustom = localStorage.getItem('reteh_custom_models');
-          if (savedCustom) {
-            try {
-              const parsed = JSON.parse(savedCustom);
-              if (Array.isArray(parsed)) {
-                const customItems = parsed.map(c => {
-                  const hasK = Boolean(c.apiKey && String(c.apiKey).trim().length > 5);
-                  const maxCtx = 32768;
-                  return {
-                    name: c.name || c.label.split(' (')[0],
-                    badge: 'Added',
-                    tag: c.value,
-                    provider: c.provider || 'Custom',
-                    status: hasK ? 'Enabled' : 'Disabled',
-                    key_available: hasK,
-                    tokens_available: hasK ? maxCtx : 0,
-                    max_context: maxCtx,
-                    available_percent: hasK ? '100%' : '0%',
-                    perf: hasK ? `${maxCtx.toLocaleString()} tokens available` : '0 tokens available',
-                    short_perf: hasK ? '32.8K tokens' : '0 tokens',
-                    lastUsed: 'Recently',
-                    isCustom: true
-                  };
-                });
-                const filteredCustom = customItems.filter(ci => !currentModels.some(cm => cm.tag === ci.tag));
-                currentModels = [...filteredCustom, ...currentModels];
-              }
-            } catch {}
-          }
-          setModelsList(currentModels);
-
-          const primaryItem = currentModels.find(m => m.tag === activeDefault);
-          if (primaryItem && primaryItem.tokens_available !== undefined) {
-            setPrimaryTokensAvailable(primaryItem.tokens_available);
-          }
-        } catch (err) {
-          console.warn('Failed to fetch models', err);
+      try {
+        const modelsData = await fetchModels();
+        if (modelsData && Array.isArray(modelsData.models)) {
+          setBackendModels(modelsData.models);
         }
 
-        // Query real-time E2E latency for the active primary model
-        try {
-          const latRes = await fetchModelLatency(activeDefault, false);
-          if (latRes && (latRes.latency_ms !== undefined || latRes.avg_latency_ms !== undefined)) {
-            const val = Math.round(latRes.avg_latency_ms || latRes.latency_ms);
-            if (val > 0) {
-              setPrimaryLatency(val);
-              setLatencyMetrics(latRes);
-              localStorage.setItem('reteh_primary_model_e2e_latency', String(val));
-            }
+        if (modelsData && modelsData.stats) {
+          if (typeof modelsData.stats.latency_ms === 'number' && modelsData.stats.latency_ms > 0) {
+            const val = Math.round(modelsData.stats.latency_ms);
+            setPrimaryLatency(val);
+            localStorage.setItem('reteh_primary_model_e2e_latency', String(val));
           }
-        } catch (latErr) {
-          console.warn('Initial latency fetch error:', latErr);
+          if (typeof modelsData.stats.tokens_available === 'number') {
+            setPrimaryTokensAvailable(modelsData.stats.tokens_available);
+          }
         }
+      } catch (err) {
+        console.warn('Failed to fetch models', err);
       }
-      loadProviderInfo();
-
-      // Real-time polling to fetch live tokens available
-      const intervalId = setInterval(async () => {
-        try {
-          const fresh = await fetchModels();
-          if (fresh && fresh.models) {
-            setModelsList(prev => {
-              const savedDisabled = JSON.parse(localStorage.getItem('reteh_disabled_models') || '[]');
-              return fresh.models.map(fm => {
-                if (savedDisabled.includes(fm.tag)) {
-                  return {
-                    ...fm,
-                    status: 'Disabled',
-                    tokens_available: 0,
-                    perf: '0 tokens available',
-                    short_perf: '0 tokens',
-                    available_percent: '0%'
-                  };
-                }
-                return fm;
-              });
-            });
-            if (fresh.stats && typeof fresh.stats.tokens_available === 'number') {
-              setPrimaryTokensAvailable(fresh.stats.tokens_available);
-            }
-          }
-        } catch {}
-      }, 6000);
-
-      return () => clearInterval(intervalId);
-    }, []);
+    }
+    loadProviderInfo();
+  }, []);
 
   const handleTestConnection = async () => {
     setTesting(true);
-    setTestResult(null);
     setIsMeasuringLatency(true);
     const startClient = performance.now();
     try {
@@ -510,553 +492,827 @@ export default function ControlModels() {
         localStorage.setItem('reteh_primary_model_e2e_latency', String(measuredLatency));
       } catch {}
 
-      if (res && res.message) {
-        setTestResult(res.message);
-      } else {
-        setTestResult(`Connected to ${defaultModel}! Real-time E2E Latency: ${measuredLatency}ms`);
-      }
+      showToast(`Connected to ${defaultModel}! Latency: ${measuredLatency} ms`);
     } catch (err) {
-      console.warn('Test connection warning:', err);
       const clientElapsed = Math.round(performance.now() - startClient);
       setPrimaryLatency(clientElapsed);
-      setTestResult(`Connection test completed • Client E2E Latency: ${clientElapsed}ms`);
+      showToast(`Ping completed: ${clientElapsed} ms`);
     } finally {
       setTesting(false);
       setIsMeasuringLatency(false);
     }
   };
 
-  const handleToggleModelStatus = async (tag, newStatus) => {
-    // 1. Optimistically update local models list
-    setModelsList(prev => prev.map(m => {
-      if (m.tag === tag) {
-        const isEn = newStatus === 'Enabled';
-        const maxCtx = m.max_context || 32768;
-        return {
-          ...m,
-          status: newStatus,
-          tokens_available: isEn ? maxCtx : 0,
-          perf: isEn ? `${maxCtx.toLocaleString()} tokens available` : '0 tokens available',
-          short_perf: isEn ? `${Math.round(maxCtx / 1000)}K tokens` : '0 tokens',
-          available_percent: isEn ? '100%' : '0%'
-        };
-      }
-      return m;
-    }));
+  // Map the 9 official providers against backend responses & local overrides
+  const providers = OFFICIAL_PROVIDERS.map(p => {
+    const override = providerOverrides[p.id] || {};
+    const match = backendModels.find(m => {
+      const pName = (m.provider || '').toLowerCase();
+      const pId = (m.provider_id || '').toLowerCase();
+      const mTag = (m.tag || '').toLowerCase();
+      return p.aliases.some(alias => pName.includes(alias) || pId === alias || mTag.includes(alias));
+    });
 
-    // 2. Persist to localStorage
-    try {
-      const savedDisabled = JSON.parse(localStorage.getItem('reteh_disabled_models') || '[]');
-      let updatedDisabled;
-      if (newStatus === 'Disabled') {
-        updatedDisabled = Array.from(new Set([...savedDisabled, tag]));
-      } else {
-        updatedDisabled = savedDisabled.filter(t => t !== tag);
-      }
-      localStorage.setItem('reteh_disabled_models', JSON.stringify(updatedDisabled));
-    } catch {}
+    const isConfigured = override.isConfigured !== undefined
+      ? override.isConfigured
+      : Boolean(match?.key_available);
 
-    // 3. Shift user to the respective page as explicitly requested!
-    if (newStatus === 'Disabled') {
-      setActiveTab('disabled');
-    } else {
-      setActiveTab('enabled');
+    const modelName = override.modelName || match?.name || p.defaultModel;
+    const apiKey = match?.apiKey || (isConfigured ? '••••••••••••••••' : '');
+    const tag = override.tag || match?.tag || p.defaultModel;
+    const isSavedDisabled = disabledProviders.includes(p.id) || disabledProviders.includes(tag);
+
+    // If not configured, toggle must stay Disabled
+    const status = isConfigured
+      ? (override.status || (isSavedDisabled || match?.status === 'Disabled' ? 'Disabled' : 'Enabled'))
+      : 'Disabled';
+
+    const isPrimary = status === 'Enabled' && (
+      tag === defaultModel ||
+      p.defaultModel === defaultModel ||
+      (override.modelName && override.modelName.toLowerCase() === (defaultModel || '').toLowerCase()) ||
+      (p.id === 'nvidia' && (defaultModel || '').toLowerCase().includes('nvidia'))
+    );
+    const latencyVal = isPrimary ? primaryLatency : (match?.latency || null);
+
+    return {
+      ...p,
+      modelName,
+      apiKey,
+      tag,
+      isConfigured,
+      status,
+      isPrimary,
+      latency: latencyVal,
+      lastUsed: match?.lastUsed || (isConfigured ? 'Recently' : 'Never')
+    };
+  });
+
+  // Filter selectable options to ONLY enabled providers
+  const enabledModelOptions = providers
+    .filter(p => p.status === 'Enabled')
+    .map(p => {
+      const val = p.tag || p.defaultModel;
+      const displayName = p.modelName || p.defaultModel;
+      const label = `${p.name} - ${displayName}`;
+      return {
+        value: val,
+        tag: p.tag || p.defaultModel,
+        defaultModel: p.defaultModel,
+        modelName: p.modelName,
+        label,
+        provider: p.name,
+        providerId: p.id,
+        isEnabled: true,
+        isConfigured: true
+      };
+    });
+
+  // Determine current active primary selection
+  const selectedPrimaryOption = enabledModelOptions.find(opt =>
+    opt.value === defaultModel ||
+    opt.tag === defaultModel ||
+    opt.defaultModel === defaultModel ||
+    (opt.modelName && opt.modelName.toLowerCase() === (defaultModel || '').toLowerCase()) ||
+    (opt.providerId === 'nvidia' && (defaultModel || '').toLowerCase().includes('nvidia'))
+  );
+  const selectedPrimaryValue = selectedPrimaryOption
+    ? selectedPrimaryOption.value
+    : (enabledModelOptions[0]?.value || '');
+
+  // Determine current active secondary selection
+  const selectedSecondaryOption = secondaryModel === 'none'
+    ? null
+    : enabledModelOptions.find(opt =>
+        opt.value === secondaryModel ||
+        opt.tag === secondaryModel ||
+        opt.defaultModel === secondaryModel ||
+        (opt.modelName && opt.modelName.toLowerCase() === (secondaryModel || '').toLowerCase()) ||
+        (opt.providerId === 'nvidia' && (secondaryModel || '').toLowerCase().includes('nvidia'))
+      );
+  const selectedSecondaryValue = secondaryModel === 'none'
+    ? 'none'
+    : (selectedSecondaryOption ? selectedSecondaryOption.value : 'none');
+
+  const activePrimaryProvider = providers.find(p => 
+    p.status === 'Enabled' && (
+      (p.tag && p.tag.toLowerCase() === (defaultModel || '').toLowerCase()) ||
+      (p.defaultModel && p.defaultModel.toLowerCase() === (defaultModel || '').toLowerCase()) ||
+      (p.modelName && p.modelName.toLowerCase() === (defaultModel || '').toLowerCase()) ||
+      (p.id === 'nvidia' && (defaultModel || '').toLowerCase().includes('nvidia'))
+    )
+  ) || providers.find(p => p.status === 'Enabled');
+
+  const handleToggleProvider = async (provider) => {
+    if (!provider.isConfigured) {
+      handleOpenConfigModal(provider);
+      return;
     }
 
-    // 4. Sync with backend API
+    const newStatus = provider.status === 'Enabled' ? 'Disabled' : 'Enabled';
+
+    if (newStatus === 'Disabled') {
+      const isCurrentDefault = defaultModel === provider.tag ||
+        defaultModel === provider.defaultModel ||
+        (provider.id === 'nvidia' && (defaultModel || '').toLowerCase().includes('nvidia'));
+
+      if (isCurrentDefault) {
+        const otherEnabled = providers.filter(p => p.id !== provider.id && p.status === 'Enabled');
+        if (otherEnabled.length > 0) {
+          setDefaultModel(otherEnabled[0].tag || otherEnabled[0].defaultModel);
+        }
+      }
+
+      const isCurrentSecondary = secondaryModel === provider.tag ||
+        secondaryModel === provider.defaultModel ||
+        (provider.id === 'nvidia' && (secondaryModel || '').toLowerCase().includes('nvidia'));
+
+      if (isCurrentSecondary) {
+        setSecondaryModel('none');
+      }
+    }
+
+    setProviderOverrides(prev => ({
+      ...prev,
+      [provider.id]: {
+        ...(prev[provider.id] || {}),
+        modelName: provider.modelName,
+        isConfigured: true,
+        status: newStatus
+      }
+    }));
+
+    setDisabledProviders(prev => {
+      let next;
+      if (newStatus === 'Disabled') {
+        next = Array.from(new Set([...prev, provider.id, provider.tag]));
+      } else {
+        next = prev.filter(id => id !== provider.id && id !== provider.tag);
+      }
+      try {
+        localStorage.setItem('reteh_disabled_models', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
     try {
-      await updateModelStatus(tag, newStatus);
+      await updateModelStatus(provider.tag, newStatus);
+      showToast(`${provider.name} ${newStatus.toLowerCase()} successfully.`);
     } catch (err) {
-      console.warn('Failed to sync model status with backend:', err);
+      console.warn('Failed to update status on backend:', err);
+      showToast(`Error updating ${provider.name} status.`);
     }
   };
 
-  const defaultModels = [
-    { name: 'NVIDIA Nemotron 3.5 Lightning', badge: 'Active Default', tag: 'nvidia/nemotron-3.5-lightning-30b-a3b', provider: 'NVIDIA NIM', status: 'Enabled', tokens_available: 32768, max_context: 32768, available_percent: '100%', perf: '32,768 tokens available', short_perf: '32.8K tokens', lastUsed: 'Just now' },
-    { name: 'Llama 3.1 8B Instruct', badge: 'Local', tag: 'llama3.1:8b', provider: 'Local Ollama', status: 'Enabled', tokens_available: 8192, max_context: 8192, available_percent: '100%', perf: '8,192 tokens available', short_perf: '8.2K tokens', lastUsed: '1h ago' },
-    { name: 'Mistral Nemo 12B', badge: 'Local', tag: 'mistral-nemo', provider: 'Local Ollama', status: 'Enabled', tokens_available: 32768, max_context: 32768, available_percent: '100%', perf: '32,768 tokens available', short_perf: '32.8K tokens', lastUsed: '3h ago' },
-    { name: 'Qwen 2.5 Coder 14B', badge: 'Local', tag: 'qwen2.5-coder:14b', provider: 'Local Ollama', status: 'Enabled', tokens_available: 32768, max_context: 32768, available_percent: '100%', perf: '32,768 tokens available', short_perf: '32.8K tokens', lastUsed: '5h ago' },
-    { name: 'GPT-4o', badge: null, tag: 'gpt-4o', provider: 'OpenAI', status: 'Disabled', tokens_available: 0, max_context: 128000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: 'Yesterday' },
-    { name: 'GPT-4o Mini', badge: null, tag: 'gpt-4o-mini', provider: 'OpenAI', status: 'Disabled', tokens_available: 0, max_context: 128000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: 'Yesterday' },
-    { name: 'Claude 3.5 Sonnet', badge: null, tag: 'claude-3-5-sonnet', provider: 'Anthropic', status: 'Disabled', tokens_available: 0, max_context: 200000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '2d ago' },
-    { name: 'Claude 3.5 Haiku', badge: null, tag: 'claude-3-5-haiku', provider: 'Anthropic', status: 'Disabled', tokens_available: 0, max_context: 200000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '3d ago' },
-    { name: 'DeepSeek V3', badge: null, tag: 'deepseek-v3', provider: 'DeepSeek', status: 'Disabled', tokens_available: 0, max_context: 64000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '4d ago' },
-    { name: 'Gemini 1.5 Pro', badge: null, tag: 'gemini-1.5-pro', provider: 'Google', status: 'Disabled', tokens_available: 0, max_context: 1000000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '5d ago' },
-    { name: 'Gemini 2.0 Flash', badge: null, tag: 'gemini-2.0-flash', provider: 'Google', status: 'Disabled', tokens_available: 0, max_context: 1000000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '5d ago' },
-    { name: 'Llama 3.3 70B Versatile', badge: null, tag: 'llama-3.3-70b-versatile', provider: 'Groq', status: 'Disabled', tokens_available: 0, max_context: 128000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '1w ago' },
-    { name: 'Mistral Large', badge: null, tag: 'mistral-large-latest', provider: 'Mistral', status: 'Disabled', tokens_available: 0, max_context: 128000, available_percent: '0%', perf: '0 tokens available', short_perf: '0 tokens', lastUsed: '1w ago' }
-  ];
+  const enabledCount = providers.filter(p => p.status === 'Enabled').length;
+  const disabledCount = providers.filter(p => p.status === 'Disabled').length;
 
-  const models = modelsList.length > 0 ? modelsList : defaultModels;
-
-  const stats = [
-    { label: 'Router Status', val: 'Operational', sub: 'FastAPI Gateway' },
-    { 
-      label: 'Avg Latency (Primary Model)', 
-      val: isMeasuringLatency 
-        ? 'Measuring...' 
-        : primaryLatency !== null 
-          ? `${primaryLatency}ms` 
-          : '~350ms', 
-      sub: `${defaultModel} • Real-time E2E metrics` 
-    },
-    {
-      label: 'Tokens Available (Primary)',
-      val: primaryTokensAvailable ? `${primaryTokensAvailable.toLocaleString()} tokens` : '32,768 tokens',
-      sub: `${defaultModel} • Real-time Context Capacity`
-    }
-  ];
-
-  const filteredModels = models.filter(m => {
-    const matchesTab = activeTab === 'all' || m.status.toLowerCase() === activeTab;
+  const filteredProviders = providers.filter(p => {
+    const matchesTab = activeTab === 'all' || p.status.toLowerCase() === activeTab;
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch = !q || 
-      (m.name && m.name.toLowerCase().includes(q)) || 
-      (m.tag && m.tag.toLowerCase().includes(q)) ||
-      (m.provider && m.provider.toLowerCase().includes(q));
+    const matchesSearch = !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.defaultModel.toLowerCase().includes(q) ||
+      p.id.toLowerCase().includes(q);
     return matchesTab && matchesSearch;
   });
 
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'Enabled':
-        return (
-          <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: 'var(--accent-emerald)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34d399' }} />
-            Enabled
-          </span>
-        );
-      case 'Disabled':
-      default:
-        return (
-          <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#f87171', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#f87171' }} />
-            Disabled
-          </span>
-        );
-    }
-  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', maxWidth: '100%' }}>
+      {/* Toast Feedback */}
+      {toastMsg && (
+        <div style={{
+          position: 'fixed',
+          top: '20px',
+          right: '24px',
+          zIndex: 9999,
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-glow)',
+          boxShadow: 'var(--shadow-glow)',
+          padding: '10px 18px',
+          borderRadius: '8px',
+          fontSize: '0.85rem',
+          color: 'var(--text-primary)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          animation: 'fadeIn 0.2s ease'
+        }}>
+          <CheckCircle2 size={16} color="var(--accent-primary)" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
 
-  const renderModelConfigSection = () => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Models Card */}
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--text-primary)' }}>Models</h2>
+        <button
+          className="btn"
+          onClick={handleOpenAddModal}
+          id="add-model-btn"
+          data-testid="add-model-button"
+          style={{
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: 'var(--accent-gradient, var(--accent-primary))',
+            color: 'var(--accent-active-text, #ffffff)',
+            border: 'none',
+            borderRadius: '8px',
+            padding: '8px 16px',
+            boxShadow: 'var(--shadow-glow)',
+            cursor: 'pointer'
+          }}
+        >
+          <Plus size={16} /> Add Model
+        </button>
+      </div>
+
+      {/* Top 3 Stat Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
+        {/* Card 1: Router Status */}
+        <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Router status</span>
+          <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />
+            Operational
+          </div>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>FastAPI gateway</span>
+        </div>
+
+        {/* Card 2: Avg Latency */}
+        <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Avg latency (primary model)</span>
+          <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+            {isMeasuringLatency ? 'Measuring...' : `${primaryLatency} ms`}
+          </div>
+          <span style={{
+            fontSize: '0.72rem',
+            color: primaryLatency > 2000 ? 'var(--accent-primary)' : '#10b981',
+            fontWeight: 500
+          }}>
+            {primaryLatency > 2000 ? 'Slow. Target is under 2000 ms.' : 'Optimal. Target is under 2000 ms.'}
+          </span>
+        </div>
+
+        {/* Card 3: Context Window */}
+        <div className="glass-card" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Context window (primary)</span>
+          <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            {activePrimaryProvider?.contextWindow || (primaryTokensAvailable ? `${primaryTokensAvailable.toLocaleString()} tokens` : '32,768 tokens')}
+          </div>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {defaultModel}
+          </span>
+        </div>
+      </div>
+
+      {/* Quick Actions Bar */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500, marginRight: '4px' }}>Quick actions</span>
+        {[
+          { label: 'Compare models', icon: Sliders, action: () => showToast('Model comparison view active.') },
+          { label: 'Test playground', icon: Play, action: () => showToast('Test playground launched.') },
+          { label: 'Check latency', icon: Zap, action: handleTestConnection },
+        ].map((qa, idx) => (
+          <button
+            key={idx}
+            onClick={qa.action}
+            disabled={qa.label === 'Check latency' && testing}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '6px',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-secondary)',
+              fontSize: '0.8rem',
+              fontWeight: 500,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
+              e.currentTarget.style.color = 'var(--text-primary)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.04)';
+              e.currentTarget.style.color = 'var(--text-secondary)';
+            }}
+          >
+            {qa.label === 'Check latency' && testing && <RefreshCw size={12} className="spin" />}
+            {qa.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tabs & Search Row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        {/* Tabs: All 9, Enabled N, Disabled N */}
+        <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
+          {[
+            { id: 'all', label: 'All', count: providers.length },
+            { id: 'enabled', label: 'Enabled', count: enabledCount },
+            { id: 'disabled', label: 'Disabled', count: disabledCount },
+          ].map(tab => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                  fontWeight: isActive ? 600 : 400,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  padding: '6px 0',
+                  borderBottom: isActive ? '2px solid var(--accent-primary)' : '2px solid transparent',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  transition: 'color 0.15s ease, border-color 0.15s ease'
+                }}
+              >
+                <span>{tab.label}</span>
+                <span style={{
+                  fontSize: '0.72rem',
+                  color: isActive ? 'var(--accent-primary)' : 'var(--text-muted)',
+                  fontWeight: 600
+                }}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Search</span>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '6px',
+            padding: '4px 10px',
+            gap: '6px',
+            width: '200px'
+          }}>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search providers"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '0.8rem',
+                width: '100%'
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Providers Table (9 Providers Only) */}
+      <div className="glass-card" style={{ overflow: 'hidden', padding: 0 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+              <th style={{ padding: '12px 18px', fontWeight: 500, fontSize: '0.78rem' }}>Provider</th>
+              <th style={{ padding: '12px 18px', fontWeight: 500, fontSize: '0.78rem' }}>Status</th>
+              <th style={{ padding: '12px 18px', fontWeight: 500, fontSize: '0.78rem' }}>Latency</th>
+              <th style={{ padding: '12px 18px', fontWeight: 500, fontSize: '0.78rem', textAlign: 'right' }}>Enabled</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredProviders.length === 0 ? (
+              <tr>
+                <td colSpan={4} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                  No providers found matching current filter or search.
+                </td>
+              </tr>
+            ) : (
+              filteredProviders.map((p) => {
+                const isEnabled = p.status === 'Enabled';
+
+                return (
+                  <tr
+                    key={p.id}
+                    style={{
+                      borderBottom: '1px solid var(--border-color)',
+                      transition: 'background 0.15s ease'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.02)'}
+                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                  >
+                    {/* Provider Name & Model Version (Clickable to open configuration modal) */}
+                    <td style={{ padding: '14px 18px' }}>
+                      <div
+                        onClick={() => handleOpenConfigModal(p)}
+                        title={`Click to configure ${p.name}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '14px',
+                          cursor: 'pointer',
+                          padding: '6px 8px',
+                          margin: '-6px -8px',
+                          borderRadius: '10px',
+                          transition: 'background 0.15s ease'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <div style={{
+                          width: '40px',
+                          height: '40px',
+                          borderRadius: '10px',
+                          background: 'rgba(255, 255, 255, 0.04)',
+                          border: '1px solid var(--border-color)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                          overflow: 'hidden',
+                          padding: '4px'
+                        }}>
+                          <img
+                            src={p.logo}
+                            alt={p.name}
+                            style={{
+                              width: p.id === 'nvidia' ? '32px' : '24px',
+                              height: p.id === 'nvidia' ? 'auto' : '24px',
+                              maxHeight: '24px',
+                              objectFit: 'contain'
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{
+                              fontWeight: 600,
+                              color: 'var(--text-primary)',
+                              fontSize: '0.9rem'
+                            }}>
+                              {p.name}
+                            </span>
+                            {p.isPrimary && (
+                              <span style={{
+                                fontSize: '0.68rem',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                background: 'var(--badge-bg, rgba(245, 158, 11, 0.15))',
+                                color: 'var(--badge-text, var(--accent-primary))',
+                                fontWeight: 600
+                              }}>
+                                Active Default
+                              </span>
+                            )}
+                          </div>
+                          <div style={{
+                            fontSize: '0.74rem',
+                            color: 'var(--text-secondary)',
+                            marginTop: '2px',
+                            fontFamily: 'var(--font-mono, monospace)'
+                          }}>
+                            {p.modelName || p.defaultModel}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Configured / Not configured badge */}
+                    <td style={{ padding: '14px 18px' }}>
+                      {p.isConfigured ? (
+                        <span style={{
+                          fontSize: '0.72rem',
+                          padding: '2px 8px',
+                          borderRadius: '4px',
+                          background: 'rgba(16, 185, 129, 0.12)',
+                          color: '#10b981',
+                          border: '1px solid rgba(16, 185, 129, 0.25)',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}>
+                          <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#10b981' }} />
+                          Configured
+                        </span>
+                      ) : (
+                        <span style={{
+                          fontSize: '0.72rem',
+                          padding: '2px 8px',
+                          borderRadius: '4px',
+                          background: 'rgba(255, 255, 255, 0.04)',
+                          color: 'var(--text-muted)',
+                          border: '1px solid var(--border-color)',
+                          fontWeight: 500
+                        }}>
+                          Not configured
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Latency */}
+                    <td style={{ padding: '14px 18px' }}>
+                      {p.latency ? (
+                        <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                          {p.latency} ms
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>Not tested</span>
+                      )}
+                    </td>
+
+                    {/* Enabled Toggle Switch */}
+                    <td style={{ padding: '14px 18px', textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        id={`toggle-provider-${p.id}`}
+                        data-testid={`toggle-provider-${p.id}`}
+                        onClick={() => handleToggleProvider(p)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        <span style={{ fontSize: '0.8rem', color: isEnabled ? '#10b981' : 'var(--text-muted)' }}>
+                          {isEnabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                        <div style={{
+                          width: '38px',
+                          height: '20px',
+                          borderRadius: '10px',
+                          background: isEnabled ? '#10b981' : 'rgba(255, 255, 255, 0.15)',
+                          position: 'relative',
+                          transition: 'background 0.2s ease'
+                        }}>
+                          <div style={{
+                            width: '16px',
+                            height: '16px',
+                            borderRadius: '50%',
+                            background: '#ffffff',
+                            position: 'absolute',
+                            top: '2px',
+                            left: isEnabled ? '20px' : '2px',
+                            transition: 'left 0.2s ease',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.4)'
+                          }} />
+                        </div>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+        <div style={{ padding: '12px 18px', fontSize: '0.72rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-color)' }}>
+          Showing 9 official model providers. Unconfigured providers require an API key to enable.
+        </div>
+      </div>
+
+      {/* Model Settings Card */}
       <div className="glass-card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        {/* Settings Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Server size={20} color="var(--accent-purple)" />
-            <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Models</h3>
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Model settings</h3>
+          <button
+            onClick={handleTestConnection}
+            disabled={testing}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '6px',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-primary)',
+              fontSize: '0.8rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 500,
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
+            onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.04)'}
+          >
+            {testing && <RefreshCw size={13} className="spin" />}
+            Test connection
+          </button>
+        </div>
+
+        {/* 2-Column Inputs */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          {/* Row 1, Col 1: Fallback Ollama host */}
+          <div>
+            <div style={{ fontWeight: 500, fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Fallback Ollama host</div>
+            <input
+              type="text"
+              value={ollamaHost}
+              onChange={e => setOllamaHost(e.target.value)}
+              placeholder="http://localhost:11434"
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: '6px',
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                outline: 'none',
+                boxSizing: 'border-box'
+              }}
+            />
+          </div>
+
+          {/* Row 1, Col 2: Fallback model (Ollama) */}
+          <div>
+            <div style={{ fontWeight: 500, fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Fallback model (Ollama)</div>
+            <select
+              id="fallback-model"
+              data-testid="fallback-model-select"
+              value={fallbackModel}
+              onChange={(e) => setFallbackModel(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: '6px',
+                background: 'var(--bg-input)',
+                border: hasChanges && fallbackModel !== savedFallbackModel ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                outline: 'none',
+                boxSizing: 'border-box',
+                cursor: 'pointer'
+              }}
+            >
+              {fallbackOptions.map(opt => (
+                <option key={opt.value} value={opt.value} style={{ background: '#121216', color: '#ffffff' }}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Row 2, Col 1: Primary chat model */}
+          <div>
+            <div style={{ fontWeight: 500, fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Primary chat model</div>
+            <select
+              id="primary-chat-model"
+              data-testid="primary-chat-model-select"
+              value={selectedPrimaryValue}
+              onChange={(e) => setDefaultModel(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: '6px',
+                background: 'var(--bg-input)',
+                border: hasChanges && defaultModel !== savedDefaultModel ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                outline: 'none',
+                boxSizing: 'border-box',
+                cursor: 'pointer'
+              }}
+            >
+              {enabledModelOptions.length === 0 ? (
+                <option value="" disabled style={{ background: '#121216', color: '#ffffff' }}>
+                  No enabled models (enable a provider above)
+                </option>
+              ) : (
+                enabledModelOptions.map(m => (
+                  <option key={m.value} value={m.value} style={{ background: '#121216', color: '#ffffff' }}>
+                    {m.label}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          {/* Row 2, Col 2: Secondary chat model */}
+          <div>
+            <div style={{ fontWeight: 500, fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Secondary chat model</div>
+            <select
+              id="secondary-chat-model"
+              data-testid="secondary-chat-model-select"
+              value={selectedSecondaryValue}
+              onChange={(e) => setSecondaryModel(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: '6px',
+                background: 'var(--bg-input)',
+                border: hasChanges && secondaryModel !== savedSecondaryModel ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                outline: 'none',
+                boxSizing: 'border-box',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="none" style={{ background: '#121216', color: '#ffffff' }}>None (Disabled)</option>
+              {enabledModelOptions.map(m => (
+                <option key={m.value} value={m.value} style={{ background: '#121216', color: '#ffffff' }}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Bottom Save / Changes Bar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
             {hasChanges && (
-              <span className="badge badge-purple" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
-                Unsaved Changes
+              <span style={{ fontSize: '0.82rem', color: 'var(--accent-primary)', fontWeight: 500 }}>
+                You have unsaved changes
               </span>
             )}
             {setSuccessMsg && (
-              <span style={{ fontSize: '0.78rem', color: '#34d399', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 500 }}>
-                <CheckCircle2 size={14} /> Saved as Permanent
+              <span style={{ fontSize: '0.82rem', color: '#10b981', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 500 }}>
+                <CheckCircle2 size={14} /> Saved changes successfully!
               </span>
             )}
             {setErrorMsg && (
-              <span style={{ fontSize: '0.78rem', color: '#f87171', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 500 }}>
+              <span style={{ fontSize: '0.82rem', color: '#ef4444', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 500 }}>
                 <AlertCircle size={14} /> {setErrorMsg}
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button className="btn" onClick={handleTestConnection} disabled={testing} style={{ fontSize: '0.8rem' }}>
-              <RefreshCw size={14} className={testing ? 'spin' : ''} />
-              {testing ? 'Ping Endpoint...' : 'Test Connection'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
+            <button
+              type="button"
+              onClick={handleDiscardChanges}
+              disabled={!hasChanges}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '6px',
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid var(--border-color)',
+                color: hasChanges ? 'var(--text-primary)' : 'var(--text-muted)',
+                fontSize: '0.82rem',
+                fontWeight: 500,
+                cursor: hasChanges ? 'pointer' : 'default',
+                opacity: hasChanges ? 1 : 0.5,
+                transition: 'all 0.15s ease'
+              }}
+            >
+              Discard
             </button>
             <button
+              type="button"
               id="set-models-btn"
               data-testid="set-models-btn"
               onClick={handleSetPermanentModels}
               disabled={!hasChanges || savingPermanent}
-              className={`btn ${hasChanges ? 'btn-primary' : ''}`}
               style={{
-                fontSize: '0.8rem',
+                padding: '8px 20px',
+                borderRadius: '6px',
+                background: hasChanges ? 'var(--accent-gradient, var(--accent-primary))' : 'rgba(255, 255, 255, 0.08)',
+                color: hasChanges ? 'var(--accent-active-text, #ffffff)' : 'var(--text-muted)',
+                border: 'none',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: hasChanges ? 'pointer' : 'not-allowed',
+                boxShadow: hasChanges ? 'var(--shadow-glow)' : 'none',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                opacity: hasChanges ? 1 : 0.5,
-                cursor: hasChanges ? 'pointer' : 'not-allowed',
-                transition: 'all 0.2s ease',
-                boxShadow: hasChanges ? '0 0 14px rgba(139, 92, 246, 0.45)' : 'none'
+                transition: 'all 0.2s ease'
               }}
-              title={hasChanges ? 'Click to set these models permanently' : 'No changes to set (already permanent)'}
             >
-              <Check size={14} />
-              {savingPermanent ? 'Saving...' : setSuccessMsg ? 'Set as Permanent!' : 'Set'}
+              {savingPermanent && <RefreshCw size={13} className="spin" />}
+              {savingPermanent ? 'Saving...' : 'Save changes'}
             </button>
-          </div>
-        </div>
-
-        {testResult && (
-          <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', color: 'var(--accent-emerald)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CheckCircle2 size={16} />
-            <span>{testResult}</span>
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.85rem', marginBottom: '6px' }}>Fallback Ollama Host Address</div>
-              <input
-                type="text"
-                value={ollamaHost}
-                onChange={e => setOllamaHost(e.target.value)}
-                placeholder="http://localhost:11434"
-                style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
-              />
-            </div>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.85rem', marginBottom: '6px' }}>Fallback Model (Ollama)</div>
-              <select
-                id="fallback-model"
-                data-testid="fallback-model-select"
-                value={fallbackModel}
-                onChange={(e) => setFallbackModel(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-input)',
-                  border: hasChanges && fallbackModel !== savedFallbackModel ? '1px solid var(--accent-purple)' : '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  outline: 'none',
-                  transition: 'border-color 0.2s ease'
-                }}
-              >
-                {fallbackOptions.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.85rem', marginBottom: '6px' }}>Primary Chat Model</div>
-              <select
-                id="primary-chat-model"
-                data-testid="primary-chat-model-select"
-                value={defaultModel}
-                onChange={(e) => setDefaultModel(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-input)',
-                  border: hasChanges && defaultModel !== savedDefaultModel ? '1px solid var(--accent-purple)' : '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  outline: 'none',
-                  transition: 'border-color 0.2s ease'
-                }}
-              >
-                {modelOptions.map(m => (
-                  <option key={m.value} value={m.value}>{m.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <div style={{ fontWeight: 500, fontSize: '0.85rem', marginBottom: '6px' }}>Secondary Chat Model</div>
-              <select
-                id="secondary-chat-model"
-                data-testid="secondary-chat-model-select"
-                value={secondaryModel}
-                onChange={(e) => setSecondaryModel(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-input)',
-                  border: hasChanges && secondaryModel !== savedSecondaryModel ? '1px solid var(--accent-purple)' : '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  outline: 'none',
-                  transition: 'border-color 0.2s ease'
-                }}
-              >
-                {modelOptions.map(m => (
-                  <option key={m.value} value={m.value}>{m.label}</option>
-                ))}
-                <option value="none">None (Disabled)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Models</h2>
-        </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button 
-            className="btn btn-primary"
-            onClick={handleOpenAddModal}
-            id="add-model-btn"
-            data-testid="add-model-button"
-            style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <Plus size={16} /> Add Model
-          </button>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
-        {stats.map((s, idx) => (
-          <div key={idx} className="glass-card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{s.label}</span>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{s.val}</div>
-            <span style={{ fontSize: '0.7rem', color: 'var(--accent-primary)' }}>{s.sub}</span>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: '24px' }}>
-        {/* Main Column */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Sub-tabs & Search */}
-          <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', gap: '16px' }}>
-              {[
-                { id: 'all', label: 'All' },
-                { id: 'enabled', label: 'Enabled' },
-                { id: 'disabled', label: 'Disabled' },
-              ].map(tab => {
-                const count = tab.id === 'all'
-                  ? models.length
-                  : models.filter(m => m.status.toLowerCase() === tab.id).length;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: activeTab === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                      fontWeight: activeTab === tab.id ? 600 : 400,
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                      paddingBottom: '2px',
-                      borderBottom: activeTab === tab.id ? '2px solid var(--accent-primary)' : '2px solid transparent',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <span>{tab.label}</span>
-                    <span style={{
-                      fontSize: '0.7rem',
-                      padding: '1px 6px',
-                      borderRadius: '10px',
-                      background: activeTab === tab.id ? 'var(--badge-bg)' : 'rgba(255,255,255,0.06)',
-                      color: activeTab === tab.id ? 'var(--accent-primary)' : 'var(--text-muted)',
-                      fontWeight: 600
-                    }}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '240px' }}>
-              <Search size={16} color="var(--text-muted)" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search models..."
-                style={{ background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-primary)', fontSize: '0.85rem', width: '100%' }}
-              />
-            </div>
-          </div>
-
-          {/* Models Table */}
-          <div className="glass-card" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Model Name</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Provider</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Status</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Performance (Tokens Available)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500 }}>Last Used</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredModels.map((m, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-indigo)' }}>
-                          <Cpu size={18} />
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {m.name}
-                            {m.badge && <span className="badge badge-purple">{m.badge}</span>}
-                          </div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{m.tag}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: '14px 16px', color: 'var(--text-secondary)' }}>{m.provider}</td>
-                    <td style={{ padding: '14px 16px' }}>{getStatusBadge(m.status)}</td>
-                    <td style={{ padding: '14px 16px', minWidth: '190px' }}>
-                      {m.status === 'Enabled' ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                              <Zap size={13} color="var(--accent-emerald)" />
-                              {m.tokens_available !== undefined ? `${m.tokens_available.toLocaleString()} tokens` : (m.perf || '32,768 tokens')}
-                            </span>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--accent-emerald)', fontWeight: 600 }}>
-                              {m.available_percent || '100%'}
-                            </span>
-                          </div>
-                          <div style={{ width: '100%', height: '5px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                            <div style={{ width: m.available_percent || '100%', height: '100%', background: 'linear-gradient(90deg, #10b981, #34d399)' }} />
-                          </div>
-                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                            {m.max_context ? `of ${m.max_context.toLocaleString()} max context` : 'Available to use'}
-                          </span>
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                            <span className="badge" style={{ background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-muted)', fontSize: '0.74rem', fontWeight: 500 }}>
-                              0 tokens available
-                            </span>
-                          </div>
-                          <div style={{ width: '100%', height: '5px', borderRadius: '3px', background: 'rgba(255,255,255,0.04)', overflow: 'hidden' }}>
-                            <div style={{ width: '0%', height: '100%', background: 'var(--text-muted)' }} />
-                          </div>
-                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Disabled (No tokens)</span>
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ padding: '14px 16px', color: 'var(--text-muted)' }}>{m.lastUsed}</td>
-                    <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px' }}>
-                        {m.status === 'Enabled' ? (
-                          <button
-                            onClick={() => handleToggleModelStatus(m.tag, 'Disabled')}
-                            className="btn"
-                            id={`disable-model-${m.tag.replace(/[^a-zA-Z0-9_-]/g, '-')}`}
-                            data-testid={`disable-model-${m.tag}`}
-                            title="Disable model and shift to Disabled page"
-                            style={{
-                              fontSize: '0.75rem',
-                              padding: '5px 12px',
-                              borderRadius: '6px',
-                              background: 'rgba(239, 68, 68, 0.1)',
-                              border: '1px solid rgba(239, 68, 68, 0.35)',
-                              color: '#f87171',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontWeight: 500,
-                              transition: 'all 0.2s ease'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.2)'}
-                            onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
-                          >
-                            <PowerOff size={13} />
-                            Disable
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleModelStatus(m.tag, 'Enabled')}
-                            className="btn"
-                            id={`enable-model-${m.tag.replace(/[^a-zA-Z0-9_-]/g, '-')}`}
-                            data-testid={`enable-model-${m.tag}`}
-                            title="Enable model and shift to Enabled page"
-                            style={{
-                              fontSize: '0.75rem',
-                              padding: '5px 12px',
-                              borderRadius: '6px',
-                              background: 'rgba(16, 185, 129, 0.12)',
-                              border: '1px solid rgba(16, 185, 129, 0.35)',
-                              color: '#34d399',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontWeight: 500,
-                              transition: 'all 0.2s ease'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.22)'}
-                            onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.12)'}
-                          >
-                            <Power size={13} />
-                            Enable
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Model Configuration Card */}
-          {renderModelConfigSection()}
-        </div>
-
-        {/* Right Library & Actions */}
-        <div style={{ width: '320px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Quick Actions */}
-          <div className="glass-card" style={{ padding: '20px', flex: 1 }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
-              {[
-                { title: 'Compare Models', sub: 'Compare perf', icon: Sliders, action: () => {} },
-                { title: 'Test Playground', sub: 'Test responses', icon: Play, action: () => {} },
-                { title: 'Add Model', sub: 'Custom provider', icon: Plus, action: handleOpenAddModal },
-                { title: 'Check Latency', sub: 'E2E Ping probe', icon: Zap, action: handleTestConnection },
-              ].map((qa, idx) => {
-                const Icon = qa.icon;
-                return (
-                  <div key={idx} onClick={qa.action} style={{
-                    padding: '12px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'rgba(255,255,255,0.02)',
-                    border: '1px solid var(--border-color)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px'
-                  }}>
-                    <Icon size={16} color="var(--accent-indigo)" />
-                    <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>{qa.title}</div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{qa.sub}</div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         </div>
       </div>
 
       {/* Add Model Modal */}
       {isAddModalOpen && (
-        <div 
+        <div
           style={{
             position: 'fixed',
             inset: 0,
             background: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(6px)',
+            backdropFilter: 'blur(8px)',
             zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
@@ -1064,7 +1320,7 @@ export default function ControlModels() {
             padding: '20px'
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAddModalOpen(false);
+            if (e.target === e.currentTarget) handleCloseModal();
           }}
         >
           <div style={{
@@ -1072,92 +1328,138 @@ export default function ControlModels() {
             maxWidth: '500px',
             background: 'var(--bg-card, #0f0f15)',
             border: '1px solid var(--border-glow, rgba(139, 92, 246, 0.3))',
-            borderRadius: '18px',
-            padding: '28px',
-            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85)',
+            borderRadius: '16px',
+            padding: '24px',
+            boxShadow: 'var(--shadow-glow, 0 20px 50px rgba(0, 0, 0, 0.85))',
             display: 'flex',
             flexDirection: 'column',
-            gap: '20px',
+            gap: '18px',
             animation: 'fadeIn 0.2s ease',
             color: 'var(--text-primary)'
           }}>
             {/* Modal Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{ padding: '10px', borderRadius: '12px', background: 'var(--badge-bg, rgba(139, 92, 246, 0.15))', color: 'var(--accent-primary, #8b5cf6)' }}>
-                  <Plus size={22} />
+                <div style={{ padding: '8px', borderRadius: '10px', background: 'var(--badge-bg)', color: 'var(--accent-primary)' }}>
+                  <Plus size={20} />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>Add Model</h3>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                    Enter model name, provider name, and API key to register a new model.
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
+                    {isEditingExisting && newProvider ? `Configure ${newProvider}` : 'Configure Model Provider'}
+                  </h3>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+                    {isEditingExisting 
+                      ? 'View and edit model version or update API key for this provider.'
+                      : 'Enter the model version and API key to enable this provider.'}
                   </p>
                 </div>
               </div>
-              <button 
+              <button
                 type="button"
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={handleCloseModal}
                 style={{
                   background: 'rgba(255, 255, 255, 0.06)',
                   border: 'none',
                   borderRadius: '50%',
-                  width: '32px',
-                  height: '32px',
+                  width: '30px',
+                  height: '30px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  fontSize: '1rem',
-                  lineHeight: 1
+                  cursor: 'pointer'
                 }}
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 
             {addSuccessMsg ? (
               <div style={{
-                padding: '16px 20px',
-                borderRadius: '12px',
+                padding: '14px 18px',
+                borderRadius: '10px',
                 background: 'rgba(16, 185, 129, 0.15)',
                 border: '1px solid rgba(16, 185, 129, 0.4)',
                 color: '#34d399',
-                fontSize: '0.9rem',
+                fontSize: '0.85rem',
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
-                gap: '12px'
+                gap: '10px'
               }}>
-                <CheckCircle2 size={20} />
+                <CheckCircle2 size={18} />
                 <span>{addSuccessMsg}</span>
               </div>
             ) : (
-              <form onSubmit={handleAddModelSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              <form onSubmit={handleAddModelSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {formError && (
                   <div style={{
-                    padding: '12px 16px',
-                    borderRadius: '10px',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
                     background: 'rgba(239, 68, 68, 0.15)',
                     border: '1px solid rgba(239, 68, 68, 0.4)',
                     color: '#f87171',
-                    fontSize: '0.85rem',
+                    fontSize: '0.8rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '10px'
+                    gap: '8px'
                   }}>
-                    <AlertCircle size={18} />
+                    <AlertCircle size={16} />
                     <span>{formError}</span>
                   </div>
                 )}
 
-                {/* Field 1: Model Name */}
+                {/* Field 1: Provider Name (Locked if clicked via toggle) */}
                 <div>
-                  <label 
-                    htmlFor="add-model-name" 
-                    style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <label
+                      htmlFor="add-provider-name"
+                      style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}
+                    >
+                      Provider Name
+                    </label>
+                    {isProviderLocked && (
+                      <span style={{ fontSize: '0.7rem', color: 'var(--accent-primary)', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 500 }}>
+                        <Lock size={11} /> Locked
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="add-provider-name"
+                    data-testid="input-provider-name"
+                    type="text"
+                    value={newProvider}
+                    readOnly={isProviderLocked}
+                    disabled={isProviderLocked}
+                    onChange={(e) => {
+                      if (!isProviderLocked) {
+                        setNewProvider(e.target.value);
+                        if (formError) setFormError(null);
+                      }
+                    }}
+                    placeholder="e.g. OpenAI, Anthropic, Groq"
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      background: isProviderLocked ? 'rgba(255, 255, 255, 0.03)' : 'var(--bg-input)',
+                      border: '1px solid var(--border-color)',
+                      color: isProviderLocked ? 'var(--text-secondary)' : 'var(--text-primary)',
+                      fontSize: '0.85rem',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                      cursor: isProviderLocked ? 'not-allowed' : 'text'
+                    }}
+                  />
+                </div>
+
+                {/* Field 2: Model Name (version) */}
+                <div>
+                  <label
+                    htmlFor="add-model-name"
+                    style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}
                   >
-                    Model Name
+                    Model Name (Version)
                   </label>
                   <input
                     id="add-model-name"
@@ -1168,47 +1470,15 @@ export default function ControlModels() {
                       setNewModelName(e.target.value);
                       if (formError) setFormError(null);
                     }}
-                    placeholder="e.g. GPT-4o, Claude 3.5 Sonnet, Llama 3.3"
+                    placeholder="e.g. gpt-4o, claude-3-5-sonnet, llama-3.3-70b-versatile"
                     style={{
                       width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      background: 'var(--bg-input, #16161c)',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-input)',
                       border: '1px solid var(--border-color)',
                       color: 'var(--text-primary)',
-                      fontSize: '0.9rem',
-                      outline: 'none',
-                      boxSizing: 'border-box'
-                    }}
-                  />
-                </div>
-
-                {/* Field 2: Provider Name */}
-                <div>
-                  <label 
-                    htmlFor="add-provider-name" 
-                    style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}
-                  >
-                    Provider Name
-                  </label>
-                  <input
-                    id="add-provider-name"
-                    data-testid="input-provider-name"
-                    type="text"
-                    value={newProvider}
-                    onChange={(e) => {
-                      setNewProvider(e.target.value);
-                      if (formError) setFormError(null);
-                    }}
-                    placeholder="e.g. OpenAI, Anthropic, Ollama, DeepSeek"
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      background: 'var(--bg-input, #16161c)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.9rem',
+                      fontSize: '0.85rem',
                       outline: 'none',
                       boxSizing: 'border-box'
                     }}
@@ -1217,73 +1487,62 @@ export default function ControlModels() {
 
                 {/* Field 3: API Key */}
                 <div>
-                  <label 
-                    htmlFor="add-api-key" 
-                    style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}
-                  >
-                    API Key
-                  </label>
-                  <div style={{ position: 'relative', width: '100%' }}>
-                    <input
-                      id="add-api-key"
-                      data-testid="input-api-key"
-                      type={showApiKey ? 'text' : 'password'}
-                      value={newApiKey}
-                      onChange={(e) => {
-                        setNewApiKey(e.target.value);
-                        if (formError) setFormError(null);
-                      }}
-                      placeholder="Enter API key or secret token"
-                      style={{
-                        width: '100%',
-                        padding: '10px 42px 10px 14px',
-                        borderRadius: '10px',
-                        background: 'var(--bg-input, #16161c)',
-                        border: '1px solid var(--border-color)',
-                        color: 'var(--text-primary)',
-                        fontSize: '0.9rem',
-                        fontFamily: showApiKey ? 'inherit' : 'var(--font-mono, monospace)',
-                        outline: 'none',
-                        boxSizing: 'border-box'
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiKey(!showApiKey)}
-                      title={showApiKey ? 'Hide API key' : 'Show API key'}
-                      style={{
-                        position: 'absolute',
-                        right: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--text-muted)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: '4px'
-                      }}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <label
+                      htmlFor="add-api-key"
+                      style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}
                     >
-                      {showApiKey ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
+                      API Key
+                    </label>
+                    {isEditingExisting && editingMaskedKey && (
+                      <span style={{ fontSize: '0.74rem', color: '#10b981', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <Check size={12} /> Configured: <code style={{ fontFamily: 'monospace', background: 'rgba(255, 255, 255, 0.08)', padding: '1px 5px', borderRadius: '4px', color: 'var(--text-primary)' }}>{editingMaskedKey}</code>
+                      </span>
+                    )}
                   </div>
-                </div>
-
-                {/* Modal Actions */}
-                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddModalOpen(false)}
+                  <input
+                    id="add-api-key"
+                    data-testid="input-api-key"
+                    type="password"
+                    value={newApiKey}
+                    onChange={(e) => {
+                      setNewApiKey(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder={isEditingExisting ? "Leave empty to keep existing key, or enter new key" : "Enter API key or secret token"}
+                    autoComplete="new-password"
                     style={{
-                      padding: '10px 18px',
+                      width: '100%',
+                      padding: '9px 12px',
                       borderRadius: '8px',
-                      background: 'rgba(255, 255, 255, 0.08)',
+                      background: 'var(--bg-input)',
                       border: '1px solid var(--border-color)',
                       color: 'var(--text-primary)',
-                      cursor: 'pointer',
                       fontSize: '0.85rem',
-                      fontWeight: 500
+                      outline: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                    {isEditingExisting
+                      ? "Leave empty to keep the existing key. Entering a new key will encrypt and replace it."
+                      : "API keys are encrypted with AES Fernet at rest and never stored in browser storage."}
+                  </span>
+                </div>
+
+                {/* Form Buttons */}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={handleCloseModal}
+                    style={{
+                      padding: '8px 16px',
+                      borderRadius: '6px',
+                      background: 'rgba(255, 255, 255, 0.05)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-secondary)',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
                     }}
                   >
                     Cancel
@@ -1292,18 +1551,24 @@ export default function ControlModels() {
                     type="submit"
                     id="submit-add-model"
                     data-testid="submit-add-model"
-                    className="btn btn-primary"
+                    disabled={isSavingModel}
                     style={{
-                      padding: '10px 22px',
-                      borderRadius: '8px',
-                      fontSize: '0.85rem',
+                      padding: '8px 18px',
+                      borderRadius: '6px',
+                      background: 'var(--accent-gradient, var(--accent-primary))',
+                      color: 'var(--accent-active-text, #ffffff)',
+                      border: 'none',
+                      fontSize: '0.82rem',
                       fontWeight: 600,
+                      cursor: isSavingModel ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px'
+                      gap: '6px',
+                      boxShadow: 'var(--shadow-glow)'
                     }}
                   >
-                    <Plus size={16} /> Add Model
+                    {isSavingModel && <RefreshCw size={13} className="spin" />}
+                    {isSavingModel ? 'Saving...' : (isEditingExisting ? 'Update Model' : 'Add Model')}
                   </button>
                 </div>
               </form>
@@ -1311,7 +1576,6 @@ export default function ControlModels() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

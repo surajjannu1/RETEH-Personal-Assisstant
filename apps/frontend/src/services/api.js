@@ -77,6 +77,7 @@ export async function streamChatMessage({
   onToken,
   onReset,
   onStep,
+  onSources,
   onDone,
   onError,
   signal
@@ -139,6 +140,8 @@ export async function streamChatMessage({
           const parsed = JSON.parse(rawData);
           if (parsed.type === 'chunk' && chunkCallback) {
             chunkCallback(parsed.text);
+          } else if (parsed.type === 'sources') {
+            if (onSources) onSources(parsed.sources, parsed.sources_data);
           } else if (['step_start', 'step_end', 'step_error', 'final'].includes(parsed.type)) {
             if (onStep) onStep(parsed);
           } else if (parsed.type === 'done' && onDone) {
@@ -364,12 +367,30 @@ export async function deleteWorkflow(workflowId) {
 }
 
 // Projects API
-export async function fetchProjects(owner = null, member = null) {
+const _projectsCache = new Map();
+
+export function invalidateProjectsCache() {
+  _projectsCache.clear();
+}
+
+export async function fetchProjects(owner = null, member = null, force = false) {
   const params = new URLSearchParams();
   if (owner && owner !== 'All') params.set('owner', owner);
   if (member && member !== 'All') params.set('member', member);
   const query = params.toString();
-  return fetchApi(`/projects${query ? `?${query}` : ''}`);
+  const cacheKey = query || 'all';
+
+  const cached = _projectsCache.get(cacheKey);
+  const now = Date.now();
+  if (!force && cached && (now - cached.timestamp < 30000)) {
+    return cached.data;
+  }
+
+  const res = await fetchApi(`/projects${query ? `?${query}` : ''}`);
+  if (res) {
+    _projectsCache.set(cacheKey, { data: res, timestamp: now });
+  }
+  return res;
 }
 
 export async function getProject(projectId) {
@@ -415,6 +436,7 @@ export async function uploadVoiceAudio(audioBlob) {
 
 // Projects API
 export async function createProject(project) {
+  invalidateProjectsCache();
   return fetchApi('/projects', {
     method: 'POST',
     body: JSON.stringify(project),
@@ -422,6 +444,7 @@ export async function createProject(project) {
 }
 
 export async function updateProject(projectId, project) {
+  invalidateProjectsCache();
   return fetchApi(`/projects/${projectId}`, {
     method: 'PUT',
     body: JSON.stringify(project),
@@ -429,6 +452,7 @@ export async function updateProject(projectId, project) {
 }
 
 export async function deleteProject(projectId, deleteGithubRepo = true) {
+  invalidateProjectsCache();
   return fetchApi(`/projects/${projectId}?delete_github_repo=${deleteGithubRepo}`, {
     method: 'DELETE',
   });

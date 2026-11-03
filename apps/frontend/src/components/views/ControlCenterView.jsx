@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import ControlOverview from './control/ControlOverview';
 import ControlRuntime from './control/ControlRuntime';
 import ControlModels from './control/ControlModels';
@@ -7,27 +7,20 @@ import ControlInventory from './control/ControlInventory';
 import ControlIntegrations from './control/ControlIntegrations';
 
 export default function ControlCenterView({ subTab, setSubTab }) {
-  const renderSubView = () => {
-    switch (subTab) {
-      case 'overview':
-        return <ControlOverview onSelectSubTab={setSubTab} />;
-      case 'runtime':
-        return <ControlRuntime />;
-      case 'models':
-        return <ControlModels />;
-      case 'memory':
-        return <ControlMemory />;
-      case 'inventory':
-      case 'plugins':
-        return <ControlInventory initialTab="skills" />;
-      case 'integrations':
-        return <ControlIntegrations />;
-      default:
-        return <ControlOverview onSelectSubTab={setSubTab} />;
-    }
-  };
+  const currentSubTab = subTab || 'overview';
+  const [visitedSubTabs, setVisitedSubTabs] = useState(() => new Set([currentSubTab === 'plugins' ? 'inventory' : currentSubTab]));
 
-  const isConstrained = subTab === 'inventory' || subTab === 'plugins' || subTab === 'integrations';
+  useEffect(() => {
+    setVisitedSubTabs(prev => {
+      const key = currentSubTab === 'plugins' ? 'inventory' : currentSubTab;
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  }, [currentSubTab]);
+
+  const isConstrained = currentSubTab === 'inventory' || currentSubTab === 'plugins' || currentSubTab === 'integrations';
 
   return (
     <div style={{ 
@@ -42,8 +35,41 @@ export default function ControlCenterView({ subTab, setSubTab }) {
       minHeight: 0,
       boxSizing: 'border-box'
     }}>
-      {/* Render Active Sub-Page */}
-      {renderSubView()}
+      {visitedSubTabs.has('overview') && (
+        <div style={{ display: currentSubTab === 'overview' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlOverview onSelectSubTab={setSubTab} />
+        </div>
+      )}
+
+      {visitedSubTabs.has('runtime') && (
+        <div style={{ display: currentSubTab === 'runtime' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlRuntime />
+        </div>
+      )}
+
+      {visitedSubTabs.has('models') && (
+        <div style={{ display: currentSubTab === 'models' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlModels />
+        </div>
+      )}
+
+      {visitedSubTabs.has('memory') && (
+        <div style={{ display: currentSubTab === 'memory' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlMemory />
+        </div>
+      )}
+
+      {visitedSubTabs.has('inventory') && (
+        <div style={{ display: (currentSubTab === 'inventory' || currentSubTab === 'plugins') ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlInventory initialTab="skills" />
+        </div>
+      )}
+
+      {visitedSubTabs.has('integrations') && (
+        <div style={{ display: currentSubTab === 'integrations' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+          <ControlIntegrations />
+        </div>
+      )}
     </div>
   );
 }

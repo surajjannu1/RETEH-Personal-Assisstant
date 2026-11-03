@@ -168,6 +168,7 @@ export default function AddMemoryModal({ isOpen, onClose, onAdded }) {
               <option value="Rule" style={{ background: '#18181b' }}>Rule</option>
               <option value="Document" style={{ background: '#18181b' }}>Document</option>
               <option value="Fact" style={{ background: '#18181b' }}>Fact</option>
+              <option value="Profile" style={{ background: '#18181b' }}>Profile</option>
             </select>
           </div>
 

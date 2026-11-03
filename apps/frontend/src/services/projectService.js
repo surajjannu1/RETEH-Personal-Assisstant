@@ -32,6 +32,18 @@ export async function fetchWorkspaceFileContent(projectId, filePath) {
   return fetchApi(`/projects/${projectId}/workspace-file-content?file_path=${encodeURIComponent(filePath)}`);
 }
 
-export async function getGitStatus() {
-  return fetchApi('/projects/git-status');
+let _gitStatusCache = null;
+let _gitStatusCacheTime = 0;
+
+export async function getGitStatus(force = false) {
+  const now = Date.now();
+  if (!force && _gitStatusCache && (now - _gitStatusCacheTime < 60000)) {
+    return _gitStatusCache;
+  }
+  const res = await fetchApi('/projects/git-status');
+  if (res) {
+    _gitStatusCache = res;
+    _gitStatusCacheTime = now;
+  }
+  return res;
 }
