@@ -612,14 +612,21 @@ export async function fetchDriveFiles(query = '', limit = 15) {
   return fetchApi(`/integrations/google/drive/files?${params.toString()}`);
 }
 
-export async function fetchSettings() {
-  return fetchApi('/settings');
+export async function fetchSettings(section = null) {
+  const endpoint = section ? `/settings/${section}` : '/settings';
+  return fetchApi(endpoint);
 }
 
 export async function updateSettings(settings) {
   return fetchApi('/settings', {
     method: 'POST',
     body: JSON.stringify(settings),
+  });
+}
+
+export async function resetSettings() {
+  return fetchApi('/settings/reset', {
+    method: 'POST',
   });
 }
 
@@ -704,3 +711,4 @@ export async function triggerTestToast(title = 'RETEH AI Assistant', message = '
     body: JSON.stringify({ title, message }),
   });
 }
+
