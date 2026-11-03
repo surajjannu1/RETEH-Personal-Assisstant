@@ -88,7 +88,7 @@ export default function SettingsGeneral() {
 
   const handleBrowseData = async () => {
     setBrowsingData(true);
-    showToast('Opening native folder picker on your desktop...');
+    showToast('Opening folder picker on your desktop...');
     try {
       const res = await browseFolder(dataLocation, 'Select RETEH Data Location', 'folder');
       if (res && res.status === 'success' && res.path) {
@@ -97,21 +97,9 @@ export default function SettingsGeneral() {
         showToast(`✓ Data location updated: ${res.path}`);
       } else if (res && res.status === 'cancelled') {
         showToast('Folder selection cancelled');
-      } else {
-        const fallback = prompt('Enter or select RETEH Data folder path:', dataLocation);
-        if (fallback && fallback.trim()) {
-          setDataLocation(fallback.trim());
-          updateSettings({ storage: { dataLocation: fallback.trim() } }).catch(() => {});
-          showToast('Data location updated');
-        }
       }
     } catch (err) {
       console.warn('Browse data error:', err);
-      const fallback = prompt('Enter RETEH Data folder path:', dataLocation);
-      if (fallback && fallback.trim()) {
-        setDataLocation(fallback.trim());
-        updateSettings({ storage: { dataLocation: fallback.trim() } }).catch(() => {});
-      }
     } finally {
       setBrowsingData(false);
     }
@@ -148,21 +136,9 @@ export default function SettingsGeneral() {
         showToast(`✓ Models location updated: ${res.path}`);
       } else if (res && res.status === 'cancelled') {
         showToast('Folder selection cancelled');
-      } else {
-        const fallback = prompt('Enter or select Local models folder path:', modelsLocation);
-        if (fallback && fallback.trim()) {
-          setModelsLocation(fallback.trim());
-          updateSettings({ storage: { modelsLocation: fallback.trim() } }).catch(() => {});
-          showToast('Local models location updated');
-        }
       }
     } catch (err) {
       console.warn('Browse models error:', err);
-      const fallback = prompt('Enter Local models folder path:', modelsLocation);
-      if (fallback && fallback.trim()) {
-        setModelsLocation(fallback.trim());
-        updateSettings({ storage: { modelsLocation: fallback.trim() } }).catch(() => {});
-      }
     } finally {
       setBrowsingModels(false);
     }

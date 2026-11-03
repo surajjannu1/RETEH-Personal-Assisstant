@@ -51,8 +51,10 @@ async def reset_settings():
 
 
 def _browse_dialog_sync(initial_dir: str = "", title: str = "Select Folder", mode: str = "folder") -> Optional[str]:
-    """Synchronous helper running in worker thread to pop native desktop file/folder dialog."""
-    # 1. Try Tkinter native file/directory dialog
+    """
+    Synchronous helper running in worker thread to pop the modern native desktop file/folder dialog.
+    Only opens one single dialog. If cancelled, returns None cleanly without opening a second window.
+    """
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -67,39 +69,9 @@ def _browse_dialog_sync(initial_dir: str = "", title: str = "Select Folder", mod
         root.destroy()
         if selected and selected.strip():
             return os.path.normpath(selected.strip())
+        return None
     except Exception:
-        pass
-
-    # 2. Fallback to PowerShell FolderBrowserDialog on Windows
-    if platform.system() == "Windows" and mode == "folder":
-        try:
-            safe_title = title.replace("'", "''")
-            safe_initial = initial_dir.replace("'", "''") if initial_dir else ""
-            ps_script = (
-                "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
-                f"$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                f"$f.Description = '{safe_title}'; "
-                f"$f.ShowNewFolderButton = $true; "
-            )
-            if safe_initial:
-                ps_script += f"if (Test-Path '{safe_initial}') {{ $f.SelectedPath = '{safe_initial}' }}; "
-            ps_script += (
-                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { "
-                "[Console]::WriteLine($f.SelectedPath) "
-                "}"
-            )
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
-                capture_output=True,
-                text=True,
-                timeout=60
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return os.path.normpath(proc.stdout.strip())
-        except Exception:
-            pass
-
-    return None
+        return None
 
 
 @router.post("/browse-folder")
