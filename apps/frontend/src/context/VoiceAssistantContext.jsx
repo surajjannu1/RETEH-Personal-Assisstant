@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { Mic, MicOff, Volume2, Sparkles, X, Send, Loader2 } from 'lucide-react';
+import { Mic, MicOff, Volume2, Sparkles, X, Loader2, AlertCircle } from 'lucide-react';
 import { generateSpeechUrl } from '../services/api';
 
 const VoiceAssistantContext = createContext(null);
@@ -7,12 +7,41 @@ const VoiceAssistantContext = createContext(null);
 // Flexible Phonetic Wake Word Pattern matching common STT variants of "Hey RETEH"
 const WAKE_WORD_PATTERN = /\b(?:hey|hi|hello|ok|okay)?\s*(?:reteh|retech|retail|retel|retai|reta|rete|rethi|retha|retti|rety|ready|rateh|rate|radar|rita|ritha|written|writer|rotate|reader|reddit|peter|assistant)\b/i;
 
-function extractCommandText(transcript, configuredWake) {
+export function cleanTextForSpeech(text, format = 'Conversational') {
+  if (!text) return '';
+  let cleaned = text;
+  // Omit code blocks
+  cleaned = cleaned.replace(/```[\s\S]*?```/g, ' [Code omitted] ');
+  cleaned = cleaned.replace(/`([^`]+)`/g, '$1');
+  // Omit tables
+  cleaned = cleaned.replace(/\|[^\n]+\|\n\|[-:| ]+\|\n(\|[^\n]+\|\n?)*/g, ' [Table details omitted] ');
+  // Markdown links [text](url) -> text
+  cleaned = cleaned.replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1');
+  // Raw URLs
+  cleaned = cleaned.replace(/https?:\/\/\S+/g, 'link');
+  // Headers, bullets, asterisks, brackets
+  cleaned = cleaned.replace(/#+\s*/g, '');
+  cleaned = cleaned.replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1');
+  cleaned = cleaned.replace(/\[Explicitly Activated Skill:[^\]]+\]/g, '');
+  cleaned = cleaned.replace(/⚡\s*\*\*Skill Activated:[^\*]+\*\*/g, '');
+  cleaned = cleaned.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '');
+  cleaned = cleaned.replace(/^[\s*\-•\d.]+/gm, '');
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+
+  if (format === 'Conversational') {
+    // Keep first 2-3 key sentences for natural spoken brevity
+    const sentences = cleaned.match(/[^.!?]+[.!?]+/g);
+    if (sentences && sentences.length > 3) {
+      cleaned = sentences.slice(0, 3).join(' ');
+    }
+  }
+  return cleaned || 'I have completed your request.';
+}
+
+export function extractCommandText(transcript, configuredWake) {
   if (!transcript) return '';
   let cleaned = transcript;
-  // Strip wake word pattern
   cleaned = cleaned.replace(WAKE_WORD_PATTERN, ' ');
-  // Strip configured wake phrase if different
   if (configuredWake) {
     const esc = configuredWake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     cleaned = cleaned.replace(new RegExp(`\\b${esc}\\b`, 'gi'), ' ');
@@ -20,7 +49,7 @@ function extractCommandText(transcript, configuredWake) {
   return cleaned.replace(/^[,.:;!?-]+/, '').replace(/[,.:;!?-]+$/, '').trim();
 }
 
-// Audio chime generator using Web Audio API
+// Pleasant Web Audio API audio chime generator
 export function playChime(type = 'wake') {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -38,96 +67,193 @@ export function playChime(type = 'wake') {
     const now = ctx.currentTime;
 
     if (type === 'wake') {
-      // Pleasant ascending two-tone chime (D5 -> A5)
+      // Ascending two-tone chime (D5 -> A5)
       osc.frequency.setValueAtTime(587.33, now);
       osc.frequency.setValueAtTime(880.00, now + 0.08);
       gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.start(now);
-      osc.stop(now + 0.3);
+      osc.stop(now + 0.28);
     } else if (type === 'done') {
-      // Gentle confirmation tone
+      // Confirmation tone (A5 -> C6)
       osc.frequency.setValueAtTime(880.00, now);
       osc.frequency.setValueAtTime(1046.50, now + 0.08);
-      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.setValueAtTime(0.18, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       osc.start(now);
       osc.stop(now + 0.25);
+    } else if (type === 'error') {
+      // Low tone error alert
+      osc.frequency.setValueAtTime(320.00, now);
+      osc.frequency.setValueAtTime(240.00, now + 0.1);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.start(now);
+      osc.stop(now + 0.3);
     }
   } catch {}
 }
 
 export function VoiceAssistantProvider({ children }) {
-  // Voice settings loaded from localStorage
-  const [wakeWordPhrase, setWakeWordPhrase] = useState(() => {
+  // Voice Settings State (Persisted in localStorage & server)
+  const [settings, setSettings] = useState(() => {
+    const defaults = {
+      voiceProvider: 'Edge-TTS',
+      selectedVoice: 'en-US-ChristopherNeural',
+      speakingStyle: 'Natural',
+      speechSpeed: 1.00,
+      volume: 85,
+      inputDevice: 'Default Microphone',
+      inputSensitivity: 75,
+      autoListen: true,
+      noiseSuppression: true,
+      wakeWordText: 'Hey RETEH',
+      interruptReteh: true,
+      autoStopResponse: true,
+      activityTimeout: '5 seconds',
+      preferredLanguage: 'English (US)',
+      responseFormat: 'Conversational'
+    };
     try {
       const stored = localStorage.getItem('reteh_voice_settings');
       if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.wakeWordText) return parsed.wakeWordText;
+        return { ...defaults, ...JSON.parse(stored) };
       }
     } catch {}
-    return 'Hey RETEH';
+    return defaults;
   });
 
-  const [isListening, setIsListening] = useState(() => {
-    try {
-      const stored = localStorage.getItem('reteh_voice_settings');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (typeof parsed.autoListen === 'boolean') return parsed.autoListen;
-      }
-    } catch {}
-    return true;
-  });
-
-  // Voice Interaction state: 'idle' | 'wake_detected' | 'listening_task' | 'processing' | 'speaking'
-  const [voiceStatus, setVoiceStatus] = useState('idle');
+  // State Machine: 'IDLE' | 'WAKE_DETECTED' | 'GREETING' | 'LISTENING' | 'TRANSCRIBING' | 'THINKING' | 'SPEAKING' | 'FOLLOW_UP'
+  const [voiceState, setVoiceState] = useState('IDLE');
+  const [isMicMuted, setIsMicMuted] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
-  const [taskPrompt, setTaskPrompt] = useState('');
-  const [errorMsg, setErrorMsg] = useState(null);
+  const [lastTranscript, setLastTranscript] = useState('');
+  const [micAudioLevel, setMicAudioLevel] = useState(0); // 0 to 100 for visualizer
+  const [errorMessage, setErrorMessage] = useState(null);
+  const [debugLogs, setDebugLogs] = useState([]);
+  const [testHotwordResult, setTestHotwordResult] = useState(null); // 'listening' | 'heard' | 'failed'
+
+  // Refs for audio, speech recognition, silence detection, echo guard
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const voiceStateRef = useRef(voiceState);
+  voiceStateRef.current = voiceState;
+
+  const isMicMutedRef = useRef(isMicMuted);
+  isMicMutedRef.current = isMicMuted;
 
   const recognitionRef = useRef(null);
-  const isListeningRef = useRef(isListening);
-  const voiceStatusRef = useRef(voiceStatus);
-  const isSpeakingRef = useRef(false);
   const activeAudioRef = useRef(null);
-  const taskTimeoutRef = useRef(null);
-  const isStartingRef = useRef(false);
-  const lastWakeTimestampRef = useRef(0);
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const silenceTimerRef = useRef(null);
+  const followUpTimerRef = useRef(null);
+  const testHotwordTimerRef = useRef(null);
+  const retryCountRef = useRef(0);
+  const lastSpokenTimestampRef = useRef(0);
+  const animationFrameRef = useRef(null);
 
-  isListeningRef.current = isListening;
-  voiceStatusRef.current = voiceStatus;
-
-  // Sync voice settings when localStorage updates
-  useEffect(() => {
-    const handleStorageChange = () => {
-      try {
-        const stored = localStorage.getItem('reteh_voice_settings');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed.wakeWordText) setWakeWordPhrase(parsed.wakeWordText);
-          if (typeof parsed.autoListen === 'boolean') {
-            setIsListening(parsed.autoListen);
-          }
-        }
-      } catch {}
-    };
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('reteh-voice-settings-updated', handleStorageChange);
-    window.addEventListener('reteh-voice-updated', handleStorageChange);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('reteh-voice-settings-updated', handleStorageChange);
-      window.removeEventListener('reteh-voice-updated', handleStorageChange);
-    };
+  const addDebugLog = useCallback((state, detail) => {
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setDebugLogs(prev => [
+      { time: timeStr, state, detail },
+      ...(prev.slice(0, 19))
+    ]);
   }, []);
 
-  // Helper: Speak text out loud using Edge-TTS neural voice or browser SpeechSynthesis
-  const speakText = useCallback(async (text, returnStatus = 'idle') => {
-    if (!text || !text.trim()) return;
+  // Update a single or multiple voice settings and persist
+  const updateVoiceSettings = useCallback((newPartial) => {
+    setSettings(prev => {
+      const updated = { ...prev, ...newPartial };
+      try {
+        localStorage.setItem('reteh_voice_settings', JSON.stringify(updated));
+        window.dispatchEvent(new CustomEvent('reteh-voice-updated', { detail: updated }));
+      } catch {}
+      return updated;
+    });
+  }, []);
 
-    // Pre-cleanup any playing audio or speechSynthesis
+  // Global Mute Toggle
+  const toggleMicMute = useCallback(() => {
+    setIsMicMuted(prev => {
+      const next = !prev;
+      addDebugLog(next ? 'MUTED' : 'UNMUTED', `Microphone ${next ? 'muted' : 'unmuted'}`);
+      if (next) {
+        if (voiceStateRef.current !== 'IDLE') {
+          setVoiceState('IDLE');
+        }
+      }
+      return next;
+    });
+  }, [addDebugLog]);
+
+  // Audio stream & Analyser setup for live visualizer and noise filtering
+  const setupAudioStream = useCallback(async () => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach(t => t.stop());
+      }
+
+      const constraints = {
+        audio: {
+          noiseSuppression: settingsRef.current.noiseSuppression,
+          echoCancellation: true,
+          autoGainControl: true
+        }
+      };
+
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      mediaStreamRef.current = stream;
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        audioContextRef.current = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        analyserRef.current = analyser;
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const updateLevel = () => {
+          if (!analyserRef.current) return;
+          analyserRef.current.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            sum += dataArray[i];
+          }
+          const avg = sum / dataArray.length;
+          // Scale 0-100
+          const scaled = Math.min(100, Math.round((avg / 128) * 100));
+          setMicAudioLevel(scaled);
+
+          // Interrupt RETEH check: if speaking and user speaks loudly
+          if (
+            voiceStateRef.current === 'SPEAKING' &&
+            settingsRef.current.interruptReteh &&
+            scaled > (100 - settingsRef.current.inputSensitivity + 15) &&
+            Date.now() - lastSpokenTimestampRef.current > 600
+          ) {
+            addDebugLog('INTERRUPT', 'User spoke while RETEH was talking. Muting speech.');
+            cancelSpeaking();
+            transitionToListening();
+          }
+
+          animationFrameRef.current = requestAnimationFrame(updateLevel);
+        };
+        updateLevel();
+      }
+    } catch (err) {
+      console.warn("Could not initialize microphone analyser stream:", err);
+    }
+  }, [addDebugLog]);
+
+  // Stop active speech synthesis immediately
+  const cancelSpeaking = useCallback(() => {
     if (activeAudioRef.current) {
       try {
         activeAudioRef.current.pause();
@@ -139,124 +265,182 @@ export function VoiceAssistantProvider({ children }) {
         window.speechSynthesis.cancel();
       } catch {}
     }
+    if (settingsRef.current.autoStopResponse && audioContextRef.current) {
+      // Hardware released
+    }
+  }, []);
 
-    // Get preferred voice from settings
-    let voiceName = 'en-US-AvaNeural';
-    let rate = '+0%';
-    let volume = 0.85;
-    try {
-      const stored = localStorage.getItem('reteh_voice_settings');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.selectedVoice) voiceName = parsed.selectedVoice;
-        if (parsed.speechSpeed) {
-          const pct = Math.round((Number(parsed.speechSpeed) - 1.0) * 100);
-          rate = `${pct >= 0 ? '+' : ''}${pct}%`;
-        }
-        if (parsed.volume !== undefined) volume = Math.max(0.1, Number(parsed.volume) / 100);
+  // Speak text out loud using Edge-TTS or fallback SpeechSynthesis
+  const speakText = useCallback(async (rawText, onDoneStatus = 'IDLE') => {
+    if (!rawText || !rawText.trim()) {
+      setVoiceState(onDoneStatus);
+      return;
+    }
+
+    cancelSpeaking();
+    lastSpokenTimestampRef.current = Date.now();
+    setVoiceState('SPEAKING');
+    addDebugLog('SPEAKING', rawText.slice(0, 60) + (rawText.length > 60 ? '...' : ''));
+
+    const { selectedVoice, speechSpeed, volume } = settingsRef.current;
+    const cleanSpeech = cleanTextForSpeech(rawText, settingsRef.current.responseFormat);
+    const speedPct = Math.round((Number(speechSpeed || 1.0) - 1.0) * 100);
+    const rateStr = `${speedPct >= 0 ? '+' : ''}${speedPct}%`;
+    const volumeVal = Math.max(0.1, Number(volume || 85) / 100);
+
+    const onFinished = () => {
+      cancelSpeaking();
+      addDebugLog(onDoneStatus, `Finished speaking. Moving to ${onDoneStatus}.`);
+      setVoiceState(onDoneStatus);
+
+      // If moving to FOLLOW_UP, start 8-second follow-up window timer
+      if (onDoneStatus === 'FOLLOW_UP') {
+        clearTimeout(followUpTimerRef.current);
+        followUpTimerRef.current = setTimeout(() => {
+          if (voiceStateRef.current === 'FOLLOW_UP') {
+            addDebugLog('IDLE', 'Follow-up window expired (8s). Returning to IDLE.');
+            setVoiceState('IDLE');
+            setLiveTranscript('');
+          }
+        }, 8000);
       }
-    } catch {}
-
-    isSpeakingRef.current = true;
-    setVoiceStatus('speaking');
-
-    const onSpeechFinished = () => {
-      isSpeakingRef.current = false;
-      setVoiceStatus(returnStatus);
     };
 
     const fallbackBrowserSpeech = () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
         try {
-          if (window.speechSynthesis.paused) {
-            window.speechSynthesis.resume();
-          }
           window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.rate = 1.0;
-          utterance.volume = volume;
-          utterance.onend = onSpeechFinished;
+          const utterance = new SpeechSynthesisUtterance(cleanSpeech);
+          utterance.rate = Number(speechSpeed || 1.0);
+          utterance.volume = volumeVal;
+          utterance.onend = onFinished;
           utterance.onerror = (e) => {
             console.warn("SpeechSynthesis error:", e);
-            onSpeechFinished();
+            onFinished();
           };
           window.speechSynthesis.speak(utterance);
-        } catch (err) {
-          console.warn("SpeechSynthesis exception:", err);
-          onSpeechFinished();
+        } catch (e) {
+          onFinished();
         }
       } else {
-        onSpeechFinished();
+        onFinished();
       }
     };
 
     try {
-      const audioUrl = await generateSpeechUrl(text, voiceName, rate);
+      const audioUrl = await generateSpeechUrl(cleanSpeech, selectedVoice, rateStr);
       if (audioUrl) {
         const audio = new Audio(audioUrl);
-        audio.volume = volume;
+        audio.volume = volumeVal;
         activeAudioRef.current = audio;
 
         audio.onended = () => {
           activeAudioRef.current = null;
           URL.revokeObjectURL(audioUrl);
-          onSpeechFinished();
+          onFinished();
         };
 
-        audio.onerror = (err) => {
-          console.warn("Audio playback error, falling back to Web Speech:", err);
+        audio.onerror = () => {
           URL.revokeObjectURL(audioUrl);
           fallbackBrowserSpeech();
         };
 
         const playPromise = audio.play();
         if (playPromise !== undefined) {
-          playPromise.catch((err) => {
-            console.warn("Audio play() blocked by browser policy, falling back:", err);
-            fallbackBrowserSpeech();
-          });
+          playPromise.catch(() => fallbackBrowserSpeech());
         }
       } else {
         fallbackBrowserSpeech();
       }
-    } catch {
+    } catch (err) {
       fallbackBrowserSpeech();
     }
-  }, []);
+  }, [cancelSpeaking, addDebugLog]);
 
-  // Dispatch task to RETEH assistant
-  const executeVoiceTask = useCallback((task) => {
-    if (!task || !task.trim()) {
-      setVoiceStatus('idle');
-      return;
-    }
+  // Transition to LISTENING state and start recording user's prompt
+  const transitionToListening = useCallback(() => {
+    clearTimeout(silenceTimerRef.current);
+    clearTimeout(followUpTimerRef.current);
+    setVoiceState('LISTENING');
+    setLiveTranscript('');
+    addDebugLog('LISTENING', 'Microphone recording user request.');
 
+    // Parse timeout seconds (e.g. "5 seconds" -> 5000 ms)
+    const timeoutMatch = settingsRef.current.activityTimeout.match(/\d+/);
+    const silenceTimeoutMs = timeoutMatch ? Number(timeoutMatch[0]) * 1000 : 5000;
+
+    // Safety timeout in case no speech arrives
+    silenceTimerRef.current = setTimeout(() => {
+      if (voiceStateRef.current === 'LISTENING') {
+        handleSilenceTimeout();
+      }
+    }, silenceTimeoutMs);
+  }, [addDebugLog]);
+
+  // Handle Wake Detected -> Greeting -> Listening sequence
+  const handleWakeWordDetected = useCallback(() => {
+    clearTimeout(silenceTimerRef.current);
+    clearTimeout(followUpTimerRef.current);
+    retryCountRef.current = 0;
+
+    playChime('wake');
+    setVoiceState('WAKE_DETECTED');
+    addDebugLog('WAKE_DETECTED', `Wake hotphrase recognized ("${settingsRef.current.wakeWordText}").`);
+
+    // GREETING transition: say "How can I help you?" within ~200ms
+    setTimeout(() => {
+      setVoiceState('GREETING');
+      addDebugLog('GREETING', 'Speaking greeting: "How can I help you?"');
+      speakText("How can I help you?", 'LISTENING');
+    }, 250);
+  }, [addDebugLog, speakText]);
+
+  // Dispatch transcript to LLM thinking pipeline & Chat view
+  const dispatchToThinking = useCallback((promptText) => {
+    if (!promptText || !promptText.trim()) return;
+
+    clearTimeout(silenceTimerRef.current);
+    setLastTranscript(promptText);
+    setVoiceState('THINKING');
+    addDebugLog('THINKING', `Sending to Ollama/Chat: "${promptText}"`);
     playChime('done');
-    setTaskPrompt(task);
-    setVoiceStatus('processing');
 
     try {
-      sessionStorage.setItem('reteh_pending_voice_task', task);
+      sessionStorage.setItem('reteh_pending_voice_task', promptText.trim());
     } catch {}
 
-    // Dispatch global event so ChatView and App handle navigation & execution
-    window.dispatchEvent(new CustomEvent('reteh-voice-task', { 
-      detail: { task: task.trim(), source: 'voice' } 
+    window.dispatchEvent(new CustomEvent('reteh-voice-task', {
+      detail: { task: promptText.trim(), source: 'voice' }
     }));
-  }, []);
+  }, [addDebugLog]);
 
-  // Safe SpeechRecognition instantiation & restart
-  const startRecognition = useCallback(() => {
-    if (!isListeningRef.current) return;
-    if (isStartingRef.current) return;
+  // Handle Silence Cutoff or Empty Transcription retry
+  const handleSilenceTimeout = useCallback(() => {
+    if (voiceStateRef.current !== 'LISTENING') return;
 
+    if (retryCountRef.current === 0) {
+      retryCountRef.current = 1;
+      setVoiceState('TRANSCRIBING');
+      addDebugLog('TRANSCRIBING', 'Empty input. Prompting user retry once.');
+      speakText("Sorry, I didn't catch that. Please say it again.", 'LISTENING');
+    } else {
+      addDebugLog('IDLE', 'Silence timeout after retry. Returning to IDLE.');
+      playChime('error');
+      setVoiceState('IDLE');
+      setLiveTranscript('');
+      retryCountRef.current = 0;
+    }
+  }, [addDebugLog, speakText]);
+
+  // Speech Recognition Engine initialization & loop
+  const startRecognitionLoop = useCallback(() => {
+    if (typeof window === 'undefined') return;
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setErrorMsg("Voice recognition requires Chrome, Edge, or Safari.");
+      setErrorMessage("Speech recognition requires Chrome, Edge, or Safari.");
       return;
     }
 
-    // Stop existing instance if any
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onend = null;
@@ -268,210 +452,204 @@ export function VoiceAssistantProvider({ children }) {
     }
 
     try {
-      isStartingRef.current = true;
       const rec = new SpeechRec();
       recognitionRef.current = rec;
       rec.continuous = true;
       rec.interimResults = true;
-      rec.lang = 'en-US';
+      rec.lang = settingsRef.current.preferredLanguage.includes('UK') ? 'en-GB' :
+                 settingsRef.current.preferredLanguage.includes('India') ? 'en-IN' :
+                 settingsRef.current.preferredLanguage.includes('Spanish') ? 'es-ES' :
+                 settingsRef.current.preferredLanguage.includes('French') ? 'fr-FR' :
+                 settingsRef.current.preferredLanguage.includes('German') ? 'de-DE' :
+                 settingsRef.current.preferredLanguage.includes('Japanese') ? 'ja-JP' : 'en-US';
 
       rec.onstart = () => {
-        isStartingRef.current = false;
-        setErrorMsg(null);
+        setErrorMessage(null);
       };
 
       rec.onresult = (evt) => {
-        // While RETEH is speaking out loud, ignore audio to avoid feedback
-        if (isSpeakingRef.current) return;
-
-        let currentTranscript = '';
-        for (let i = evt.resultIndex; i < evt.results.length; i++) {
-          currentTranscript += evt.results[i][0].transcript + ' ';
+        // Echo Guard: Do not process recognition while assistant is speaking (unless interrupt is on)
+        if (voiceStateRef.current === 'SPEAKING' && !settingsRef.current.interruptReteh) {
+          return;
         }
-        currentTranscript = currentTranscript.trim();
-        if (!currentTranscript) return;
+
+        let fullTranscript = '';
+        for (let i = evt.resultIndex; i < evt.results.length; i++) {
+          fullTranscript += evt.results[i][0].transcript + ' ';
+        }
+        fullTranscript = fullTranscript.trim();
+        if (!fullTranscript) return;
 
         const isFinal = evt.results[evt.results.length - 1].isFinal;
-        const status = voiceStatusRef.current;
-        const configuredWake = (wakeWordPhrase || 'Hey RETEH').trim();
+        const currentState = voiceStateRef.current;
+        const configuredWake = (settingsRef.current.wakeWordText || 'Hey RETEH').trim();
 
-        // 1. If currently waiting for user's command
-        if (status === 'listening_task') {
-          const commandText = extractCommandText(currentTranscript, configuredWake);
-          const msSinceWake = Date.now() - lastWakeTimestampRef.current;
-
-          // Ignore trailing speech recognition events of the wake word itself
-          if (msSinceWake < 2000 && commandText.length < 2) {
+        // 1. In Test Hotword mode
+        if (testHotwordTimerRef.current) {
+          const lower = fullTranscript.toLowerCase();
+          const targetLower = configuredWake.toLowerCase();
+          if (lower.includes(targetLower) || WAKE_WORD_PATTERN.test(lower)) {
+            clearTimeout(testHotwordTimerRef.current);
+            testHotwordTimerRef.current = null;
+            setTestHotwordResult('heard');
+            playChime('done');
+            addDebugLog('TEST_HOTWORD', `Test hotword verified: "${fullTranscript}"`);
+            setTimeout(() => setTestHotwordResult(null), 3500);
             return;
           }
+        }
 
-          if (commandText.length >= 2) {
+        // 2. In LISTENING or FOLLOW_UP state: capturing the user request
+        if (currentState === 'LISTENING' || currentState === 'FOLLOW_UP') {
+          const commandText = extractCommandText(fullTranscript, configuredWake);
+          if (commandText.length > 0) {
             setLiveTranscript(commandText);
-            clearTimeout(taskTimeoutRef.current);
+
+            // Reset silence cutoff timer on speech detection
+            clearTimeout(silenceTimerRef.current);
+            const timeoutMatch = settingsRef.current.activityTimeout.match(/\d+/);
+            const silenceTimeoutMs = timeoutMatch ? Number(timeoutMatch[0]) * 1000 : 5000;
+
             if (isFinal) {
-              executeVoiceTask(commandText);
+              setVoiceState('TRANSCRIBING');
+              addDebugLog('TRANSCRIBING', `Final transcript captured: "${commandText}"`);
+              dispatchToThinking(commandText);
             } else {
-              taskTimeoutRef.current = setTimeout(() => {
-                executeVoiceTask(commandText);
-              }, 1300);
+              silenceTimerRef.current = setTimeout(() => {
+                if (voiceStateRef.current === 'LISTENING' || voiceStateRef.current === 'FOLLOW_UP') {
+                  setVoiceState('TRANSCRIBING');
+                  addDebugLog('TRANSCRIBING', `Speech pause timeout reached. Transcribing: "${commandText}"`);
+                  dispatchToThinking(commandText);
+                }
+              }, 1200);
             }
           }
           return;
         }
 
-        // 2. Wake Word Pattern Matching
-        const lower = currentTranscript.toLowerCase();
-        const configuredLower = configuredWake.toLowerCase();
-        const matchesHotword = WAKE_WORD_PATTERN.test(lower) || lower.includes(configuredLower);
+        // 3. In IDLE state: listening exclusively for configured wake word
+        if (currentState === 'IDLE') {
+          if (isMicMutedRef.current || !settingsRef.current.autoListen) return;
 
-        if (matchesHotword) {
-          const commandText = extractCommandText(currentTranscript, configuredWake);
+          const lower = fullTranscript.toLowerCase();
+          const targetLower = configuredWake.toLowerCase();
+          const matches = lower.includes(targetLower) || WAKE_WORD_PATTERN.test(lower);
 
-          if (commandText.length >= 3) {
-            // One-Shot Command: "Hey RETEH, explain quantum computing"
-            lastWakeTimestampRef.current = Date.now();
-            playChime('wake');
-            setVoiceStatus('processing');
-            setLiveTranscript(commandText);
-            executeVoiceTask(commandText);
-          } else {
-            // Wake Word alone: "Hey RETEH"
-            lastWakeTimestampRef.current = Date.now();
-            playChime('wake');
-            setVoiceStatus('listening_task');
-            setLiveTranscript('Listening for your task...');
-
-            // Respond aloud: "Hey! How can I help you?"
-            speakText("Hey! How can I help you?", 'listening_task');
-
-            // Timeout after 10 seconds if no command is spoken
-            clearTimeout(taskTimeoutRef.current);
-            taskTimeoutRef.current = setTimeout(() => {
-              if (voiceStatusRef.current === 'listening_task') {
-                setVoiceStatus('idle');
-                setLiveTranscript('');
-              }
-            }, 10000);
+          if (matches) {
+            const trailingCommand = extractCommandText(fullTranscript, configuredWake);
+            if (trailingCommand.length >= 3) {
+              // One-Shot Command: "Hey RETEH what is the weather?"
+              playChime('wake');
+              addDebugLog('WAKE_DETECTED', `One-shot wake word + request: "${trailingCommand}"`);
+              setLiveTranscript(trailingCommand);
+              dispatchToThinking(trailingCommand);
+            } else {
+              // Standard Wake Word alone: "Hey RETEH"
+              handleWakeWordDetected();
+            }
           }
         }
       };
 
       rec.onerror = (evt) => {
-        isStartingRef.current = false;
         if (evt.error === 'not-allowed') {
-          setErrorMsg("Microphone permission required for 'Hey RETEH'.");
-          setIsListening(false);
+          setErrorMessage("Microphone permission required for 'Hey RETEH'.");
         } else if (evt.error !== 'no-speech' && evt.error !== 'aborted') {
           console.warn("Speech recognition notice:", evt.error);
         }
       };
 
       rec.onend = () => {
-        isStartingRef.current = false;
-        // Chrome stops continuous recognition on prolonged silence; automatically restart
-        if (isListeningRef.current) {
+        // Continuous auto-restart when active and unmuted
+        if (!isMicMutedRef.current && settingsRef.current.autoListen) {
           setTimeout(() => {
-            if (isListeningRef.current) {
-              startRecognition();
+            if (!isMicMutedRef.current && settingsRef.current.autoListen) {
+              try { rec.start(); } catch {}
             }
-          }, 300);
+          }, 250);
         }
       };
 
       rec.start();
     } catch (e) {
-      isStartingRef.current = false;
-      console.warn("Error starting speech recognition:", e);
+      console.warn("Speech recognition initialization error:", e);
     }
-  }, [wakeWordPhrase, executeVoiceTask, speakText]);
+  }, [addDebugLog, dispatchToThinking, handleWakeWordDetected]);
 
-  // Manage recognition lifecycle
+  // Initialize Audio & Speech recognition on mount
   useEffect(() => {
-    if (isListening) {
-      startRecognition();
-    } else {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.onend = null;
-          recognitionRef.current.stop();
-        } catch {}
-        recognitionRef.current = null;
-      }
-    }
+    setupAudioStream();
+    startRecognitionLoop();
 
     return () => {
+      cancelSpeaking();
+      clearTimeout(silenceTimerRef.current);
+      clearTimeout(followUpTimerRef.current);
+      clearTimeout(testHotwordTimerRef.current);
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
       if (recognitionRef.current) {
         try {
           recognitionRef.current.onend = null;
-          recognitionRef.current.stop();
+          recognitionRef.current.abort();
         } catch {}
       }
-    };
-  }, [isListening, startRecognition]);
-
-  // Toggle listening state
-  const toggleListening = () => {
-    setIsListening(prev => {
-      const next = !prev;
-      // Save to localStorage
-      try {
-        const stored = localStorage.getItem('reteh_voice_settings');
-        const parsed = stored ? JSON.parse(stored) : {};
-        parsed.autoListen = next;
-        localStorage.setItem('reteh_voice_settings', JSON.stringify(parsed));
-        window.dispatchEvent(new Event('reteh-voice-settings-updated'));
-      } catch {}
-      return next;
-    });
-  };
-
-  // Manual Trigger: simulates saying "Hey RETEH"
-  const triggerWakeWord = () => {
-    lastWakeTimestampRef.current = Date.now();
-    playChime('wake');
-    setVoiceStatus('listening_task');
-    setLiveTranscript('Listening for your task...');
-    speakText("Hey! How can I help you?", 'listening_task');
-
-    clearTimeout(taskTimeoutRef.current);
-    taskTimeoutRef.current = setTimeout(() => {
-      if (voiceStatusRef.current === 'listening_task') {
-        setVoiceStatus('idle');
-        setLiveTranscript('');
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach(t => t.stop());
       }
-    }, 10000);
-  };
+    };
+  }, [setupAudioStream, startRecognitionLoop, cancelSpeaking]);
 
-  const cancelVoiceInteraction = () => {
-    clearTimeout(taskTimeoutRef.current);
-    if (activeAudioRef.current) {
-      activeAudioRef.current.pause();
-      activeAudioRef.current = null;
-    }
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-    isSpeakingRef.current = false;
-    setVoiceStatus('idle');
+  // Test Hotword trigger
+  const testHotword = useCallback(() => {
+    setTestHotwordResult('listening');
+    addDebugLog('TEST_HOTWORD', `Testing hotword detection for "${settingsRef.current.wakeWordText}"... Speak now.`);
+    playChime('wake');
+
+    clearTimeout(testHotwordTimerRef.current);
+    testHotwordTimerRef.current = setTimeout(() => {
+      setTestHotwordResult('failed');
+      addDebugLog('TEST_HOTWORD', 'Test hotword timed out (5s). Try again.');
+      playChime('error');
+      setTimeout(() => setTestHotwordResult(null), 3000);
+    }, 5000);
+  }, [addDebugLog]);
+
+  // Manual Trigger: simulates saying "Hey RETEH" from UI
+  const triggerWakeWord = useCallback(() => {
+    handleWakeWordDetected();
+  }, [handleWakeWordDetected]);
+
+  // Cancel voice interaction
+  const cancelVoiceInteraction = useCallback(() => {
+    cancelSpeaking();
+    clearTimeout(silenceTimerRef.current);
+    clearTimeout(followUpTimerRef.current);
+    retryCountRef.current = 0;
+    setVoiceState('IDLE');
     setLiveTranscript('');
-  };
+    addDebugLog('IDLE', 'Voice interaction cancelled by user.');
+  }, [cancelSpeaking, addDebugLog]);
 
   return (
     <VoiceAssistantContext.Provider value={{
-      wakeWordPhrase,
-      setWakeWordPhrase,
-      isListening,
-      setIsListening,
-      toggleListening,
-      triggerWakeWord,
-      voiceStatus,
-      setVoiceStatus,
+      settings,
+      updateVoiceSettings,
+      voiceState,
+      setVoiceState,
+      isMicMuted,
+      toggleMicMute,
       liveTranscript,
-      taskPrompt,
-      errorMsg,
+      lastTranscript,
+      micAudioLevel,
+      errorMessage,
+      debugLogs,
+      testHotwordResult,
+      testHotword,
+      triggerWakeWord,
       cancelVoiceInteraction,
       speakText,
-      executeVoiceTask
+      dispatchToThinking,
+      cleanTextForSpeech
     }}>
       {children}
     </VoiceAssistantContext.Provider>
@@ -487,32 +665,41 @@ export function VoiceAssistantHUD() {
   const context = useContext(VoiceAssistantContext);
   if (!context) return null;
 
-  const { voiceStatus, liveTranscript, cancelVoiceInteraction } = context;
+  const { voiceState, liveTranscript, cancelVoiceInteraction } = context;
 
-  if (voiceStatus === 'idle') return null;
+  if (voiceState === 'IDLE') return null;
+
+  const stateLabels = {
+    WAKE_DETECTED: 'Hey RETEH: Active',
+    GREETING: 'Greeting...',
+    LISTENING: 'Listening for your request...',
+    TRANSCRIBING: 'Transcribing speech...',
+    THINKING: 'Thinking...',
+    SPEAKING: 'Speaking response...',
+    FOLLOW_UP: 'Listening for follow-up (8s)...'
+  };
 
   return (
     <div style={{
       position: 'fixed',
-      top: '24px',
+      top: '20px',
       left: '50%',
       transform: 'translateX(-50%)',
       zIndex: 9999,
       display: 'flex',
       alignItems: 'center',
       gap: '14px',
-      padding: '12px 22px',
+      padding: '12px 20px',
       borderRadius: 'var(--radius-full)',
-      background: 'rgba(17, 10, 35, 0.88)',
+      background: 'rgba(15, 12, 28, 0.92)',
       backdropFilter: 'blur(16px)',
-      border: '1px solid rgba(139, 92, 246, 0.4)',
+      border: '1px solid rgba(139, 92, 246, 0.45)',
       boxShadow: '0 8px 32px rgba(139, 92, 246, 0.35)',
       color: '#ffffff',
-      animation: 'fadeIn 0.25s ease',
-      maxWidth: '520px',
-      minWidth: '320px'
+      animation: 'fadeIn 0.2s ease',
+      maxWidth: '540px',
+      minWidth: '340px'
     }}>
-      {/* Animated Glowing Mic Orb */}
       <div style={{
         position: 'relative',
         display: 'flex',
@@ -521,27 +708,23 @@ export function VoiceAssistantHUD() {
         width: '36px',
         height: '36px',
         borderRadius: '50%',
-        background: 'var(--accent-gradient)',
-        boxShadow: '0 0 16px rgba(139, 92, 246, 0.6)',
+        background: 'linear-gradient(135deg, #8b5cf6, #6366f1)',
+        boxShadow: '0 0 16px rgba(139, 92, 246, 0.65)',
         flexShrink: 0
       }}>
-        {voiceStatus === 'processing' ? (
+        {voiceState === 'THINKING' || voiceState === 'TRANSCRIBING' ? (
           <Loader2 size={18} className="spin" color="#ffffff" />
-        ) : voiceStatus === 'speaking' ? (
+        ) : voiceState === 'SPEAKING' ? (
           <Volume2 size={18} color="#ffffff" />
         ) : (
           <Mic size={18} color="#ffffff" />
         )}
       </div>
 
-      {/* Status Details */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: '#c084fc' }}>
           <Sparkles size={13} />
-          {voiceStatus === 'wake_detected' && "Hey RETEH Awakened"}
-          {voiceStatus === 'listening_task' && "Listening for your task..."}
-          {voiceStatus === 'processing' && "RETEH is working on your task..."}
-          {voiceStatus === 'speaking' && "RETEH Speaking Response..."}
+          <span>{stateLabels[voiceState] || 'Hey RETEH'}</span>
         </div>
         <div style={{
           fontSize: '0.85rem',
@@ -551,12 +734,16 @@ export function VoiceAssistantHUD() {
           overflow: 'hidden',
           textOverflow: 'ellipsis'
         }}>
-          {liveTranscript || (voiceStatus === 'listening_task' ? 'Say what you want RETEH to do...' : 'Processing...')}
+          {liveTranscript || (
+            voiceState === 'LISTENING' ? 'Speak your command...' :
+            voiceState === 'FOLLOW_UP' ? 'Ask a follow-up without wake word...' :
+            'Processing...'
+          )}
         </div>
       </div>
 
-      {/* Dismiss / Cancel Button */}
       <button
+        type="button"
         onClick={cancelVoiceInteraction}
         style={{
           background: 'rgba(255, 255, 255, 0.08)',

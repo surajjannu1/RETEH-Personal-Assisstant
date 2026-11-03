@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
 import { sendChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchSkills, generateSpeechUrl, fetchGithubStatus } from '../../services/api';
 import { 
   Search, 
@@ -1187,6 +1188,7 @@ function getGreeting() {
 
 export default function ChatView() {
   const { accentId, themeMode } = useTheme();
+  const voiceAssistant = useVoiceAssistant();
 
   const [activeConvId, setActiveConvId] = useState(() => {
     return localStorage.getItem('reteh_active_conv_id') || 'new';
@@ -2135,7 +2137,11 @@ export default function ChatView() {
       setMessages(prev => [...(Array.isArray(prev) ? prev : []), aiMessage]);
 
       if (isVoice) {
-        handleToggleSpeak(aiMessage.id, aiMessage.text);
+        if (voiceAssistant?.speakText) {
+          voiceAssistant.speakText(aiMessage.text, 'FOLLOW_UP');
+        } else {
+          handleToggleSpeak(aiMessage.id, aiMessage.text);
+        }
       }
 
       // Refresh conversation list from backend
