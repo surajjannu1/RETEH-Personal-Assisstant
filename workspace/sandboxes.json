@@ -1,0 +1,10 @@
+[
+  {
+    "id": "docker-sandbox-01",
+    "desc": "Strategy A: Ephemeral Container (reteh-sandbox:latest)",
+    "env": "Docker / WSL2",
+    "status": "Running",
+    "created": "Daemon Online",
+    "expires": "Auto-pruned per execution"
+  }
+]

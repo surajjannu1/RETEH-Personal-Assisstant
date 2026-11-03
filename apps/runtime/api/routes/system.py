@@ -23,25 +23,38 @@ DEFAULT_ENVIRONMENTS = [
     {"name": "Development", "tag": "", "version": "reteh-dev-03 • v2.4.0", "status": "Idle", "cpu": "4%", "ram": "21%", "last": "15m ago"},
 ]
 
-DEFAULT_SANDBOXES = [
-    {"id": "sandbox-7f2a1b", "desc": "Test API integration", "env": "Production", "status": "Running", "created": "30m ago", "expires": "2h 30m"},
-    {"id": "sandbox-a9d3c4", "desc": "Data processing test", "env": "Staging", "status": "Running", "created": "1h ago", "expires": "3h 45m"},
-    {"id": "sandbox-c5e8f1", "desc": "Model evaluation", "env": "Development", "status": "Stopped", "created": "2h ago", "expires": "Expired"},
-]
-
-
 def load_sandboxes() -> List[Dict[str, Any]]:
+    sandboxes: List[Dict[str, Any]] = []
+
+    # Authentic Docker Sandbox Runtime
+    try:
+        from apps.runtime.tools.sandbox import docker_sandbox
+        is_docker_up = docker_sandbox.is_available() and docker_sandbox.is_image_available()
+        sandboxes.append({
+            "id": "docker-sandbox-01",
+            "desc": "Strategy A: Ephemeral Container (reteh-sandbox:latest)",
+            "env": "Docker / WSL2",
+            "status": "Running" if is_docker_up else "Stopped",
+            "created": "Daemon Online" if is_docker_up else "Daemon Offline",
+            "expires": "Auto-pruned per execution"
+        })
+    except Exception:
+        pass
+
+    # Include any real persistent execution history from disk (filtering out old mock entries)
     if SANDBOXES_FILE.exists():
         try:
             with open(SANDBOXES_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, list):
-                    return data
+                    for item in data:
+                        if item.get("id") not in ["docker-sandbox-01", "sandbox-7f2a1b", "sandbox-a9d3c4", "sandbox-c5e8f1"]:
+                            sandboxes.append(item)
         except Exception:
             pass
-    # Initialize default
-    save_sandboxes(DEFAULT_SANDBOXES)
-    return list(DEFAULT_SANDBOXES)
+
+    save_sandboxes(sandboxes)
+    return sandboxes
 
 
 def save_sandboxes(sandboxes: List[Dict[str, Any]]):
@@ -93,6 +106,8 @@ async def system_status():
     sandboxes = load_sandboxes()
     environments = load_environments()
 
+    active_sandboxes_count = len([s for s in sandboxes if s.get("status") == "Running"])
+
     return {
         "runtime_active": True,
         "environment": settings.env,
@@ -105,8 +120,8 @@ async def system_status():
         "stats": {
             "active_environments": len([e for e in environments if e.get("status") == "Running"]),
             "total_environments": len(environments),
-            "active_sandboxes": len([s for s in sandboxes if s.get("status") == "Running"]),
-            "total_sandboxes": len(sandboxes)
+            "active_sandboxes": active_sandboxes_count,
+            "total_sandboxes": active_sandboxes_count
         },
         "workspace": str(settings.workspace_dir)
     }
@@ -276,6 +291,10 @@ async def get_system_logs(
 
 
 @router.post("/logs/clear")
+async def clear_system_logs():
+    """Clears runtime log ring buffer."""
+    runtime_logging.clear()
+    return {"status": "cleared"}
 async def clear_system_logs():
     """Clears runtime log ring buffer."""
     runtime_logging.clear()

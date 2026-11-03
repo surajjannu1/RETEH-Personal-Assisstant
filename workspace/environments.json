@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Production",
+    "tag": "Primary",
+    "version": "reteh-prod-01 \u2022 v2.4.1",
+    "status": "Running",
+    "cpu": "18%",
+    "ram": "58%",
+    "last": "2m ago"
+  },
+  {
+    "name": "Staging Environment",
+    "tag": "",
+    "version": "reteh-staging-02 \u2022 v2.4.1",
+    "status": "Running",
+    "cpu": "32%",
+    "ram": "67%",
+    "last": "5m ago"
+  },
+  {
+    "name": "Development",
+    "tag": "",
+    "version": "reteh-dev-03 \u2022 v2.4.0",
+    "status": "Idle",
+    "cpu": "4%",
+    "ram": "21%",
+    "last": "15m ago"
+  }
+]

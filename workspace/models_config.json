@@ -1,0 +1,20 @@
+{
+  "settings": {
+    "ollama_host": "http://localhost:11434",
+    "default_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "embedding_model": "nomic-embed-text",
+    "openai_key": "sk-proj-••••••••••••••••••••••••",
+    "anthropic_key": "sk-ant-api03-••••••••••••••••••••••••"
+  },
+  "models": [
+    {
+      "name": "NVIDIA Nemotron 3.5 Lightning",
+      "badge": "Active Default",
+      "tag": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "provider": "NVIDIA NIM",
+      "status": "Enabled",
+      "perf": "99%",
+      "lastUsed": "Just now"
+    }
+  ]
+}

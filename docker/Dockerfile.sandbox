@@ -1,0 +1,26 @@
+# Lightweight, unprivileged Python & Node sandbox for RETEH AI Assistant
+FROM python:3.11-slim
+
+# Avoid prompts from apt
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install common development utilities
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    bash \
+    jq \
+    nodejs \
+    npm \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create unprivileged sandbox user (UID 1000)
+RUN useradd -m -u 1000 -s /bin/bash sandboxuser
+
+# Prepare workspace directory with permissions for sandboxuser
+RUN mkdir -p /workspace && chown -R sandboxuser:sandboxuser /workspace
+
+USER sandboxuser
+WORKDIR /workspace
+
+CMD ["/bin/bash"]

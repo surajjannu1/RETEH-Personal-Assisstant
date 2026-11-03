@@ -42,3 +42,12 @@ dist/
 model_router_settings.json
 model_router_settings.json.*
 
+# Database WAL & Shared Memory
+*.db-shm
+*.db-wal
+
+# Local Authentication & Temp Secrets
+workspace/*_auth.json
+.junie/
+.local/
+
