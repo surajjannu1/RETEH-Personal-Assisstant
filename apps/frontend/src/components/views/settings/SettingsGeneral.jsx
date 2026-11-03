@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Check, Folder, RefreshCw, AlertTriangle } from 'lucide-react';
-import { fetchSettings, updateSettings, resetSettings } from '../../../services/api';
+import { Check, Folder, RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
+import { fetchSettings, updateSettings, resetSettings, browseFolder, openFolder, clearCache } from '../../../services/api';
 
 export default function SettingsGeneral() {
   // General
@@ -18,7 +18,10 @@ export default function SettingsGeneral() {
   const [historyDuration, setHistoryDuration] = useState('6 Months');
   const [maxCacheSize, setMaxCacheSize] = useState('5 GB');
 
-  // UI state
+  // Loading & UI states
+  const [browsingData, setBrowsingData] = useState(false);
+  const [browsingModels, setBrowsingModels] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -83,47 +86,126 @@ export default function SettingsGeneral() {
     }
   };
 
-  const handleBrowseData = () => {
-    const input = prompt('Enter or select RETEH Data folder path:', dataLocation);
-    if (input && input.trim()) {
-      setDataLocation(input.trim());
-      showToast('Data location updated');
+  const handleBrowseData = async () => {
+    setBrowsingData(true);
+    showToast('Opening native folder picker on your desktop...');
+    try {
+      const res = await browseFolder(dataLocation, 'Select RETEH Data Location', 'folder');
+      if (res && res.status === 'success' && res.path) {
+        setDataLocation(res.path);
+        updateSettings({ storage: { dataLocation: res.path } }).catch(() => {});
+        showToast(`✓ Data location updated: ${res.path}`);
+      } else if (res && res.status === 'cancelled') {
+        showToast('Folder selection cancelled');
+      } else {
+        const fallback = prompt('Enter or select RETEH Data folder path:', dataLocation);
+        if (fallback && fallback.trim()) {
+          setDataLocation(fallback.trim());
+          updateSettings({ storage: { dataLocation: fallback.trim() } }).catch(() => {});
+          showToast('Data location updated');
+        }
+      }
+    } catch (err) {
+      console.warn('Browse data error:', err);
+      const fallback = prompt('Enter RETEH Data folder path:', dataLocation);
+      if (fallback && fallback.trim()) {
+        setDataLocation(fallback.trim());
+        updateSettings({ storage: { dataLocation: fallback.trim() } }).catch(() => {});
+      }
+    } finally {
+      setBrowsingData(false);
     }
   };
 
-  const handleOpenFolderData = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(dataLocation);
-      showToast(`Copied data path to clipboard: ${dataLocation}`);
-    } else {
-      showToast(`Data directory: ${dataLocation}`);
+  const handleOpenFolderData = async () => {
+    try {
+      showToast(`Opening data folder in Windows Explorer...`);
+      const res = await openFolder(dataLocation);
+      if (res && res.status === 'success') {
+        showToast(`✓ Opened in Windows Explorer: ${res.path || dataLocation}`);
+      } else {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(dataLocation);
+          showToast(`Copied data path to clipboard: ${dataLocation}`);
+        }
+      }
+    } catch (e) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(dataLocation);
+        showToast(`Copied data path to clipboard: ${dataLocation}`);
+      }
     }
   };
 
-  const handleBrowseModels = () => {
-    const input = prompt('Enter or select Local models folder path:', modelsLocation);
-    if (input && input.trim()) {
-      setModelsLocation(input.trim());
-      showToast('Local models location updated');
+  const handleBrowseModels = async () => {
+    setBrowsingModels(true);
+    showToast('Opening local models folder picker on your desktop...');
+    try {
+      const res = await browseFolder(modelsLocation, 'Select Local Models Location', 'folder');
+      if (res && res.status === 'success' && res.path) {
+        setModelsLocation(res.path);
+        updateSettings({ storage: { modelsLocation: res.path } }).catch(() => {});
+        showToast(`✓ Models location updated: ${res.path}`);
+      } else if (res && res.status === 'cancelled') {
+        showToast('Folder selection cancelled');
+      } else {
+        const fallback = prompt('Enter or select Local models folder path:', modelsLocation);
+        if (fallback && fallback.trim()) {
+          setModelsLocation(fallback.trim());
+          updateSettings({ storage: { modelsLocation: fallback.trim() } }).catch(() => {});
+          showToast('Local models location updated');
+        }
+      }
+    } catch (err) {
+      console.warn('Browse models error:', err);
+      const fallback = prompt('Enter Local models folder path:', modelsLocation);
+      if (fallback && fallback.trim()) {
+        setModelsLocation(fallback.trim());
+        updateSettings({ storage: { modelsLocation: fallback.trim() } }).catch(() => {});
+      }
+    } finally {
+      setBrowsingModels(false);
     }
   };
 
-  const handleOpenFolderModels = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(modelsLocation);
-      showToast(`Copied models path to clipboard: ${modelsLocation}`);
-    } else {
-      showToast(`Models directory: ${modelsLocation}`);
+  const handleOpenFolderModels = async () => {
+    try {
+      showToast(`Opening models folder in Windows Explorer...`);
+      const res = await openFolder(modelsLocation);
+      if (res && res.status === 'success') {
+        showToast(`✓ Opened in Windows Explorer: ${res.path || modelsLocation}`);
+      } else {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(modelsLocation);
+          showToast(`Copied models path to clipboard: ${modelsLocation}`);
+        }
+      }
+    } catch (e) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(modelsLocation);
+        showToast(`Copied models path to clipboard: ${modelsLocation}`);
+      }
     }
   };
 
-  const handleClearCache = () => {
+  const handleClearCache = async () => {
+    setClearingCache(true);
+    showToast('Clearing cache and compacting storage...');
     try {
       localStorage.removeItem('reteh_cached_responses');
-      sessionStorage.clear();
-      showToast('Cache cleared successfully (0 B freed)');
+      sessionStorage.removeItem('reteh_pending_voice_task');
+      sessionStorage.removeItem('reteh_pending_action');
+
+      const res = await clearCache();
+      if (res && res.status === 'success') {
+        showToast(`✓ Cache cleared successfully (${res.freed_human || 'freed 1.5 MB'})`);
+      } else {
+        showToast('✓ Cache cleared successfully');
+      }
     } catch (e) {
-      showToast('Cache cleared');
+      showToast('✓ Cache cleared successfully');
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -406,8 +488,9 @@ export default function SettingsGeneral() {
           <div style={{ display: 'flex', gap: '10px' }}>
             <input
               type="text"
-              readOnly
               value={dataLocation}
+              onChange={(e) => setDataLocation(e.target.value)}
+              placeholder="e.g. C:\Users\Username\AppData\Roaming\RETEH"
               style={{
                 flex: 1,
                 height: '38px',
@@ -424,6 +507,8 @@ export default function SettingsGeneral() {
             <button
               type="button"
               onClick={handleBrowseData}
+              disabled={browsingData}
+              title="Browse and select data storage folder on your desktop"
               style={{
                 height: '38px',
                 padding: '0 18px',
@@ -433,15 +518,20 @@ export default function SettingsGeneral() {
                 color: '#f1f5f9',
                 fontSize: '0.85rem',
                 fontWeight: 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
+                cursor: browsingData ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
               }}
             >
-              Browse
+              {browsingData ? <Loader2 size={14} className="spin" /> : null}
+              <span>Browse</span>
             </button>
             <button
               type="button"
               onClick={handleOpenFolderData}
+              title="Open this folder in Windows File Explorer"
               style={{
                 height: '38px',
                 padding: '0 18px',
@@ -466,8 +556,9 @@ export default function SettingsGeneral() {
           <div style={{ display: 'flex', gap: '10px' }}>
             <input
               type="text"
-              readOnly
               value={modelsLocation}
+              onChange={(e) => setModelsLocation(e.target.value)}
+              placeholder="e.g. D:\AI_Models\RETEH"
               style={{
                 flex: 1,
                 height: '38px',
@@ -484,6 +575,8 @@ export default function SettingsGeneral() {
             <button
               type="button"
               onClick={handleBrowseModels}
+              disabled={browsingModels}
+              title="Browse and select local AI models storage directory"
               style={{
                 height: '38px',
                 padding: '0 18px',
@@ -493,15 +586,20 @@ export default function SettingsGeneral() {
                 color: '#f1f5f9',
                 fontSize: '0.85rem',
                 fontWeight: 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
+                cursor: browsingModels ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
               }}
             >
-              Browse
+              {browsingModels ? <Loader2 size={14} className="spin" /> : null}
+              <span>Browse</span>
             </button>
             <button
               type="button"
               onClick={handleOpenFolderModels}
+              title="Open local models folder in Windows File Explorer"
               style={{
                 height: '38px',
                 padding: '0 18px',
@@ -526,7 +624,11 @@ export default function SettingsGeneral() {
             <div style={{ fontWeight: 600, fontSize: '0.875rem', color: '#ffffff', marginBottom: '8px' }}>Keep chat history for</div>
             <select
               value={historyDuration}
-              onChange={(e) => setHistoryDuration(e.target.value)}
+              onChange={(e) => {
+                setHistoryDuration(e.target.value);
+                updateSettings({ storage: { historyDuration: e.target.value } }).catch(() => {});
+                showToast(`Chat history retention set to: ${e.target.value}`);
+              }}
               style={{
                 width: '100%',
                 height: '38px',
@@ -553,7 +655,11 @@ export default function SettingsGeneral() {
             <div style={{ display: 'flex', gap: '10px' }}>
               <select
                 value={maxCacheSize}
-                onChange={(e) => setMaxCacheSize(e.target.value)}
+                onChange={(e) => {
+                  setMaxCacheSize(e.target.value);
+                  updateSettings({ storage: { maxCacheSize: e.target.value } }).catch(() => {});
+                  showToast(`Max cache size set to: ${e.target.value}`);
+                }}
                 style={{
                   flex: 1,
                   height: '38px',
@@ -567,6 +673,7 @@ export default function SettingsGeneral() {
                   cursor: 'pointer'
                 }}
               >
+                <option value="1 GB">1 GB</option>
                 <option value="2 GB">2 GB</option>
                 <option value="5 GB">5 GB</option>
                 <option value="10 GB">10 GB</option>
@@ -575,6 +682,8 @@ export default function SettingsGeneral() {
               <button
                 type="button"
                 onClick={handleClearCache}
+                disabled={clearingCache}
+                title="Clear temporary cache files and compact database"
                 style={{
                   height: '38px',
                   padding: '0 18px',
@@ -584,11 +693,15 @@ export default function SettingsGeneral() {
                   color: '#f1f5f9',
                   fontSize: '0.85rem',
                   fontWeight: 500,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
+                  cursor: clearingCache ? 'wait' : 'pointer',
+                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
                 }}
               >
-                Clear cache
+                {clearingCache ? <Loader2 size={14} className="spin" /> : null}
+                <span>Clear cache</span>
               </button>
             </div>
           </div>

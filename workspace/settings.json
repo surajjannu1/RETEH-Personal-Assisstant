@@ -21,11 +21,21 @@
     "voiceName": "Natural Echo (Female)",
     "autoSendOnSpeechPause": true,
     "voiceProvider": "Edge-TTS",
-    "selectedVoice": "en-US-JennyNeural",
+    "selectedVoice": "en-US-ChristopherNeural",
     "speechSpeed": 0.8,
     "volume": 85,
     "speakingStyle": "Natural",
-    "wakeWord": "Hey RETEH"
+    "wakeWord": "Hey RETEH",
+    "inputDevice": "Communications - Microphone Array (Intel® Smart Sound Technology for Digital Microphones)",
+    "inputSensitivity": 75,
+    "autoListen": true,
+    "noiseSuppression": true,
+    "wakeWordText": "Hey RETEH",
+    "interruptReteh": true,
+    "autoStopResponse": true,
+    "activityTimeout": "5 seconds",
+    "preferredLanguage": "English (US)",
+    "responseFormat": "Conversational"
   },
   "notifications": {
     "desktopNotifications": true,
@@ -38,5 +48,11 @@
     "localProcessingOnly": false,
     "analyticsOptOut": true,
     "autoClearCacheDays": 30
+  },
+  "storage": {
+    "dataLocation": "C:\\RETEH_Test_Data",
+    "modelsLocation": "D:\\RETEH_Test_Models",
+    "historyDuration": "1 Year",
+    "maxCacheSize": "10 GB"
   }
 }
