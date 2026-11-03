@@ -14,7 +14,22 @@ class ToolSandbox:
         self.workspace_path.mkdir(parents=True, exist_ok=True)
 
     def validate_path(self, target_path: str | Path) -> Path:
-        resolved = Path(target_path).resolve() if Path(target_path).is_absolute() else (self.workspace_path / target_path).resolve()
+        str_path = str(target_path).strip().replace("\\", "/")
+        if str_path.startswith("./"):
+            str_path = str_path[2:]
+        if str_path.startswith("workspace/"):
+            str_path = str_path[10:]
+        elif str_path.startswith("/workspace/"):
+            str_path = str_path[11:]
+        elif str_path in ("workspace", "/workspace"):
+            str_path = "."
+        str_path = str_path.lstrip("/")
+
+        p = Path(str_path)
+        if p.is_absolute():
+            resolved = p.resolve()
+        else:
+            resolved = (self.workspace_path / p).resolve()
         
         # Check path traversal
         try:

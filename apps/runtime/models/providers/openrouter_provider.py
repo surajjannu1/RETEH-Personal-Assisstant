@@ -4,6 +4,7 @@ import httpx
 from typing import List, Dict, Any, AsyncGenerator
 from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
+from apps.runtime.models.key_store import get_provider_api_key
 
 class OpenRouterProvider(BaseModelProvider):
     """OpenRouter Provider (unified access to hundreds of models: anthropic/claude-3.5-sonnet, meta-llama/llama-3.3-70b-instruct, etc.)"""
@@ -17,7 +18,7 @@ class OpenRouterProvider(BaseModelProvider):
 
     @property
     def api_key(self) -> str | None:
-        return os.getenv("OPENROUTER_API_KEY")
+        return get_provider_api_key("openrouter", self.default_model)
 
     async def is_available(self) -> bool:
         return bool(self.api_key and len(self.api_key.strip()) > 5)
@@ -32,8 +33,9 @@ class OpenRouterProvider(BaseModelProvider):
     ) -> ModelResponse:
         start_time = time.time()
         target_model = model or self.default_model
+        active_key = get_provider_api_key("openrouter", target_model) or self.api_key
 
-        if not await self.is_available():
+        if not active_key or len(active_key.strip()) <= 5:
             last_user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "Hello")
             elapsed = (time.time() - start_time) * 1000
             return ModelResponse(
@@ -45,7 +47,7 @@ class OpenRouterProvider(BaseModelProvider):
 
         try:
             headers = {
-                "Authorization": f"Bearer {self.api_key}",
+                "Authorization": f"Bearer {active_key}",
                 "HTTP-Referer": "https://mj-agent.internal",
                 "X-Title": "MJ Autonomous Agent",
                 "Content-Type": "application/json"

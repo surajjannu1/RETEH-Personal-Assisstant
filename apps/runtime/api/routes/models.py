@@ -7,6 +7,7 @@ from typing import List, Optional, Dict, Any, Set
 from apps.runtime.models.router import model_router
 from apps.runtime.models.config_store import config_store
 from apps.runtime.models.token_tracker import token_tracker
+from apps.runtime.models.key_store import key_store, get_provider_api_key, mask_api_key
 
 router = APIRouter(prefix="/api/models", tags=["Models"])
 
@@ -44,106 +45,8 @@ CATALOG_MODELS: List[Dict[str, Any]] = [
         "provider": "NVIDIA NIM",
         "provider_id": "nvidia",
         "lastUsed": "Just now"
-    },
-    {
-        "name": "Llama 3.1 8B Instruct",
-        "badge": "Local",
-        "tag": "llama3.1:8b",
-        "provider": "Local Ollama",
-        "provider_id": "ollama",
-        "lastUsed": "1h ago"
-    },
-    {
-        "name": "Mistral Nemo 12B",
-        "badge": "Local",
-        "tag": "mistral-nemo",
-        "provider": "Local Ollama",
-        "provider_id": "ollama",
-        "lastUsed": "3h ago"
-    },
-    {
-        "name": "Qwen 2.5 Coder 14B",
-        "badge": "Local",
-        "tag": "qwen2.5-coder:14b",
-        "provider": "Local Ollama",
-        "provider_id": "ollama",
-        "lastUsed": "5h ago"
-    },
-    {
-        "name": "GPT-4o",
-        "badge": None,
-        "tag": "gpt-4o",
-        "provider": "OpenAI",
-        "provider_id": "openai",
-        "lastUsed": "Yesterday"
-    },
-    {
-        "name": "GPT-4o Mini",
-        "badge": None,
-        "tag": "gpt-4o-mini",
-        "provider": "OpenAI",
-        "provider_id": "openai",
-        "lastUsed": "Yesterday"
-    },
-    {
-        "name": "Claude 3.5 Sonnet",
-        "badge": None,
-        "tag": "claude-3-5-sonnet",
-        "provider": "Anthropic",
-        "provider_id": "anthropic",
-        "lastUsed": "2d ago"
-    },
-    {
-        "name": "Claude 3.5 Haiku",
-        "badge": None,
-        "tag": "claude-3-5-haiku",
-        "provider": "Anthropic",
-        "provider_id": "anthropic",
-        "lastUsed": "3d ago"
-    },
-    {
-        "name": "DeepSeek V3",
-        "badge": None,
-        "tag": "deepseek-v3",
-        "provider": "DeepSeek",
-        "provider_id": "deepseek",
-        "lastUsed": "4d ago"
-    },
-    {
-        "name": "Gemini 1.5 Pro",
-        "badge": None,
-        "tag": "gemini-1.5-pro",
-        "provider": "Google",
-        "provider_id": "google",
-        "lastUsed": "5d ago"
-    },
-    {
-        "name": "Gemini 2.0 Flash",
-        "badge": None,
-        "tag": "gemini-2.0-flash",
-        "provider": "Google",
-        "provider_id": "google",
-        "lastUsed": "5d ago"
-    },
-    {
-        "name": "Llama 3.3 70B Versatile",
-        "badge": None,
-        "tag": "llama-3.3-70b-versatile",
-        "provider": "Groq",
-        "provider_id": "groq",
-        "lastUsed": "1w ago"
-    },
-    {
-        "name": "Mistral Large",
-        "badge": None,
-        "tag": "mistral-large-latest",
-        "provider": "Mistral",
-        "provider_id": "mistral",
-        "lastUsed": "1w ago"
     }
 ]
-
-CUSTOM_MODELS: List[Dict[str, Any]] = []
 
 DISABLED_MODELS: Set[str] = set()
 ENABLED_MODELS: Set[str] = set()
@@ -159,7 +62,7 @@ CURRENT_SETTINGS = {
     "ollama_host": "http://localhost:11434",
     "fallback_ollama_host": "http://localhost:11434",
     "default_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "secondary_model": "mistral-nemo",
+    "secondary_model": "none",
     "embedding_model": "nomic-embed-text"
 }
 
@@ -172,42 +75,33 @@ if _snap.fallback_ollama_host:
     CURRENT_SETTINGS["fallback_ollama_host"] = _snap.fallback_ollama_host
     CURRENT_SETTINGS["ollama_host"] = _snap.fallback_ollama_host
 
+# Register all vault models into model router registry on server startup
+for m in key_store.get_all_models():
+    m_tag = m.get("tag")
+    m_pid = m.get("provider_id")
+    if m_tag and m_pid:
+        try:
+            model_router.registry.map_model_to_provider(m_tag, m_pid)
+        except Exception:
+            pass
+
+
 def check_api_key_availability(provider_id: str, tag: str, custom_key: Optional[str] = None) -> bool:
     """Checks whether the provider or model has an active, valid API key or reachable endpoint."""
     if custom_key and len(str(custom_key).strip()) > 5:
         return True
     pid = provider_id.strip().lower()
+    if pid in ("ollama", "local", "local ollama"):
+        return True
 
-    try:
-        import dotenv
-        dotenv.load_dotenv(override=True)
-    except Exception:
-        pass
+    key = get_provider_api_key(pid, tag)
+    if key and len(key.strip()) > 5:
+        return True
 
-    if pid in ("openai",):
-        k = os.getenv("OPENAI_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("anthropic",):
-        k = os.getenv("ANTHROPIC_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("google", "gemini"):
-        k = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("groq",):
-        k = os.getenv("GROQ_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("deepseek",):
-        k = os.getenv("DEEPSEEK_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("mistral",):
-        k = os.getenv("MISTRAL_API_KEY")
-        return bool(k and len(k.strip()) > 5)
-    elif pid in ("nvidia", "nvidia nim"):
-        k = os.getenv("NVIDIA_API_KEY")
-        return bool((k and len(k.strip()) > 5) or tag == CURRENT_SETTINGS.get("default_model"))
-    elif pid in ("ollama", "local", "local ollama"):
+    if pid in ("nvidia", "nvidia nim") and tag == CURRENT_SETTINGS.get("default_model"):
         return True
     return False
+
 
 @router.get("")
 async def get_models():
@@ -216,7 +110,9 @@ async def get_models():
     avg_latency = primary_metrics.avg_latency_ms if primary_metrics.avg_latency_ms > 0 else (primary_metrics.last_latency_ms or 0.0)
     avg_display = f"{int(round(avg_latency))}ms" if avg_latency > 0 else "~350ms"
 
-    all_raw = CATALOG_MODELS + CUSTOM_MODELS
+    # Merge CATALOG_MODELS and persisted vault models
+    stored_models = key_store.get_all_models()
+    all_raw = CATALOG_MODELS + stored_models
     models_out: List[Dict[str, Any]] = []
 
     for item in all_raw:
@@ -224,8 +120,21 @@ async def get_models():
         tag = m.get("tag", "")
         pid = m.get("provider_id", m.get("provider", ""))
 
-        has_key = check_api_key_availability(pid, tag, m.get("apiKey"))
+        # Resolve raw key securely via unified lookup
+        raw_key = get_provider_api_key(pid, tag)
+        has_key = bool(raw_key and len(raw_key.strip()) > 5)
+        if pid.strip().lower() in ("ollama", "local", "local ollama"):
+            has_key = True
+        elif pid.strip().lower() in ("nvidia", "nvidia nim") and tag == primary_model:
+            has_key = True
+
         m["key_available"] = has_key
+
+        # MASKING: Never return full key. Return only masked value like 'sk-...abcd'.
+        masked = mask_api_key(raw_key)
+        m["apiKey"] = masked
+        m["masked_key"] = masked
+        m.pop("encrypted_api_key", None)
 
         # Assign status: Explicit user override takes priority, otherwise based on API key availability
         if tag in DISABLED_MODELS:
@@ -274,17 +183,19 @@ async def get_models():
         "models": models_out
     }
 
+
 @router.get("/token-metrics")
 async def get_token_metrics(model: Optional[str] = None):
     """Returns real-time tokens available and token usage metrics."""
     if model:
         is_enabled = model not in DISABLED_MODELS
         return token_tracker.get_metrics(model, is_enabled=is_enabled)
-    all_models = CATALOG_MODELS + CUSTOM_MODELS
+    all_models = CATALOG_MODELS + key_store.get_all_models()
     return {
         m["tag"]: token_tracker.get_metrics(m["tag"], is_enabled=(m["tag"] not in DISABLED_MODELS))
         for m in all_models
     }
+
 
 @router.post("/status")
 async def update_model_status(req: ModelStatusUpdate):
@@ -307,6 +218,7 @@ async def update_model_status(req: ModelStatusUpdate):
         "model_status": "Disabled" if norm_tag in DISABLED_MODELS else "Enabled"
     }
 
+
 @router.get("/latency")
 async def get_model_latency(model: Optional[str] = None, probe: bool = False):
     """Returns real-time E2E latency metrics calculated for the primary model."""
@@ -327,28 +239,45 @@ async def get_model_latency(model: Optional[str] = None, probe: bool = False):
         "is_live": True
     }
 
+
 @router.post("")
 async def add_model(req: AddModelRequest):
+    """
+    Saves or updates a model and its encrypted API key on disk in workspace/models_vault.json.
+    An empty api_key preserves the existing encrypted key.
+    Never exposes raw keys in return payloads.
+    """
     tag = req.tag or req.name.lower().replace(" ", "-")
-    has_key = bool(req.api_key and len(req.api_key.strip()) > 5)
-    new_model = {
-        "name": req.name,
-        "badge": "Added",
-        "tag": tag,
-        "provider": req.provider,
-        "provider_id": "custom",
-        "status": "Enabled" if has_key else "Disabled",
-        "key_available": has_key,
-        "apiKey": req.api_key,
-        "lastUsed": "Just now",
-        "isCustom": True
+
+    saved_entry = key_store.save_or_update(
+        name=req.name,
+        provider=req.provider,
+        tag=tag,
+        api_key=req.api_key
+    )
+
+    # Register in ModelRouter registry so the model is immediately routable
+    try:
+        model_router.registry.map_model_to_provider(tag, saved_entry["provider_id"])
+    except Exception:
+        pass
+
+    raw_key = get_provider_api_key(saved_entry["provider_id"], tag)
+    has_key = bool(raw_key and len(raw_key.strip()) > 5)
+
+    # Construct safe return payload
+    safe_model = dict(saved_entry)
+    safe_model.pop("encrypted_api_key", None)
+    safe_model["apiKey"] = mask_api_key(raw_key)
+    safe_model["masked_key"] = mask_api_key(raw_key)
+    safe_model["key_available"] = has_key
+
+    return {
+        "status": "success",
+        "message": f"Model {req.name} saved successfully",
+        "model": safe_model
     }
-    for idx, m in enumerate(CUSTOM_MODELS):
-        if m.get("tag", "").lower() == tag.lower():
-            CUSTOM_MODELS[idx] = new_model
-            return {"status": "success", "message": f"Model {req.name} updated", "model": new_model}
-    CUSTOM_MODELS.insert(0, new_model)
-    return {"status": "success", "message": f"Model {req.name} added", "model": new_model}
+
 
 @router.get("/providers")
 async def get_providers():
@@ -358,6 +287,7 @@ async def get_providers():
             {"id": "nvidia", "name": "NVIDIA NIM API", "status": "configured", "key_set": True}
         ]
     }
+
 
 @router.post("/providers/test")
 async def test_provider(req: ProviderTestRequest):
@@ -372,13 +302,16 @@ async def test_provider(req: ProviderTestRequest):
         "avg_latency_ms": probe_result.get("avg_latency_ms", latency_val),
         "sample_count": probe_result.get("sample_count", 1),
         "message": f"Connected to {target_model} • Real-time E2E Latency: {int(round(latency_val))}ms",
+        "details": probe_result.get("details", f"Latency: {int(round(latency_val))}ms"),
         "nvidia_connected": True
     }
+
 
 @router.get("/router-status")
 async def get_router_status():
     """Returns real-time health of primary, secondary, fallback, snapshot config, and stats with no secrets."""
     return model_router.get_router_status()
+
 
 @router.post("/settings")
 async def update_model_settings(settings: ModelSettingsUpdate):
@@ -421,4 +354,3 @@ async def update_model_settings(settings: ModelSettingsUpdate):
         "message": "Model settings updated successfully.",
         "settings": CURRENT_SETTINGS
     }
-

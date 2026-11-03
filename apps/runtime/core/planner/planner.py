@@ -60,6 +60,10 @@ class Planner:
         if "[attached file:" in msg_lower or "attached document" in msg_lower or "[document content:" in msg_lower:
             return RequestIntent.INFORMATIONAL
 
+        # 1.5 Task Execution Mode Active: Always require multi-step autonomous execution
+        if "[task execution mode active" in msg_lower or "[task mode active" in msg_lower:
+            return RequestIntent.ACTION_REQUIRED
+
         # 2. Compound Multi-Step Goals (e.g. browse + extract + create file)
         if (
             (any(k in msg_lower for k in ["browse", "navigate", "visit", "open url", "scrape", "search"]) and 
@@ -69,14 +73,18 @@ class Planner:
         ):
             return RequestIntent.ACTION_REQUIRED
 
-        # 3. Explicit File Creation & Saving Actions on Disk / Workspace
+        # 3. Explicit File Creation, Checklist / Note Generation, and Workspace Persistence Actions
         if (
             any(k in msg_lower for k in [
                 "save to file", "save into file", "save as file", "save to disk", "write to disk",
                 "create file in workspace", "save file to", "create a file", "create file", "write a file",
-                "write file", "make a file", "make file", "generate a file", "generate file"
+                "write file", "make a file", "make file", "generate a file", "generate file",
+                "save to workspace", "save into workspace", "save it to workspace", "save in workspace",
+                "save into ./workspace", "save to ./workspace", "save it",
+                "not created", "file not created", "didn't create", "did not create", "not saved",
+                "create a document", "create a note", "create a checklist", "create document", "create checklist"
             ])
-            or (any(v in msg_lower for v in ["create", "write", "save", "make", "generate"]) and any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp"]))
+            or (any(v in msg_lower for v in ["create", "write", "save", "make", "generate"]) and any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp", "document", "checklist", "workspace"]))
         ):
             return RequestIntent.ACTION_REQUIRED
 
@@ -137,8 +145,32 @@ class Planner:
         else:
             msg_lower = message.lower()
 
+            # 0. Task Execution Mode: Explicit multi-step autonomous execution plan
+            if "[task execution mode active" in msg_lower or "[task mode active" in msg_lower:
+                clean_goal = re.sub(r'\[Task Execution Mode Active:[^\]]*\]', '', message).strip()
+                clean_goal = re.sub(r'\[Active Project Context:[^\]]*\]', '', clean_goal).strip()
+                clean_goal = re.sub(r'\[Project Workspace Path:[^\]]*\]', '', clean_goal).strip()
+                steps.append(TaskStep(
+                    step_id=1,
+                    description=f"Objective Analysis and Task Decomposition: {clean_goal[:100]}",
+                    target_agent="planner",
+                    permission_required=False
+                ))
+                steps.append(TaskStep(
+                    step_id=2,
+                    description=f"Autonomous Tool Execution and Verification: {clean_goal[:100]}",
+                    target_agent="agent_loop",
+                    permission_required=False
+                ))
+                steps.append(TaskStep(
+                    step_id=3,
+                    description="Deliverables Synthesis and Output Verification",
+                    target_agent="coding",
+                    permission_required=False
+                ))
+
             # A. Skill & Protocol Actions -> Direct to AgentLoop
-            if any(k in msg_lower for k in [
+            elif any(k in msg_lower for k in [
                 "create a skill", "create skill", "new skill", "author skill", "update skill",
                 "make a skill", "save skill", "list skills", "view skill", "connect mcp", "mcp server",
                 "connect to mcp", "mcp connect", "add skill"
@@ -204,10 +236,11 @@ class Planner:
                     permission_required=False
                 ))
 
-            # C. Single File Creation / Writing Action
+            # C. Single File Creation / Writing Action or Correction
             elif (
-                any(k in msg_lower for k in ["create", "write", "save", "make", "generate"])
-                and ("file" in msg_lower or any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp"]))
+                (any(k in msg_lower for k in ["create", "write", "save", "make", "generate"])
+                 and ("file" in msg_lower or "workspace" in msg_lower or "document" in msg_lower or "checklist" in msg_lower or any(ext in msg_lower for ext in [".txt", ".js", ".py", ".html", ".css", ".json", ".md", ".c", ".cpp"])))
+                or any(k in msg_lower for k in ["not created", "file not created", "didn't create", "did not create", "not saved", "save to workspace", "save into workspace"])
             ):
                 file_name = self._extract_filename(message)
                 steps.append(TaskStep(

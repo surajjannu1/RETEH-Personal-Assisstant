@@ -79,7 +79,10 @@ async def get_session_messages(session_id: str):
                 "time": time_str,
                 "attachment": meta.get("attachment") or (atts[0] if atts else None),
                 "attachments": atts,
-                "generated_files": gen_files
+                "generated_files": gen_files,
+                "sources": meta.get("sources") or [],
+                "sources_data": meta.get("sources_data") or {},
+                "sourcesData": meta.get("sources_data") or {}
             })
         return {"messages": formatted}
     except Exception as e:

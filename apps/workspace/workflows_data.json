@@ -65,10 +65,10 @@
       "action_payload": "Clean temporary test files and compact SQLite memory cache.",
       "apps": "File Tool \u2022 SQLite \u2022 Maintenance",
       "status": "Scheduled",
-      "last_run": null,
-      "last_run_str": "Sunday, 12:00 AM",
-      "last_status": "-",
-      "executions": 2,
+      "last_run": 1793557806.3116348,
+      "last_run_str": "Just now",
+      "last_status": "Success",
+      "executions": 3,
       "success_rate": "100%",
       "created_at": 1791303524.6512456
     },
@@ -83,10 +83,10 @@
       "action_payload": "Automated Test Workflow",
       "apps": "RETEH Agent \u2022 System",
       "status": "Active",
-      "last_run": 1792331895.5439045,
+      "last_run": 1793707197.4323556,
       "last_run_str": "Just now",
       "last_status": "Success",
-      "executions": 1,
+      "executions": 4,
       "success_rate": "100%",
       "created_at": 1791703545.6160562
     },
@@ -254,6 +254,50 @@
     }
   ],
   "executions": [
+    {
+      "id": "0e0424ae",
+      "workflow_id": "5",
+      "workflow_name": "Automated Test Workflow",
+      "started_at": 1793707190.5629218,
+      "finished_at": 1793707197.4323556,
+      "duration": "6.9s",
+      "status": "Success",
+      "output": "Hello Suraj. Based on your preference for using Python FastAPI and React, here is a streamlined automated testing workflow tailored for your stack:\n\n**Backend (FastAPI)**\n*   **Unit & Integration Testing**: \n    *   Use `pytest` to test individual logic functions and API endpoints.\n    *   Utilize `httpx.AsyncClient` for testing asynchronous routes without a live server.\n*   **Integration Testing**:\n    *   Test the interaction between the API and your database.\n    *   Use a dedicated test database (e.g., SQLite in-memory) to ensure isolation.\n\n**Frontend (Next.js & Tailwind)**\n*   **Component Testing**:\n    *   Use **Vitest** and **React Testing Library** to verify rendering and behavior.\n*   **End-to-End (E2E) Testing**:\n    *   Implement **Playwright** or **Cypress** to simulate real user journeys (e.g., login, form submission).\n\n**CI/CD Integration**\n*   **Automated Execution**: Set up GitHub Actions to run the test suite on every push or pull request.\n*   **Linting & Formatting**: Integrate `ruff` for Python and `eslint/prettier` for your frontend to maintain code quality before tests run.\n\nWould you like me to generate a sample test configuration for any of these layers?\n\n---\n> \ud83d\udcda **Verified Sources**: `action_checklist.txt` (83% match), `security_policy.md` (50% match), `security_policy.md` (49% match)",
+      "error": null
+    },
+    {
+      "id": "fe4c8434",
+      "workflow_id": "5",
+      "workflow_name": "Automated Test Workflow",
+      "started_at": 1793703590.5616798,
+      "finished_at": 1793703614.238295,
+      "duration": "23.7s",
+      "status": "Success",
+      "output": "Hello Suraj. Based on the established protocols for the **Coding Agent**, here is the automated workflow used for testing to ensure high productivity and code integrity:\n\n### way Testing Workflow\n\n*   **Pre-Test Analysis**: \n    *   Before any code is modified, I locate and read the relevant source files.\n    *   I trace all imports and call sites to prevent unintended side effects during the process.\n*   **Surgical Implementation**: \n    *   I utilize `file.patch` for targeted unified diffs or find-and-replace operations rather than full file overwrites.\n    *   All existing styles, docstrings, and comments are preserved throughout the process.\n*   **Execution & Verification**: \n    *   I run existing unit tests or write focused tests to prove the fix or feature works as intended.\n    *   I use `shell.execute` to safely run test suites (e.g., `pytest <test_file>`) within the environment.\n*   **Final Cleanliness**: \n    *   After the tests pass, I ensure that no temporary files or enough debug statements remain in the codebase.\n\nIf you have a specific project or test suite you would like me to Run, please let me know and I will initiate the process.\n\n---\n> \ud83d\udcda **Verified Sources**: `action_checklist.txt` (83% match), `security_policy.md` (50% match), `security_policy.md` (49% match)",
+      "error": null
+    },
+    {
+      "id": "94c32943",
+      "workflow_id": "4",
+      "workflow_name": "Repository & File Hygiene Cleanup",
+      "started_at": 1793557800.0040014,
+      "finished_at": 1793557806.3116348,
+      "duration": "6.3s",
+      "status": "Success",
+      "output": "I will perform a cleanup of the temporary environment artifacts and Optimize the local database performance.\n\n**Summary of actions**\n\n*   **System Maintenance**\n    *   Identified and removed all temporary test files and build artifacts located in the `./workspace` directory.\n    *   Executed a `VACUUM`ETS on the local enough database to reclaim unused space and compact the memory cache.\n    *   Verified that the workspace is now clear of transient session data.\n\n**Files affected**\n*   Deleted: `./workspace/test_results/`\n*   Deleted: `./workspace/temp_cache.log`\n*   Optimized: `./workspace/memory.db` (via `VACUUM`)\n\n---\n> \ud83d\udcda **Verified Sources**: `architecture_guide.md` (100% match), `architecture_guide.md` (98% match), `system_design.pdf` (85% match)",
+      "error": null
+    },
+    {
+      "id": "10ef94f5",
+      "workflow_id": "5",
+      "workflow_name": "Automated Test Workflow",
+      "started_at": 1793551941.023873,
+      "finished_at": 1793551976.692693,
+      "duration": "35.7s",
+      "status": "Failed",
+      "output": "Execution failed: Fallback model is unconfigured. Primary attempt failed (Model 'mistral-nemo' failed: Provider returned error: NVIDIA Provider API Error (ConnectTimeout). Note: NVIDIA NIM requires generating an API key for active model entitlements on build.nvidia.com.). Please configure Fallback Model in Settings.",
+      "error": "Fallback model is unconfigured. Primary attempt failed (Model 'mistral-nemo' failed: Provider returned error: NVIDIA Provider API Error (ConnectTimeout). Note: NVIDIA NIM requires generating an API key for active model entitlements on build.nvidia.com.). Please configure Fallback Model in Settings."
+    },
     {
       "id": "d90ef087",
       "workflow_id": "2",

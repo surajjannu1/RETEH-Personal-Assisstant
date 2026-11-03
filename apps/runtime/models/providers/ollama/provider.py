@@ -36,13 +36,13 @@ class OllamaProvider(BaseModelProvider):
         target_model = model or self.default_model
 
         if not await self.is_available():
-            last_user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "Hello")
             elapsed = (time.time() - start_time) * 1000
             return ModelResponse(
-                content=f"MJ Ollama Provider [Offline/Mock]: Local Ollama server not detected at {self.base_url}. Echo response: '{last_user_msg}'",
+                content="I am currently experiencing difficulty connecting to the active AI providers. Please verify your connection or model settings under Control Center → Models.",
                 provider=self.provider_name,
                 model=f"{target_model}-offline",
-                metrics=UsageMetrics(prompt_tokens=5, completion_tokens=10, total_tokens=15, latency_ms=elapsed)
+                metrics=UsageMetrics(prompt_tokens=5, completion_tokens=10, total_tokens=15, latency_ms=elapsed),
+                finish_reason="error"
             )
 
         try:

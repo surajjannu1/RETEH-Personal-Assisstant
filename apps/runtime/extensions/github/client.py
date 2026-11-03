@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -20,8 +21,16 @@ AUTH_CONFIG_FILE = Path(__file__).resolve().parents[4] / "workspace" / "github_a
 GITHUB_API_BASE = "https://api.github.com"
 
 
+_HOST_GIT_CONFIG_CACHE: Optional[Dict[str, str]] = None
+_HOST_GIT_CONFIG_CACHE_TIME: float = 0.0
+
 def get_host_git_config() -> Dict[str, str]:
-    """Retrieve host git user configuration (user.name and user.email) if available."""
+    """Retrieve host git user configuration (user.name and user.email) if available with caching."""
+    global _HOST_GIT_CONFIG_CACHE, _HOST_GIT_CONFIG_CACHE_TIME
+    now = time.time()
+    if _HOST_GIT_CONFIG_CACHE is not None and (now - _HOST_GIT_CONFIG_CACHE_TIME) < 600:
+        return _HOST_GIT_CONFIG_CACHE
+
     user_name = ""
     user_email = ""
     try:
@@ -50,10 +59,12 @@ def get_host_git_config() -> Dict[str, str]:
     except Exception:
         pass
 
-    return {
+    _HOST_GIT_CONFIG_CACHE = {
         "user_name": user_name or "Reena-2005",
         "user_email": user_email
     }
+    _HOST_GIT_CONFIG_CACHE_TIME = now
+    return _HOST_GIT_CONFIG_CACHE
 
 
 class GitHubClient:
@@ -188,8 +199,8 @@ class GitHubClient:
         self._save_auth(None, None)
         return {"status": "disconnected"}
 
-    async def get_status(self) -> Dict[str, Any]:
-        """Get live connection status."""
+    async def get_status(self, force: bool = False) -> Dict[str, Any]:
+        """Get live connection status with 60s memory caching to eliminate cold-mount delays."""
         host_git = get_host_git_config()
         active_token = self.get_token()
         if not active_token:
@@ -202,7 +213,17 @@ class GitHubClient:
                 "host_git_email": host_git["user_email"]
             }
 
-        # If user data is already cached, check rate limit or verify quickly
+        now = time.time()
+        last_time = getattr(self, "_last_status_time", 0.0)
+        if not force and self._user_data and (now - last_time < 60):
+            return {
+                "connected": True,
+                "cli_available": bool(self.probe_cli_token()),
+                "user": self._user_data,
+                "host_git_username": host_git["user_name"],
+                "host_git_email": host_git["user_email"]
+            }
+
         headers = self._get_headers(active_token)
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
@@ -218,6 +239,7 @@ class GitHubClient:
                         "followers": user.get("followers", 0),
                     }
                     self._user_data = clean_user
+                    self._last_status_time = now
                     return {
                         "connected": True,
                         "cli_available": bool(self.probe_cli_token()),

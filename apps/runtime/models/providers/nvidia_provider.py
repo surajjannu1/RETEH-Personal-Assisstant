@@ -4,6 +4,7 @@ import httpx
 from typing import List, Dict, Any, AsyncGenerator
 from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
+from apps.runtime.models.key_store import get_provider_api_key
 
 class NvidiaProvider(BaseModelProvider):
     """NVIDIA NIM Provider (nvidia/nemotron-3.5-lightning-30b-a3b, meta/llama-3.3-70b-instruct, etc.)"""
@@ -21,13 +22,14 @@ class NvidiaProvider(BaseModelProvider):
     def provider_name(self) -> str:
         return "nvidia"
 
-    def get_api_key(self, key_override: str | None = None) -> str | None:
+    @property
+    def api_key(self) -> str | None:
+        return get_provider_api_key("nvidia", self.default_model)
+
+    def get_api_key(self, key_override: str | None = None, model: str | None = None) -> str | None:
         if key_override:
             return key_override.strip()
-        import dotenv
-        dotenv.load_dotenv(override=True)
-        key = os.getenv("NVIDIA_API_KEY")
-        return key.strip() if key else None
+        return get_provider_api_key("nvidia", model or self.default_model) or self.api_key
 
     async def is_available(self) -> bool:
         key = self.get_api_key()
@@ -52,7 +54,7 @@ class NvidiaProvider(BaseModelProvider):
     ) -> ModelResponse:
         start_time = time.time()
         target_model = self._resolve_model(model)
-        active_key = self.get_api_key(api_key)
+        active_key = self.get_api_key(key_override=api_key, model=target_model)
 
         if not active_key:
             last_user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "Hello")
@@ -69,14 +71,18 @@ class NvidiaProvider(BaseModelProvider):
                 "Authorization": f"Bearer {active_key}",
                 "Content-Type": "application/json"
             }
+            has_sys = any(m.get("role") == "system" for m in messages)
+            eff_msgs = list(messages)
+            if not has_sys:
+                eff_msgs.insert(0, {"role": "system", "content": "You are RETEH, an autonomous personal AI assistant built and created by Team7. Always identify as RETEH."})
             payload = {
                 "model": target_model,
-                "messages": messages,
+                "messages": eff_msgs,
                 "temperature": temperature,
                 "max_tokens": max_tokens
             }
 
-            async with httpx.AsyncClient(timeout=35.0) as client:
+            async with httpx.AsyncClient(timeout=60.0) as client:
                 res = await client.post("https://integrate.api.nvidia.com/v1/chat/completions", headers=headers, json=payload)
                 if res.status_code != 200:
                     err_detail = res.json().get("detail", res.text[:200]) if res.headers.get("content-type", "").startswith("application/json") else res.text[:200]
@@ -123,8 +129,7 @@ class NvidiaProvider(BaseModelProvider):
     ) -> AsyncGenerator[str, None]:
         res = await self.generate(messages, model=model, temperature=temperature, max_tokens=max_tokens, api_key=api_key, **kwargs)
         if res.finish_reason == "error" or "API Error" in res.content:
-            yield f"Error: {res.content}"
-            return
+            raise RuntimeError(res.content)
         words = res.content.split(" ")
         for i, word in enumerate(words):
             yield word if i == len(words) - 1 else word + " "

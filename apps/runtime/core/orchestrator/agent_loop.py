@@ -68,6 +68,24 @@ class AgentLoop:
 
         known_tools = set(self.registry.list_tools())
 
+        # 0. Parse HuggingFace / NVIDIA special token tool calls: <|tool_call>call:tool_name(...) or <|tool_call|>call:...
+        hf_matches = re.finditer(r'<\|?tool_call\|?>\s*(?:call:)?([a-zA-Z0-9_\.-]+)\(([\s\S]*?)(?:\)|$)', text)
+        for m in hf_matches:
+            name = m.group(1)
+            raw_args = m.group(2)
+            resolved = self.registry.resolve_tool_name(name) or name
+            args = {}
+            for kw in re.finditer(r'([a-zA-Z0-9_]+)\s*(?:=|:)\s*["\']([\s\S]*?)["\'](?:\s*,\s*|\s*$)', raw_args):
+                try:
+                    args[kw.group(1)] = kw.group(2).encode('utf-8').decode('unicode_escape', errors='ignore')
+                except Exception:
+                    args[kw.group(1)] = kw.group(2)
+            if name:
+                tool_calls.append(ToolCallItem(tool_name=resolved, arguments=args, raw_text=m.group(0)))
+
+        if tool_calls:
+            return tool_calls
+
         # 1. Parse XML-style <tool_call> tags (Hermes / Nous format)
         xml_matches = re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", text, re.DOTALL | re.IGNORECASE)
         for block in xml_matches:

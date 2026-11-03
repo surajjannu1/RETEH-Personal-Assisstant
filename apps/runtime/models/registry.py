@@ -80,7 +80,7 @@ class ModelRegistry:
 
         ollama_p = OllamaProvider()
         self.register_provider("ollama", ollama_p)
-        for m in ["llama3", "mistral", "codellama", "phi3", "qwen2"]:
+        for m in ["llama3", "llama3.1:8b", "llama3.1", "mistral", "mistral-nemo", "codellama", "phi3", "qwen2", "qwen2.5-coder:14b"]:
             self._model_to_provider_map[m] = "ollama"
 
     def register_provider(self, name: str, provider: BaseModelProvider):

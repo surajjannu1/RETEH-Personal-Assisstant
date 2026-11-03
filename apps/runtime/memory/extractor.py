@@ -200,22 +200,15 @@ class FactExtractor:
 
     def sync_curated_memory_file_sync(self, new_facts: List[Dict[str, Any]]) -> None:
         """
-        Appends durable preferences and profile facts to workspace/MEMORY.md
+        Synchronizes durable preferences and profile facts to workspace/MEMORY.md and USER.md
         so they are automatically injected into the system prompt context.
         """
-        try:
-            ws_dir = settings.workspace_dir
-            mem_file = ws_dir / "MEMORY.md"
-            lines_to_add = []
-            for f in new_facts:
-                lines_to_add.append(f"- **{f['key']}**: {f['value']} *(Category: {f['category']})*")
+        if Path(self.db_path).resolve() != (settings.base_dir / "mj_memory.db").resolve():
+            return
 
-            if lines_to_add:
-                mode = "a" if mem_file.exists() else "w"
-                with open(mem_file, mode, encoding="utf-8") as f:
-                    if mode == "w":
-                        f.write("# Persistent User Memory & Directives\n\n")
-                    f.write("\n" + "\n".join(lines_to_add) + "\n")
+        try:
+            from apps.runtime.memory.repository import memory_repository
+            memory_repository.sync_curated_memory_files_sync()
         except Exception as e:
             logger.warning(f"Could not sync facts to MEMORY.md: {e}")
 

@@ -4,7 +4,12 @@ import math
 import sqlite3
 import asyncio
 from typing import List, Dict, Any, Optional
+from apps.runtime.config import settings
 from apps.runtime.memory.database import db_instance, Database
+import logging
+from pathlib import Path
+
+logger = logging.getLogger("MemoryRepository")
 
 import re
 import uuid
@@ -248,15 +253,84 @@ class MemoryRepository:
     async def list_all_sessions(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self._list_all_sessions_sync, limit)
 
+    def sync_curated_memory_files_sync(self) -> None:
+        """
+        Authoritatively synchronizes workspace/MEMORY.md and workspace/USER.md
+        from the active SQLite memories table.
+        Eliminates duplicate keys, removes deleted facts, and ensures the LLM
+        prompt always has accurate, up-to-date user preferences and identity.
+        """
+        try:
+            ws_dir = getattr(settings, "workspace_dir", Path("workspace"))
+            if not ws_dir.exists():
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+            mem_file = ws_dir / "MEMORY.md"
+            user_file = ws_dir / "USER.md"
+
+            self.db._init_db_sync()
+            with sqlite3.connect(self.db.db_path) as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.execute(
+                    "SELECT id, key, value, category, updated_at FROM memories ORDER BY updated_at DESC"
+                )
+                rows = cursor.fetchall()
+
+            seen_keys = set()
+            curated_entries = []
+            user_name = None
+
+            for r in rows:
+                key = (r["key"] or "").strip()
+                val = (r["value"] or "").strip()
+                cat = (r["category"] or "Preference").strip()
+                if not key or not val:
+                    continue
+
+                norm_key = key.lower()
+                if norm_key in seen_keys:
+                    continue
+                seen_keys.add(norm_key)
+
+                if norm_key in ["user name", "name", "username", "user_name"]:
+                    user_name = val
+
+                curated_entries.append({"key": key, "value": val, "category": cat})
+
+            lines = [
+                "# RETEH Curated Core Memory",
+                "",
+                "## User Preferences & Directives",
+                "- Assistant Persona: RETEH",
+            ]
+            for entry in curated_entries:
+                lines.append(f"- **{entry['key']}**: {entry['value']} *(Category: {entry['category']})*")
+
+            with open(mem_file, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+
+            if user_name:
+                user_md_content = f"# User Profile\n\n## Overview\n- Name: {user_name}\n- Platform: Windows Desktop\n"
+                with open(user_file, "w", encoding="utf-8") as f:
+                    f.write(user_md_content)
+
+        except Exception as e:
+            logger.warning(f"Could not synchronize curated memory files: {e}")
+
+    async def sync_curated_memory_files(self) -> None:
+        await asyncio.to_thread(self.sync_curated_memory_files_sync)
+
     def _save_memory_sync(self, key: str, value: str, category: str = "general"):
         self.db._init_db_sync()
         now = time.time()
         with sqlite3.connect(self.db.db_path) as conn:
             conn.execute(
-                "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
-                (key, value, category, now, now, value, now)
+                "INSERT INTO memories (key, value, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=?, category=?, updated_at=?",
+                (key, value, category, now, now, value, category, now)
             )
             conn.commit()
+        self.sync_curated_memory_files_sync()
 
     async def save_memory(self, key: str, value: str, category: str = "general"):
         await asyncio.to_thread(self._save_memory_sync, key, value, category)
@@ -456,7 +530,10 @@ class MemoryRepository:
             else:
                 cursor = conn.execute("DELETE FROM memories WHERE key = ? OR id = ?", (identifier, identifier))
             conn.commit()
-            return cursor.rowcount > 0
+            deleted = cursor.rowcount > 0
+        if deleted:
+            self.sync_curated_memory_files_sync()
+        return deleted
 
     async def delete_memory(self, identifier: str) -> bool:
         return await asyncio.to_thread(self._delete_memory_sync, identifier)

@@ -79,11 +79,33 @@ class CodingAgent(BaseAgent):
                 with open(target_path, "w", encoding="utf-8") as f:
                     f.write(raw_content)
 
+                # Check for active project context and save directly into project workspace
+                proj_dir = context.get("project_dir")
+                if not proj_dir:
+                    m = re.search(r'\[Active Project Context:\s*([^\]]+)\]', task_description)
+                    if m:
+                        pname = m.group(1).strip()
+                        slug = re.sub(r'[^a-zA-Z0-9_\-]', '', pname.lower().replace(" ", "-"))
+                        from apps.runtime.config import settings
+                        proj_dir = settings.workspace_dir / "projects" / slug
+                        proj_dir.mkdir(parents=True, exist_ok=True)
+
+                if proj_dir:
+                    try:
+                        from pathlib import Path
+                        proj_file_path = Path(proj_dir) / Path(file_path).name
+                        proj_file_path.parent.mkdir(parents=True, exist_ok=True)
+                        with open(proj_file_path, "w", encoding="utf-8") as pf:
+                            pf.write(raw_content)
+                    except Exception as e:
+                        logger.warning(f"Failed writing to project workspace: {e}")
+
                 return {
                     "agent": self.agent_name,
                     "status": "success",
                     "output": f"File '{file_path}' written successfully with AI-generated code.",
-                    "code_content": raw_content
+                    "code_content": raw_content,
+                    "file_path": file_path
                 }
             except SandboxViolationError as sve:
                 return {"agent": self.agent_name, "status": "failed", "error": str(sve)}

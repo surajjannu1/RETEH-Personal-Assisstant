@@ -4,6 +4,7 @@ import httpx
 from typing import List, Dict, Any, AsyncGenerator
 from apps.runtime.models.providers.base import BaseModelProvider
 from apps.runtime.models.usage import ModelResponse, UsageMetrics
+from apps.runtime.models.key_store import get_provider_api_key
 
 class OpenAIProvider(BaseModelProvider):
     """OpenAI API Provider (GPT-4o, o1, o3-mini, Together AI, Fireworks)"""
@@ -17,7 +18,7 @@ class OpenAIProvider(BaseModelProvider):
 
     @property
     def api_key(self) -> str | None:
-        return os.getenv("OPENAI_API_KEY")
+        return get_provider_api_key("openai", self.default_model)
 
     async def is_available(self) -> bool:
         return bool(self.api_key and len(self.api_key.strip()) > 5)
@@ -32,8 +33,9 @@ class OpenAIProvider(BaseModelProvider):
     ) -> ModelResponse:
         start_time = time.time()
         target_model = model or self.default_model
+        active_key = get_provider_api_key("openai", target_model) or self.api_key
 
-        if not await self.is_available():
+        if not active_key or len(active_key.strip()) <= 5:
             last_user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "Hello")
             elapsed = (time.time() - start_time) * 1000
             return ModelResponse(
@@ -44,7 +46,7 @@ class OpenAIProvider(BaseModelProvider):
             )
 
         try:
-            headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {active_key}", "Content-Type": "application/json"}
             payload = {"model": target_model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
             async with httpx.AsyncClient(timeout=30.0) as client:
                 res = await client.post("https://api.openai.com/v1/chat/completions", headers=headers, json=payload)

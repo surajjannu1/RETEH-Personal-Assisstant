@@ -266,6 +266,37 @@ class ModelRouter:
                     fallback_reason = f"Model '{target_model}' failed: {str(e)}"
                     self.last_fallback_reason = fallback_reason
 
+        # Cascading Failover: Try alternate configured cloud model (Primary <-> Secondary)
+        alt_model = snapshot.secondary_model if target_model == snapshot.primary_model else snapshot.primary_model
+        if fallback_used and alt_model and alt_model != "none" and alt_model != target_model:
+            alt_breaker = self.get_breaker(alt_model)
+            alt_prov = self._resolve_provider_for_model(alt_model)
+            if alt_prov and alt_breaker.is_healthy:
+                logger.warning(f"[Cascading Failover] Model '{target_model}' failed ({fallback_reason}). Failing over to alternate '{alt_model}'.")
+                attempts += 1
+                try:
+                    alt_res = await self._execute_with_model(alt_prov, alt_model, messages, temperature=temperature, **kwargs)
+                    alt_breaker.record_success()
+                    elapsed_alt_ms = (time.time() - start_time) * 1000
+                    self.latency_tracker.record(alt_model, elapsed_alt_ms)
+                    if alt_res and hasattr(alt_res, 'metrics') and alt_res.metrics and getattr(alt_res.metrics, 'total_tokens', 0):
+                        self.token_tracker.record_usage(alt_model, alt_res.metrics.total_tokens)
+                    self._log_request(
+                        category=category,
+                        selected_model=target_model,
+                        used_model=alt_res.model,
+                        latency_ms=elapsed_alt_ms,
+                        fallback_used=True,
+                        reason=f"Model '{target_model}' failed ({fallback_reason}) -> Alternate '{alt_model}' succeeded",
+                        primary_state=primary_breaker.state.value,
+                        secondary_state=alt_breaker.state.value
+                    )
+                    return alt_res
+                except Exception as alt_err:
+                    alt_breaker.record_failure(alt_err)
+                    logger.warning(f"Alternate model '{alt_model}' also failed: {alt_err}")
+                    fallback_reason = f"Primary/Secondary failed: {fallback_reason} | Alternate failed ({str(alt_err)})"
+
         # Fallback Execution
         if not snapshot.is_fallback_configured or not fallback_model:
             unconfigured_msg = f"Fallback model is unconfigured. Primary attempt failed ({fallback_reason}). Please configure Fallback Model in Settings."
@@ -323,7 +354,13 @@ class ModelRouter:
             primary_state=primary_breaker.state.value,
             secondary_state=secondary_breaker.state.value
         )
-        raise RouterFallbackExhaustedError(final_err_msg)
+        return ModelResponse(
+            content="I am experiencing difficulty connecting to the active AI provider right now. Please verify your API key or connection settings under Control Center → Models.",
+            provider="system",
+            model="connection_notice",
+            metrics=UsageMetrics(latency_ms=(time.time() - start_time) * 1000),
+            finish_reason="error"
+        )
 
     async def route_and_stream(
         self,
@@ -387,12 +424,41 @@ class ModelRouter:
         if yielded_any:
             # Emit mid-stream reset token so frontend stream consumer clears partial text
             yield "[RESET]"
+            yielded_any = False
+
+        # Cascading Failover to Alternate Model (Primary <-> Secondary)
+        alt_model = snapshot.secondary_model if target_model == snapshot.primary_model else snapshot.primary_model
+        if alt_model and alt_model != "none" and alt_model != target_model:
+            alt_breaker = self.get_breaker(alt_model)
+            alt_prov = self._resolve_provider_for_model(alt_model)
+            if alt_prov and alt_breaker.is_healthy:
+                logger.warning(f"[Cascading Failover Stream] Model '{target_model}' stream failed ({fallback_reason}). Streaming from Alternate '{alt_model}'.")
+                try:
+                    alt_stream_start = time.time()
+                    async for chunk in alt_prov.stream(messages, model=alt_model, temperature=temperature, **kwargs):
+                        if chunk:
+                            yielded_any = True
+                            yield chunk
+                    alt_breaker.record_success()
+                    elapsed_alt_ms = (time.time() - alt_stream_start) * 1000
+                    self.latency_tracker.record(alt_model, elapsed_alt_ms)
+                    return
+                except Exception as alt_stream_err:
+                    alt_breaker.record_failure(alt_stream_err)
+                    logger.warning(f"Alternate model '{alt_model}' stream also failed: {alt_stream_err}")
 
         # Stream from Fallback Ollama
+        if not snapshot.is_fallback_configured or not fallback_model:
+            yield "I am currently experiencing difficulty connecting to the active AI providers. Please check your connection or model settings under Control Center → Models."
+            return
+
         fb_stream_start = time.time()
         try:
             if not fallback_prov:
                 fallback_prov = self._get_fallback_provider(snapshot)
+            if fallback_prov and not await fallback_prov.is_available():
+                yield "I am currently experiencing difficulty connecting to the active AI provider. Please verify your connection or model settings under Control Center → Models."
+                return
             async for chunk in fallback_prov.stream(messages, model=fallback_model, temperature=temperature, **kwargs):
                 if chunk:
                     yield chunk
@@ -400,7 +466,7 @@ class ModelRouter:
             self.latency_tracker.record(fallback_model, elapsed_fb_ms)
         except Exception as fb_stream_err:
             logger.error(f"Fallback stream failed: {fb_stream_err}")
-            yield f"[ERROR: FALLBACK_EXHAUSTED: {str(fb_stream_err)}]"
+            yield "I am currently experiencing difficulty connecting to the active AI provider. Please verify your connection or model settings under Control Center → Models."
 
     async def _route_baseline(self, messages, provider_name=None, model=None, temperature=0.7, **kwargs):
         """Preserves original pre-router behavior when ROUTER_ENABLED=false."""

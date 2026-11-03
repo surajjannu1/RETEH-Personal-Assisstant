@@ -100,7 +100,7 @@ async def test_memory_daemon_processing(tmp_path):
 
     try:
         # Enqueue turn
-        daemon.enqueue_turn("session-101", "My name is Alex. I prefer dark mode.", "Hello Alex!")
+        daemon.enqueue_turn("session-101", "My name is TestUser. I prefer dark mode.", "Hello TestUser!")
         assert daemon.queue.qsize() == 1
 
         # Process item
