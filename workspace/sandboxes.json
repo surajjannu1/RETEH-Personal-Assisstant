@@ -1,0 +1,26 @@
+[
+  {
+    "id": "sandbox-7f2a1b",
+    "desc": "Test API integration",
+    "env": "Production",
+    "status": "Stopped",
+    "created": "30m ago",
+    "expires": "Stopped"
+  },
+  {
+    "id": "sandbox-a9d3c4",
+    "desc": "Data processing test",
+    "env": "Staging",
+    "status": "Stopped",
+    "created": "1h ago",
+    "expires": "Stopped"
+  },
+  {
+    "id": "sandbox-c5e8f1",
+    "desc": "Model evaluation",
+    "env": "Development",
+    "status": "Stopped",
+    "created": "2h ago",
+    "expires": "Expired"
+  }
+]

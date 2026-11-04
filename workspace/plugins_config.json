@@ -1,0 +1,122 @@
+[
+  {
+    "id": "plugin-1",
+    "name": "Web Search & Scraper",
+    "version": "v2.3.1",
+    "author": "MJ Engine",
+    "desc": "Real-time web browsing, Google search, and web page extraction.",
+    "status": "Enabled",
+    "category": "Search & Web",
+    "tools": [
+      "browser.navigate",
+      "browser.extract",
+      "browser.screenshot",
+      "research.search"
+    ]
+  },
+  {
+    "id": "plugin-2",
+    "name": "Code Interpreter & Sandbox",
+    "version": "v1.8.0",
+    "author": "MJ Engine",
+    "desc": "Execute Python, JavaScript, and shell scripts in secure isolated sandbox.",
+    "status": "Enabled",
+    "category": "Developer",
+    "tools": [
+      "shell.execute",
+      "system.info"
+    ]
+  },
+  {
+    "id": "plugin-3",
+    "name": "PDF & Document Parser",
+    "version": "v1.4.2",
+    "author": "MJ Engine",
+    "desc": "Extract text, tables, and metadata from PDF, DOCX, and CSV files.",
+    "status": "Enabled",
+    "category": "Document AI",
+    "tools": [
+      "file.read",
+      "file.create",
+      "file.write",
+      "file.patch"
+    ]
+  },
+  {
+    "id": "plugin-4",
+    "name": "OmniRoute Messaging Gateway",
+    "version": "v2.1.0",
+    "author": "MJ Engine",
+    "desc": "Send messages, read channels, and manage Telegram, Discord, and WhatsApp alerts.",
+    "status": "Enabled",
+    "category": "Communication",
+    "tools": [
+      "channel.status",
+      "channel.broadcast",
+      "telegram.send_message",
+      "discord.send_message",
+      "whatsapp.send_message"
+    ]
+  },
+  {
+    "id": "plugin-5",
+    "name": "Google Drive & Workspace Sync",
+    "version": "v1.2.3",
+    "author": "MJ Engine",
+    "desc": "Access Google Drive files, Calendar events, and Gmail inbox.",
+    "status": "Enabled",
+    "category": "Storage",
+    "tools": [
+      "gmail.status",
+      "gmail.list_messages",
+      "gmail.read_message",
+      "gmail.send_message",
+      "calendar.list_events",
+      "calendar.create_event",
+      "drive.search_files"
+    ]
+  },
+  {
+    "id": "plugin-6",
+    "name": "GitHub Workflow Sync",
+    "version": "v1.0.5",
+    "author": "Community",
+    "desc": "Sync pull requests, issues, and commit logs with AI agent.",
+    "status": "Enabled",
+    "category": "Developer",
+    "tools": [
+      "github.status",
+      "github.list_repos",
+      "github.list_issues",
+      "github.create_issue",
+      "github.list_pull_requests"
+    ]
+  },
+  {
+    "id": "plugin-7",
+    "name": "Model Context Protocol (MCP)",
+    "version": "v1.5.0",
+    "author": "Anthropic / Open Source",
+    "desc": "Connect external MCP tool servers via stdio and SSE bridges.",
+    "status": "Enabled",
+    "category": "Extensibility",
+    "tools": [
+      "mcp.list_servers",
+      "mcp.connect_server",
+      "mcp.disconnect_server"
+    ]
+  },
+  {
+    "id": "plugin-8",
+    "name": "Audio & Speech Synthesis",
+    "version": "v1.1.0",
+    "author": "Community",
+    "desc": "Voice recognition and text-to-speech engine integration.",
+    "status": "Disabled",
+    "category": "Media",
+    "tools": [
+      "audio.synthesize",
+      "audio.transcribe"
+    ]
+  }
+]

@@ -1,0 +1,38 @@
+{
+  "settings": {
+    "ollama_host": "http://127.0.0.1:11434",
+    "default_model": "google/diffusiongemma-26b-a4b-it",
+    "embedding_model": "nomic-embed-text",
+    "openai_key": "sk-proj-••••••••••••••••••••••••",
+    "anthropic_key": "sk-ant-api03-••••••••••••••••••••••••"
+  },
+  "models": [
+    {
+      "name": "DiffusionGemma 26B",
+      "badge": "Active Default",
+      "tag": "google/diffusiongemma-26b-a4b-it",
+      "provider": "NVIDIA NIM",
+      "status": "Enabled",
+      "perf": "99%",
+      "lastUsed": "Just now"
+    },
+    {
+      "name": "NVIDIA Nemotron 3.5 Lightning",
+      "badge": "Added",
+      "tag": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "provider": "NVIDIA NIM",
+      "status": "Enabled",
+      "perf": "99%",
+      "lastUsed": "Just now"
+    },
+    {
+      "name": "Claude 3.5 Sonnet",
+      "badge": "Added",
+      "tag": "claude-3-5-sonnet",
+      "provider": "Anthropic",
+      "status": "Disabled",
+      "perf": "99%",
+      "lastUsed": "Just now"
+    }
+  ]
+}

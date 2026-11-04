@@ -1,0 +1,35 @@
+{
+  "general": {
+    "appName": "RETEH Personal Assistant (Persisted)",
+    "theme": "dark",
+    "accentColor": "indigo",
+    "startAtLogin": true,
+    "minimizeToTray": true,
+    "language": "English (US)"
+  },
+  "ai": {
+    "temperature": 0.7,
+    "maxTokens": 4096,
+    "systemPrompt": "You are RETEH, an ultra-capable autonomous AI assistant.",
+    "streamResponses": true,
+    "contextWindow": 16384
+  },
+  "voice": {
+    "voiceInputEnabled": true,
+    "ttsEnabled": false,
+    "voiceName": "Natural Echo (Female)",
+    "autoSendOnSpeechPause": true
+  },
+  "notifications": {
+    "desktopNotifications": true,
+    "soundEffects": true,
+    "workflowAlerts": true,
+    "securityAlerts": true
+  },
+  "privacy": {
+    "saveChatHistory": true,
+    "localProcessingOnly": false,
+    "analyticsOptOut": true,
+    "autoClearCacheDays": 30
+  }
+}
