@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Terminal, Play, Square, MoreHorizontal, Plus, ArrowRight, ShieldCheck, 
-  CheckCircle2, X, RefreshCw, Trash2, Cpu, HardDrive, Filter, Search, AlertCircle 
+import {
+  Terminal, Play, Square, MoreHorizontal, Plus, ArrowRight, ShieldCheck,
+  CheckCircle2, X, RefreshCw, Trash2, Cpu, HardDrive, Filter, Search, AlertCircle
 } from 'lucide-react';
-import { 
-  fetchSystemStatus, fetchEnvironments, fetchSandboxes, createSandbox, 
-  stopSandbox, deleteSandbox, createEnvironment, fetchSystemLogs, clearSystemLogs 
+import {
+  fetchSystemStatus, fetchEnvironments, fetchSandboxes,
+  stopSandbox, deleteSandbox, createEnvironment, fetchSystemLogs, clearSystemLogs
 } from '../../../services/api';
 
 export default function ControlRuntime() {
@@ -22,17 +22,12 @@ export default function ControlRuntime() {
 
   // Modals state
   const [isEnvModalOpen, setIsEnvModalOpen] = useState(false);
-  const [isSandboxModalOpen, setIsSandboxModalOpen] = useState(false);
   const [isLogsModalOpen, setIsLogsModalOpen] = useState(false);
 
   // New Environment form
   const [envName, setEnvName] = useState('');
   const [envTag, setEnvTag] = useState('');
   const [envVersion, setEnvVersion] = useState('v1.0.0');
-
-  // New Sandbox form
-  const [sbDesc, setSbDesc] = useState('');
-  const [sbEnv, setSbEnv] = useState('Production');
 
   // Logs viewer state
   const [logs, setLogs] = useState([]);
@@ -52,9 +47,13 @@ export default function ControlRuntime() {
         const ramPct = Math.round(statusRes.system_resources.memory_percent);
         const ramUsed = statusRes.system_resources.memory_used_gb;
         const ramTotal = statusRes.system_resources.memory_total_gb;
+        const runningSandboxesCount = (sbRes && Array.isArray(sbRes.sandboxes))
+          ? sbRes.sandboxes.filter(s => s.status === 'Running').length
+          : (statusRes.stats?.active_sandboxes ?? statusRes.stats?.total_sandboxes ?? 0);
+
         setStats([
           { label: 'Active Environments', val: statusRes.stats?.active_environments ? String(statusRes.stats.active_environments) : '0', sub: 'connected' },
-          { label: 'Total Sandboxes', val: statusRes.stats?.total_sandboxes ? String(statusRes.stats.total_sandboxes) : '0', sub: `${statusRes.stats?.active_sandboxes || 0} active` },
+          { label: 'Total Sandboxes', val: String(runningSandboxesCount), sub: 'Active running' },
           { label: 'CPU Usage', val: `${cpu}%`, sub: 'Active host load' },
           { label: 'Memory Usage', val: `${ramPct}%`, sub: `${ramUsed} / ${ramTotal} GB` },
         ]);
@@ -82,14 +81,7 @@ export default function ControlRuntime() {
     await loadData();
   };
 
-  const handleCreateSandbox = async (e) => {
-    e.preventDefault();
-    if (!sbDesc.trim()) return;
-    await createSandbox(sbDesc.trim(), sbEnv);
-    setSbDesc('');
-    setIsSandboxModalOpen(false);
-    await loadData();
-  };
+
 
   const handleStopSandbox = async (id) => {
     await stopSandbox(id);
@@ -151,9 +143,6 @@ export default function ControlRuntime() {
           <button className="btn" onClick={loadData} disabled={isLoading}>
             <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} /> Refresh
           </button>
-          <button className="btn btn-primary" onClick={() => setIsSandboxModalOpen(true)}>
-            <Plus size={14} /> New Sandbox
-          </button>
         </div>
       </div>
 
@@ -178,8 +167,8 @@ export default function ControlRuntime() {
                 <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Active Environments</h3>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Configured deployment targets and host runtimes</p>
               </div>
-              <button 
-                className="btn btn-primary" 
+              <button
+                className="btn btn-primary"
                 style={{ padding: '6px 12px', fontSize: '0.8rem' }}
                 onClick={() => setIsEnvModalOpen(true)}
               >
@@ -251,15 +240,21 @@ export default function ControlRuntime() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div>
                 <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>Isolated Sandboxes</h3>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Sandboxed workspace directories for executing scripts and agents securely.</p>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Active sandboxed execution environments for running untrusted scripts securely.</p>
               </div>
-              <button 
-                className="btn btn-primary" 
-                style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                onClick={() => setIsSandboxModalOpen(true)}
-              >
-                <Plus size={14} /> New Sandbox
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span className="badge" style={{ background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' }}>
+                  • {sandboxes.filter(s => s.status === 'Running').length} Active
+                </span>
+                <button
+                  className="btn"
+                  style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                  onClick={loadData}
+                  title="Refresh Sandboxes"
+                >
+                  <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+                </button>
+              </div>
             </div>
 
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
@@ -277,7 +272,7 @@ export default function ControlRuntime() {
                 {sandboxes.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                      No isolated sandboxes running. Click "New Sandbox" to provision one.
+                      No active isolated sandboxes currently running.
                     </td>
                   </tr>
                 ) : (
@@ -298,16 +293,16 @@ export default function ControlRuntime() {
                       <td style={{ padding: '14px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                           {sb.status === 'Running' && (
-                            <button 
-                              className="btn-icon" 
+                            <button
+                              className="btn-icon"
                               title="Stop Sandbox"
                               onClick={() => handleStopSandbox(sb.id)}
                             >
                               <Square size={14} color="#f87171" />
                             </button>
                           )}
-                          <button 
-                            className="btn-icon" 
+                          <button
+                            className="btn-icon"
                             title="Delete Sandbox"
                             onClick={() => handleDeleteSandbox(sb.id)}
                           >
@@ -353,7 +348,7 @@ export default function ControlRuntime() {
           <div className="glass-card" style={{ padding: '20px', flex: 1 }}>
             <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '14px' }}>Quick Actions</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div 
+              <div
                 style={{
                   padding: '10px 12px',
                   borderRadius: 'var(--radius-md)',
@@ -371,25 +366,9 @@ export default function ControlRuntime() {
                 <ArrowRight size={14} color="var(--text-muted)" />
               </div>
 
-              <div 
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-color)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '0.8rem',
-                  cursor: 'pointer'
-                }}
-                onClick={() => setIsSandboxModalOpen(true)}
-              >
-                <span>Configure Sandbox</span>
-                <ArrowRight size={14} color="var(--text-muted)" />
-              </div>
 
-              <div 
+
+              <div
                 style={{
                   padding: '10px 12px',
                   borderRadius: 'var(--radius-md)',
@@ -407,7 +386,7 @@ export default function ControlRuntime() {
                 <ArrowRight size={14} color="var(--text-muted)" />
               </div>
 
-              <div 
+              <div
                 style={{
                   padding: '10px 12px',
                   borderRadius: 'var(--radius-md)',
@@ -444,9 +423,9 @@ export default function ControlRuntime() {
             <form onSubmit={handleCreateEnvironment} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Environment Name</label>
-                <input 
-                  type="text" 
-                  className="input-field" 
+                <input
+                  type="text"
+                  className="input-field"
                   placeholder="e.g. QA Cluster 01, Staging West"
                   value={envName}
                   onChange={(e) => setEnvName(e.target.value)}
@@ -456,9 +435,9 @@ export default function ControlRuntime() {
               </div>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Badge / Tag (Optional)</label>
-                <input 
-                  type="text" 
-                  className="input-field" 
+                <input
+                  type="text"
+                  className="input-field"
                   placeholder="e.g. Primary, Canary, Testing"
                   value={envTag}
                   onChange={(e) => setEnvTag(e.target.value)}
@@ -467,9 +446,9 @@ export default function ControlRuntime() {
               </div>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Version String</label>
-                <input 
-                  type="text" 
-                  className="input-field" 
+                <input
+                  type="text"
+                  className="input-field"
                   placeholder="v1.0.0"
                   value={envVersion}
                   onChange={(e) => setEnvVersion(e.target.value)}
@@ -485,58 +464,7 @@ export default function ControlRuntime() {
         </div>
       )}
 
-      {/* MODAL: New Sandbox */}
-      {isSandboxModalOpen && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999
-        }}>
-          <div className="glass-card" style={{ width: '440px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Provision Isolated Sandbox</h3>
-              <button className="btn-icon" onClick={() => setIsSandboxModalOpen(false)}><X size={16} /></button>
-            </div>
-            <form onSubmit={handleCreateSandbox} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Description & Purpose</label>
-                <input 
-                  type="text" 
-                  className="input-field" 
-                  placeholder="e.g. Test NumPy script execution in isolation"
-                  value={sbDesc}
-                  onChange={(e) => setSbDesc(e.target.value)}
-                  required
-                  style={{ width: '100%', marginTop: '4px' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Target Environment</label>
-                <select 
-                  className="input-field"
-                  value={sbEnv}
-                  onChange={(e) => setSbEnv(e.target.value)}
-                  style={{ width: '100%', marginTop: '4px' }}
-                >
-                  <option value="Production">Production</option>
-                  <option value="Staging">Staging</option>
-                  <option value="Development">Development</option>
-                  {environments.filter(e => !['Production', 'Staging', 'Development'].includes(e.name)).map((e, idx) => (
-                    <option key={idx} value={e.name}>{e.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                This creates an isolated workspace directory under <code>workspace/sandboxes/</code> with strict bounds checking.
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px' }}>
-                <button type="button" className="btn" onClick={() => setIsSandboxModalOpen(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Provision Sandbox</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+
 
       {/* MODAL: View Runtime Logs */}
       {isLogsModalOpen && (
@@ -566,18 +494,18 @@ export default function ControlRuntime() {
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
               <div style={{ position: 'relative', flex: 1 }}>
                 <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                <input 
-                  type="text" 
-                  className="input-field" 
-                  placeholder="Filter logs by keyword..." 
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="Filter logs by keyword..."
                   value={logSearch}
                   onChange={(e) => setLogSearch(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') refreshLogs(); }}
                   style={{ width: '100%', paddingLeft: '32px', fontSize: '0.8rem' }}
                 />
               </div>
-              <select 
-                className="input-field" 
+              <select
+                className="input-field"
                 value={logLevel}
                 onChange={(e) => { setLogLevel(e.target.value); }}
                 style={{ fontSize: '0.8rem', padding: '6px 10px' }}

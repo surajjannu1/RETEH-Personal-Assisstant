@@ -135,67 +135,121 @@ export default function FooterStatus() {
         zIndex: 10
       }}
     >
-      {/* Left status: Hey RETEH Voice Pill */}
+      {/* Left status: Always-visible Mic Indicator */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {voiceAssistant && (
-          <div 
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '2px 9px',
-              borderRadius: 'var(--radius-full)',
-              background: voiceAssistant.isListening 
-                ? (voiceAssistant.voiceStatus === 'idle' ? 'rgba(139, 92, 246, 0.12)' : 'rgba(236, 72, 153, 0.22)') 
-                : 'rgba(255, 255, 255, 0.04)',
-              border: voiceAssistant.isListening 
-                ? (voiceAssistant.voiceStatus === 'idle' ? '1px solid rgba(139, 92, 246, 0.3)' : '1px solid rgba(236, 72, 153, 0.55)')
-                : '1px solid var(--border-color)',
-              color: voiceAssistant.isListening 
-                ? (voiceAssistant.voiceStatus === 'idle' ? '#c084fc' : '#f472b6') 
-                : 'var(--text-muted)',
-              fontSize: '0.72rem',
-              fontWeight: 500,
-              transition: 'all 0.2s ease',
-              userSelect: 'none'
-            }}
-          >
-            <span 
-              onClick={(e) => {
-                e.stopPropagation();
-                voiceAssistant.toggleListening();
+        {voiceAssistant && (() => {
+          const isOff = voiceAssistant.isMicMuted || !voiceAssistant.settings?.autoListen;
+          const state = voiceAssistant.voiceState;
+          let label = 'Listening for wake word';
+          let textColor = '#c084fc';
+          let bgColor = 'rgba(139, 92, 246, 0.12)';
+          let borderColor = 'rgba(139, 92, 246, 0.3)';
+
+          if (voiceAssistant.errorMessage) {
+            label = 'Mic permission needed (click to grant)';
+            textColor = '#f87171';
+            bgColor = 'rgba(239, 68, 68, 0.18)';
+            borderColor = 'rgba(239, 68, 68, 0.45)';
+          } else if (isOff) {
+            label = 'Mic off';
+            textColor = 'var(--text-muted)';
+            bgColor = 'rgba(255, 255, 255, 0.04)';
+            borderColor = 'var(--border-color)';
+          } else if (state === 'WAKE_DETECTED' || state === 'GREETING' || state === 'LISTENING') {
+            label = 'Active';
+            textColor = '#f472b6';
+            bgColor = 'rgba(236, 72, 153, 0.22)';
+            borderColor = 'rgba(236, 72, 153, 0.55)';
+          } else if (state === 'TRANSCRIBING' || state === 'THINKING') {
+            label = 'Thinking';
+            textColor = '#a855f7';
+            bgColor = 'rgba(168, 85, 247, 0.2)';
+            borderColor = 'rgba(168, 85, 247, 0.5)';
+          } else if (state === 'SPEAKING') {
+            label = 'Speaking';
+            textColor = '#38bdf8';
+            bgColor = 'rgba(56, 189, 248, 0.18)';
+            borderColor = 'rgba(56, 189, 248, 0.45)';
+          }
+
+          return (
+            <div 
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '3px 10px',
+                borderRadius: 'var(--radius-full)',
+                background: bgColor,
+                border: `1px solid ${borderColor}`,
+                color: textColor,
+                fontSize: '0.72rem',
+                fontWeight: 500,
+                transition: 'all 0.2s ease',
+                userSelect: 'none'
               }}
-              title={voiceAssistant.isListening ? 'Click dot to pause listening' : 'Click to enable listening'}
-              style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', padding: '2px' }}
             >
-              {voiceAssistant.isListening ? (
-                <span style={{ 
-                  width: '6px', 
-                  height: '6px', 
-                  borderRadius: '50%', 
-                  backgroundColor: voiceAssistant.voiceStatus === 'idle' ? '#a855f7' : '#ec4899',
-                  boxShadow: voiceAssistant.voiceStatus === 'idle' ? '0 0 6px #a855f7' : '0 0 10px #ec4899',
-                  animation: 'pulse 1.5s infinite' 
-                }} />
-              ) : (
-                <MicOff size={11} />
-              )}
-            </span>
-            <span 
-              onClick={() => {
-                if (!voiceAssistant.isListening) {
-                  voiceAssistant.toggleListening();
-                } else {
-                  voiceAssistant.triggerWakeWord();
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (voiceAssistant.errorMessage) {
+                    voiceAssistant.requestMicPermission?.();
+                  } else {
+                    voiceAssistant.toggleMicMute();
+                  }
+                }}
+                title={
+                  voiceAssistant.errorMessage ? "Microphone permission needed. Click to allow" :
+                  isOff ? "Microphone muted. Click to un-mute" : "Microphone active. Click to mute"
                 }
-              }}
-              title="Click to awaken RETEH & test hotword"
-              style={{ cursor: 'pointer' }}
-            >
-              {voiceAssistant.wakeWordPhrase || 'Hey RETEH'}: {voiceAssistant.isListening ? (voiceAssistant.voiceStatus === 'idle' ? 'Listening' : 'Active') : 'Off'}
-            </span>
-          </div>
-        )}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  display: 'flex',
+                  alignItems: 'center',
+                  cursor: 'pointer',
+                  padding: 0
+                }}
+              >
+                {voiceAssistant.errorMessage ? (
+                  <MicOff size={12} color="#f87171" />
+                ) : isOff ? (
+                  <MicOff size={12} color="#ef4444" />
+                ) : (
+                  <span style={{ 
+                    width: '6px', 
+                    height: '6px', 
+                    borderRadius: '50%', 
+                    backgroundColor: textColor,
+                    boxShadow: `0 0 8px ${textColor}`,
+                    animation: state !== 'IDLE' ? 'pulse 1.2s infinite' : 'none' 
+                  }} />
+                )}
+              </button>
+
+              <span 
+                onClick={() => {
+                  if (voiceAssistant.errorMessage) {
+                    voiceAssistant.requestMicPermission?.();
+                  } else if (isOff) {
+                    voiceAssistant.toggleMicMute();
+                  } else {
+                    voiceAssistant.triggerWakeWord();
+                  }
+                }}
+                title={
+                  voiceAssistant.errorMessage ? "Click to grant microphone permission" :
+                  isOff ? "Click to turn mic on" : "Click to trigger voice activation"
+                }
+                style={{ cursor: 'pointer', fontWeight: 600 }}
+              >
+                {label}
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Audio Wave Visualizer Center */}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useVoiceAssistant } from '../../context/VoiceAssistantContext';
 import { sendChatMessage, streamChatMessage, analyzeDocument, fetchConversations, fetchSessionMessages, deleteConversation, uploadAndParseDocument, fetchProjects, fetchModels, fetchSkills, generateSpeechUrl, fetchGithubStatus, uploadVoiceAudio } from '../../services/api';
 import { 
   Search, 
@@ -1489,6 +1490,7 @@ function getGreeting() {
 
 export default function ChatView() {
   const { accentId, themeMode } = useTheme();
+  const voiceAssistant = useVoiceAssistant();
 
   const [activeConvId, setActiveConvId] = useState(() => {
     return localStorage.getItem('reteh_active_conv_id') || 'new';
@@ -3424,7 +3426,12 @@ export default function ChatView() {
       });
 
       if (isVoice) {
-        handleToggleSpeak(aiMessage.id, aiMessage.text);
+        const finalText = streamedAccumulator || 'Response received from RETEH backend.';
+        if (voiceAssistant?.speakText) {
+          voiceAssistant.speakText(finalText, 'FOLLOW_UP');
+        } else {
+          handleToggleSpeak(aiMsgId, finalText);
+        }
       }
 
       // Refresh conversation list from backend

@@ -1,41 +1,52 @@
-# Python & Environment
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
-venv/
-.venv/
-env/
-ENV/
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
 .env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
 
-# SQLite Databases & Storage
-*.sqlite
-*.sqlite3
-*.db
-*.db-shm
-*.db-wal
-*.db.gz
-mj_memory.db
-workspace/backups/
-
-# Logs & Documentation Ignore
-logs/*.log
-*.log
-xignore/
-Reference/
-
-# IDE & OS Specific
-.vscode/
+# IDE & OS
 .idea/
+.vscode/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db
-*.zip
+
+# Testing & Coverage
 .pytest_cache/
-.pytest-cache/
-scratch/
-.agents/
-GEMINI.md
-gemini.md
+.coverage
+htmlcov/
 
 # Node / Frontend (when added)
 node_modules/
@@ -46,10 +57,16 @@ dist/
 model_router_settings.json
 model_router_settings.json.*
 
+# Database WAL & Shared Memory
+*.db-shm
+*.db-wal
 
 # Credentials & Local Workspace Storage
 workspace/*auth*.json
+workspace/*_auth.json
 workspace/models_vault.json
 workspace/uploads/
 workspace/projects/
 .claude/
+.junie/
+.local/

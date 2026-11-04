@@ -52,6 +52,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "localProcessingOnly": False,
         "analyticsOptOut": True,
         "autoClearCacheDays": 30
+    },
+    "storage": {
+        "dataLocation": str(Path.home() / "AppData" / "Roaming" / "RETEH"),
+        "modelsLocation": "D:\\AI_Models\\RETEH" if Path("D:/").exists() else str(Path.home() / ".ollama" / "models"),
+        "historyDuration": "6 Months",
+        "maxCacheSize": "5 GB"
     }
 }
 

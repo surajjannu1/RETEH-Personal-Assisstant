@@ -202,7 +202,7 @@ export default function Sidebar({
                   borderRadius: 'var(--radius-md)',
                   border: 'none',
                   background: isActive ? 'var(--accent-gradient)' : 'transparent',
-                  color: isActive ? (accentId === 'mono' ? '#18181b' : '#ffffff') : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
+                  color: isActive ? 'var(--accent-active-text, #ffffff)' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
                   fontWeight: isActive ? 600 : 400,
                   boxShadow: isActive ? 'var(--shadow-glow)' : 'none',
                   cursor: 'pointer',
@@ -242,7 +242,7 @@ export default function Sidebar({
                 borderRadius: 'var(--radius-md)',
                 border: 'none',
                 background: activeTab === 'control' ? 'var(--accent-gradient)' : 'transparent',
-                color: activeTab === 'control' ? (accentId === 'mono' ? '#18181b' : '#ffffff') : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
+                color: activeTab === 'control' ? 'var(--accent-active-text, #ffffff)' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
                 fontWeight: activeTab === 'control' ? 600 : 400,
                 boxShadow: activeTab === 'control' ? 'var(--shadow-glow)' : 'none',
                 cursor: 'pointer',
@@ -313,7 +313,7 @@ export default function Sidebar({
               borderRadius: 'var(--radius-md)',
               border: 'none',
               background: activeTab === 'notifications' ? 'var(--accent-gradient)' : 'transparent',
-              color: activeTab === 'notifications' ? (accentId === 'mono' ? '#18181b' : '#ffffff') : (accentId === 'mono' ? '#a1a1aa' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))'),
+              color: activeTab === 'notifications' ? 'var(--accent-active-text, #ffffff)' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
               boxShadow: activeTab === 'notifications' ? 'var(--shadow-glow)' : 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
@@ -372,7 +372,7 @@ export default function Sidebar({
               borderRadius: 'var(--radius-md)',
               border: 'none',
               background: activeTab === 'settings' ? 'var(--accent-gradient)' : 'transparent',
-              color: activeTab === 'settings' ? (accentId === 'mono' ? '#18181b' : '#ffffff') : (accentId === 'mono' ? '#a1a1aa' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))'),
+              color: activeTab === 'settings' ? 'var(--accent-active-text, #ffffff)' : 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))',
               boxShadow: activeTab === 'settings' ? 'var(--shadow-glow)' : 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease'
@@ -395,13 +395,20 @@ export default function Sidebar({
               padding: '10px 12px',
               borderRadius: 'var(--radius-md)',
               background: 'rgba(255, 255, 255, 0.03)',
-              border: '1px solid var(--sidebar-border)',
+              border: '1px solid rgba(255, 255, 255, 0.06)',
               display: 'flex',
               alignItems: 'center',
               gap: '8px'
             }}>
-              <div className="pulse-dot" />
-              <span style={{ fontSize: '0.75rem', color: 'var(--sidebar-text-secondary, rgba(255, 255, 255, 0.85))', fontWeight: 500 }}>
+              <div style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                boxShadow: '0 0 8px rgba(16, 185, 129, 0.7)',
+                flexShrink: 0
+              }} />
+              <span style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.85)', fontWeight: 500 }}>
                 RETEH running smoothly
               </span>
             </div>

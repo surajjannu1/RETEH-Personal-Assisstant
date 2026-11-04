@@ -1,6 +1,20 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
 export const ACCENT_PRESETS = {
+  orange: {
+    id: 'orange',
+    name: 'Sunset Orange',
+    color: '#f97316',
+    secondaryColor: '#ef4444',
+    sidebarOmbre: 'linear-gradient(180deg, #180c05 0%, #0d0603 45%, #050302 100%)',
+    sidebarBorder: 'rgba(249, 115, 22, 0.3)',
+    accentGradient: 'linear-gradient(135deg, #f97316, #ef4444)',
+    borderGlow: 'rgba(249, 115, 22, 0.4)',
+    shadowGlow: '0 0 20px rgba(249, 115, 22, 0.3)',
+    badgeBg: 'rgba(249, 115, 22, 0.15)',
+    badgeText: '#fb923c',
+    activeText: '#18181b'
+  },
   purple: {
     id: 'purple',
     name: 'Purple Glow',
@@ -103,7 +117,7 @@ export function ThemeProvider({ children }) {
   });
 
   const [accentId, setAccentId] = useState(() => {
-    return localStorage.getItem('reteh_accent_id') || 'purple';
+    return localStorage.getItem('reteh_accent_id') || 'orange';
   });
 
   const [glassIntensity, setGlassIntensity] = useState(() => {

@@ -21,6 +21,7 @@ psutil>=5.9.8
 apscheduler>=3.10.0
 cryptography>=42.0.0
 edge-tts>=7.0.0
+docker>=7.0.0
 
 # Multimodal Vision, Document Parsing & Speech
 pillow>=10.2.0

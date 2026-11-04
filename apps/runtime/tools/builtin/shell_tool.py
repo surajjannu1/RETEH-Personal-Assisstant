@@ -4,7 +4,7 @@ import os
 import re
 import logging
 from typing import Dict, Any, Optional, Set, Callable
-from apps.runtime.tools.sandbox import tool_sandbox
+from apps.runtime.tools.sandbox import tool_sandbox, docker_sandbox
 from apps.runtime.tools.execution import ToolResult
 
 logger = logging.getLogger("ShellTool")
@@ -13,16 +13,17 @@ logger = logging.getLogger("ShellTool")
 SAFE_COMMAND_PREFIXES = [
     "dir", "ls", "echo", "pwd", "cd", "type", "cat", "head", "tail",
     "git status", "git log", "git diff", "git branch", "git show",
-    "python --version", "python -v", "node -v", "node --version",
+    "python --version", "python -v", "python3 --version", "python3 -v",
+    "node -v", "node --version",
     "npm -v", "npm --version", "pip list", "pip --version", "pytest",
     "whoami", "hostname"
 ]
 
 # Development commands permitted inside workspace
 PERMITTED_WORKSPACE_PREFIXES = [
-    "python ", "node ", "npm test", "npm run", "npm install",
+    "python ", "python3 ", "node ", "npm test", "npm run", "npm install",
     "pip install", "git add", "git commit", "git checkout", "mkdir ",
-    "copy ", "move ", "findstr ", "grep "
+    "copy ", "move ", "findstr ", "grep ", "bash "
 ]
 
 # Destructive / dangerous patterns that are strictly forbidden
@@ -125,7 +126,8 @@ class RestrictedShellTool:
         cls,
         command: str,
         timeout_seconds: float = 15.0,
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        use_docker: bool = True
     ) -> ToolResult:
         start_time = time.time()
         cmd_clean = command.strip()
@@ -138,6 +140,34 @@ class RestrictedShellTool:
                 error=check.get("reason", f"Command execution denied: '{cmd_clean}' is not in the allowed command policy")
             )
 
+        # 1. Ephemeral Docker Sandbox Execution (Strategy A: Zero host leakage, persistent workspace)
+        if use_docker and docker_sandbox.is_available() and docker_sandbox.is_image_available():
+            needs_network = any(cmd_clean.lower().startswith(p) for p in [
+                "git clone", "pip install", "npm install", "npm i ", "curl ", "wget "
+            ])
+            d_res = docker_sandbox.execute_command(
+                cmd_clean,
+                timeout=timeout_seconds,
+                network_enabled=needs_network
+            )
+            elapsed = (time.time() - start_time) * 1000
+            stdout_str = d_res.get("stdout", "").strip()
+            stderr_str = d_res.get("stderr", "").strip()
+            status = "success" if d_res.get("exit_code") == 0 else "error"
+            return ToolResult(
+                tool="shell.execute",
+                status=status,
+                output={
+                    "stdout": stdout_str,
+                    "stderr": stderr_str,
+                    "exit_code": d_res.get("exit_code", 0),
+                    "sandbox": "docker_ephemeral"
+                },
+                error=stderr_str or stdout_str if status == "error" else None,
+                duration_ms=elapsed
+            )
+
+        # 2. Host Workspace Sandboxing Fallback
         try:
             res = subprocess.run(
                 cmd_clean,
@@ -151,7 +181,8 @@ class RestrictedShellTool:
             output = {
                 "stdout": res.stdout.strip(),
                 "stderr": res.stderr.strip(),
-                "exit_code": res.returncode
+                "exit_code": res.returncode,
+                "sandbox": "host_workspace"
             }
             status = "success" if res.returncode == 0 else "error"
             return ToolResult(

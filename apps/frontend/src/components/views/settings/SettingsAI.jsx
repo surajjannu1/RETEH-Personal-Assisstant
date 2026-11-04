@@ -10,7 +10,6 @@ export default function SettingsAI() {
   const [autoPlanning, setAutoPlanning] = useState(true);
   const [confirmBeforeActions, setConfirmBeforeActions] = useState(true);
 
-  const [contextWindow, setContextWindow] = useState('32K tokens');
   const [memoryAccess, setMemoryAccess] = useState('Smart (Recommended)');
   const [longTermMemory, setLongTermMemory] = useState(true);
   const [conversationSummaries, setConversationSummaries] = useState(true);
@@ -24,7 +23,6 @@ export default function SettingsAI() {
     setToolUsage(true);
     setAutoPlanning(true);
     setConfirmBeforeActions(true);
-    setContextWindow('32K tokens');
     setMemoryAccess('Smart (Recommended)');
     setLongTermMemory(true);
     setConversationSummaries(true);
@@ -217,34 +215,6 @@ export default function SettingsAI() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {/* Context Window */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>Context Window</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>Maximum tokens RETEH can use in a conversation.</div>
-            </div>
-            <select
-              value={contextWindow}
-              onChange={e => setContextWindow(e.target.value)}
-              style={{
-                padding: '8px 14px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-input)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem',
-                outline: 'none',
-                cursor: 'pointer',
-                minWidth: '180px'
-              }}
-            >
-              <option value="8K tokens">8K tokens</option>
-              <option value="16K tokens">16K tokens</option>
-              <option value="32K tokens">32K tokens</option>
-              <option value="64K tokens">64K tokens</option>
-              <option value="128K tokens">128K tokens</option>
-            </select>
-          </div>
 
           {/* Memory Access */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

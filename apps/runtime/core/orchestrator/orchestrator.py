@@ -13,6 +13,17 @@ from apps.runtime.agents.coordinator.agent import coordinator_agent, Coordinator
 from apps.runtime.memory.repository import memory_repository, MemoryRepository
 from apps.runtime.core.orchestrator.agent_loop import agent_loop, AgentLoop, AgentLoopResult
 
+def extract_clean_search_query(text: str) -> str:
+    import re
+    if not text:
+        return ""
+    cleaned = re.sub(r'\[Web Search Mode Enabled:[^\]]*\]', '', text)
+    cleaned = re.sub(r'\[Task Execution Mode Active:[^\]]*\]', '', cleaned)
+    cleaned = re.sub(r'\[Active Project Context:[^\]]*\]', '', cleaned)
+    cleaned = re.sub(r'\[Project Workspace Path:[^\]]*\]', '', cleaned)
+    cleaned = cleaned.replace("[Web Search Mode Enabled]", "").strip()
+    return cleaned
+
 def inspect_base64_image(image_data: str) -> str:
     if not image_data:
         return ""

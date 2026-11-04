@@ -1,11 +1,12 @@
 {
   "general": {
-    "appName": "RETEH Personal Assistant (Persisted)",
+    "appName": "RETEH Personal Assistant",
     "theme": "dark",
     "accentColor": "indigo",
     "startAtLogin": true,
     "minimizeToTray": true,
-    "language": "English (US)"
+    "language": "English (US)",
+    "showTips": false
   },
   "ai": {
     "temperature": 0.7,
@@ -16,9 +17,25 @@
   },
   "voice": {
     "voiceInputEnabled": true,
-    "ttsEnabled": false,
+    "ttsEnabled": true,
     "voiceName": "Natural Echo (Female)",
-    "autoSendOnSpeechPause": true
+    "autoSendOnSpeechPause": true,
+    "voiceProvider": "Edge-TTS",
+    "selectedVoice": "en-US-ChristopherNeural",
+    "speechSpeed": 0.8,
+    "volume": 85,
+    "speakingStyle": "Natural",
+    "wakeWord": "Hey RETEH",
+    "inputDevice": "Communications - Microphone Array (Intel® Smart Sound Technology for Digital Microphones)",
+    "inputSensitivity": 75,
+    "autoListen": true,
+    "noiseSuppression": true,
+    "wakeWordText": "Hey RETEH",
+    "interruptReteh": true,
+    "autoStopResponse": true,
+    "activityTimeout": "5 seconds",
+    "preferredLanguage": "English (US)",
+    "responseFormat": "Conversational"
   },
   "notifications": {
     "desktopNotifications": true,
@@ -31,5 +48,11 @@
     "localProcessingOnly": false,
     "analyticsOptOut": true,
     "autoClearCacheDays": 30
+  },
+  "storage": {
+    "dataLocation": "C:\\Users\\LENOVO\\AppData\\Roaming\\RETEH",
+    "modelsLocation": "D:\\AI_Models\\RETEH",
+    "historyDuration": "1 Year",
+    "maxCacheSize": "10 GB"
   }
 }
